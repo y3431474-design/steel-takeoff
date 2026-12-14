@@ -32,6 +32,7 @@ button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:2px so
 button.ghost{background:transparent;color:var(--ink)}button:disabled{opacity:.4;cursor:not-allowed}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--em);outline-offset:2px}
 .rules{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.rules summary{cursor:pointer;font-weight:600;min-height:32px}
+.alertbox{border-top:2px solid var(--ink);max-height:300px;overflow:auto}.alertbox h2{margin:0 0 6px}
 .chk p{margin:6px 0;font-size:13px}.chk .ok{color:var(--em)}.chk .bad{color:var(--warn)}.chk .mid{color:#b26a00}
 .layers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{font-size:13px;border:1px solid var(--line);padding:4px 10px;border-radius:99px;cursor:pointer;user-select:none}
@@ -92,13 +93,13 @@ td input.len{width:90px}td input.qty{width:64px}td input.spec{min-width:150px}td
         <label class="f">柱脚（底板/垫板/加劲板/锚栓）<select id="base"><option value="1">自动生成</option><option value="0">不计</option></select></label>
         <label class="f">锚栓：直径 / 长度 / 每柱根数<input type="text" id="bolt" value="24/830/4"></label>
         <label class="f">柱脚底板：外扩每边 mm / 厚 mm<input type="text" id="bp" value="120/20"></label>
-        <label class="f">推算项（柱高推算、相邻推断、余同、比例估的连接板等）<select id="incQ"><option value="0" selected>先不计入，单独列出待确认</option><option value="1">计入合计</option></select></label>
         <label class="f">外包式柱脚：基础顶以下钢柱长度 = 截面高度 ×（箱形/管柱；H形柱自动按 5/6）<input type="number" id="ek" value="3" step="0.1" min="0" max="6"></label>
         <label class="f">屋面内板上置（如 Q900 型内顶板放在主檩上，外板靠次檩托起）：勾选后才按每根屋面主檩一道次檩计入<select id="sp2on"><option value="0" selected>未确认，不计次檩</option><option value="1">确认上置，计入次檩</option></select></label>
         <label class="f">屋面次檩规格（图上没写时用；“次檩-1”= Q900 内板上置用的 Z 形次檩：卷边10/上翼缘48/高50/下翼缘30，厚1.8）<input type="text" id="sp2" value="次檩-1"></label>
-        <label class="f">墙面板铺向（图上画了墙面拉条的按图算；整面墙没画的按这里的原则推算）<select id="wpDir"><option value="auto" selected>自动：按图上文字，没写就在自检里提示</option><option value="h">横铺板 / 横铺夹芯板：每跨 1 道拉条 + 竖向墙面次檩</option><option value="v">竖铺板 / 竖铺夹芯板：每跨 2 道拉条</option></select></label>
-        <label class="f">横铺时竖向墙面次檩：每跨根数（空着＝和这一跨的拉条道数一样）<input type="number" id="wpN" value="" min="0" max="10" step="1" placeholder="同拉条道数"></label>
-        <label class="f">竖向墙面次檩规格（空着＝取这面墙用得最多的墙梁规格）<input type="text" id="wpSpec" value=""></label>
+        <label class="f">墙面板铺向（图上画了墙面拉条的按图算；整面墙没画的按这里的原则推算）<select id="wpDir"><option value="auto" selected>自动：按图上文字，没写就在自检里提示</option><option value="h">横铺板 / 横铺夹芯板：每跨 1 道拉条 + 竖向次檩（跨中 Π50、柱位 Π100）</option><option value="v">竖铺板 / 竖铺夹芯板：每跨 2 道拉条</option></select></label>
+        <label class="f">横铺时跨中 Π50 竖向次檩：每跨根数（空着＝和这一跨的拉条道数一样）<input type="number" id="wpN" value="" min="0" max="10" step="1" placeholder="同拉条道数"></label>
+        <label class="f">Π50 折件规格（横铺板跨中竖向次檩，图上没画时用）：宽x腿高x卷边x厚，或“展开宽x厚”<input type="text" id="pi50" value="Π50x30x15x1.5"></label>
+        <label class="f">Π100 折件规格（横铺板柱子位置另加，每个柱位一根）：宽x腿高x卷边x厚，或“展开宽x厚”<input type="text" id="pi100" value="Π100x30x15x1.5"></label>
         <label class="f">深化附加件（图上不画，按深化清单比例估，属推算项）：吊车梁 % / 檩条 % / 钢梯（按梯梁）% / 与夹层刚接的H柱 % / 拉条 %<input type="text" id="da" value="14/2/200/16/100"></label>
         <label class="f">连接板/加劲肋（没有逐个节点规则时按构件重量比例估）：门式刚架柱 % / 箱形或框架柱 % / 刚架梁 % / 其他H梁 % / 其他H柱 %<input type="text" id="pa" value="15/15/17/3/15"></label>
         <label class="f">钢板天沟（构件表只写“详大样”时）：图上读不到板厚时用的板厚 mm / 展开宽度 mm<input type="text" id="gut" value="4/600"></label>
@@ -113,24 +114,25 @@ td input.len{width:90px}td input.qty{width:64px}td input.spec{min-width:150px}td
       <div class="fig" id="fig"><canvas id="cv"></canvas><div class="empty" id="figEmpty">识别结果会画在这里：绿色为已识别编号的构件，粉色为未注明构件。点选清单行可高亮对应构件。</div></div>
     </div>
   </div>
+  <div class="box alertbox"><h2>出结果前请先看</h2><div id="alerts" class="chk"><p class="note">上传后在这里列出需要核对的地方：可能漏算的、没量到的、按规则推算的量最大的几项。</p></div></div>
   <div class="kpis">
-    <div class="kpi p"><span>总重（已计入）</span><b id="kW">—</b></div>
+    <div class="kpi p"><span>总重（含推算项，全部计入）</span><b id="kW">—</b></div>
     <div class="kpi"><span>总展开面积</span><b id="kA">—</b></div>
     <div class="kpi"><span>识别构件</span><b id="kN">—</b></div>
     <div class="kpi"><span>可信度（已识别重量占比）</span><b id="kQ">—</b></div>
-    <div class="kpi"><span>推算待确认（未计入）</span><b id="kP" style="color:#b26a00">—</b></div>
+    <div class="kpi"><span>其中按规则推算（已计入）</span><b id="kP" style="color:#b26a00">—</b><small id="kD" style="display:block;font-size:12px;color:var(--mute)"></small></div>
   </div>
   <div class="row2">
     <div>
       <h2>工程量清单</h2>
-      <p class="note">每行可直接修改类别、规格、数量、长度，或取消勾选不计入。“待确认”行需要你核对（如柱高、未注明构件）。</p>
-      <div class="tw"><table id="tbl"><thead><tr><th>计入</th><th>编号</th><th>类别</th><th>规格</th><th>材质</th><th>数量</th><th>长度 mm</th><th>每米单重 kg/m</th><th>总重 kg</th><th>每米展开面积 m²/m</th><th>总面积 m²</th><th>节点小件 kg</th><th>状态</th></tr></thead><tbody id="tb"><tr><td colspan="13" class="note">尚未上传图纸。</td></tr></tbody></table></div>
+      <p class="note">总重已包含全部推算项。每行可直接修改类别、规格、数量、长度；类别和手算稿汇总表同名。标“推算”的行依据见上方提醒和右侧推算项。</p>
+      <div class="tw"><table id="tbl"><thead><tr><th>编号</th><th>类别（同手算汇总）</th><th>规格</th><th>材质</th><th>数量</th><th>长度 mm</th><th>每米单重 kg/m</th><th>总重 kg</th><th>每米展开面积 m²/m</th><th>总面积 m²</th><th>节点小件 kg</th><th>状态</th></tr></thead><tbody id="tb"><tr><td colspan="12" class="note">尚未上传图纸。</td></tr></tbody></table></div>
     </div>
     <div class="side">
       <h2>汇总与提示</h2>
-      <h3>推算项：请核对后再计入</h3><div id="pend" class="chk"><p class="note">上传后列出按规则推算、需要核对的量。</p></div>
+      <h3>推算项（已计入总重，下面是依据）</h3><div id="pend" class="chk"><p class="note">上传后列出按规则推算的量和依据。</p></div>
       <h3>自动自检</h3><div id="chk" class="chk"><p class="note">上传后自动检查漏算、重算、长度异常、规格异常。</p></div>
-      <h3>按类别（总重 kg，含节点小件）</h3><div class="bars" id="bars"><p class="note">—</p></div>
+      <h3>按类别（和手算汇总同名，总重 kg，含节点小件）</h3><div class="bars" id="bars"><p class="note">—</p></div>
       <h3>说明</h3><div id="warns"><p class="note">—</p></div>
       <h3>构件表</h3><div id="specs" class="note">—</div>
     </div>
