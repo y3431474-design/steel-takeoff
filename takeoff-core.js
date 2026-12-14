@@ -2548,6 +2548,25 @@ export function analyze(db, opt = {}) {
       const by = new Map(); for (const t of texts) { if ((t.text || '').trim() !== m[1] || axisT.has(t) || /AXIS|轴/i.test((t.layer || '') + '|' + (t.blk || ''))) continue; const v = titleOf(t.p); if (!v || v === tt) continue; (by.get(v) || by.set(v, []).get(v)).push(t); }
       const par = [...by].filter(([, ts]) => ts.length >= 2 && ts.length <= 4 && ts.every(t => Math.abs(t.h - ts[0].h) <= 0.1 * ts[0].h)).map(([v]) => v.text);
       if (par.length) secParent[tt.text] = [...new Set(par)]; } }
+  // 7.996) 楼板说明：平面图图名正下方（或图内）写了“楼板厚度150mm / 组合楼板 / 楼承板 / 压型钢板”的，这张图的梁上有混凝土楼板，梁上要算栓钉
+  const slabViews = [];
+  { const SLAB = /楼板厚|板厚\s*[:：]?\s*\d|组合楼板|楼承板|压型钢板|现浇(钢筋)?混凝土(楼)?板|混凝土楼板/;
+    for (const t of titles) { if (t.detail || !/平面|布置/.test(t.text) || /屋面|立面|剖面|檩条|支撑|柱脚|锚栓|基础|荷载/.test(t.text)) continue; const h = t.h || 500;
+      const hit = texts.find(x => SLAB.test(x.text || '') && ((x.p[1] < t.p[1] - 0.2 * h && x.p[1] > t.p[1] - 6 * h && x.p[0] > t.p[0] - 3 * h && x.p[0] < t.p[0] + 25 * h) || titleOf(x.p) === t));
+      if (hit) slabViews.push({ text: t.text, bldg: t.bldg || '', note: (hit.text || '').trim().slice(0, 30) }); } }
+  // 栓钉规则从图上读：直径（“栓钉Φ19”“M16栓钉”，或“剪力钉规格”表头下面那格“M16*100”“Φ19, h=90”）、间距（“2排@200”“剪力钉@250”）、
+  //   排数（“2排@200”；栓钉详图只画“一排”→1 排；“一排”“二排”都画了又没写几排 → 按梁翼缘宽分）
+  const stud = { d: null, s: null, rows: null, byWidth: false, src: [] };
+  { const DIA = /(?:栓钉|焊钉|剪力钉)[^\d\n]{0,8}(?:Φ|φ|ф|%%c|M|d\s*=?)\s*(1[0-9]|2[0-5])(?!\d)/i, DIA2 = /(?:Φ|φ|ф|%%c|M)\s*(1[0-9]|2[0-5])(?!\d)[^\n]{0,10}(?:栓钉|焊钉|剪力钉)/i;
+    for (const x of texts) { const s0 = x.text || '', m = DIA.exec(s0) || DIA2.exec(s0); if (m) { stud.d = +m[1]; stud.src.push(s0.trim().slice(0, 24)); break; } }
+    if (!stud.d) for (const hd of texts.filter(x => /(栓钉|焊钉|剪力钉)\s*规格/.test(x.text || ''))) { const h = hd.h || 300;
+      const below = texts.filter(x => x !== hd && Math.abs(x.p[0] - hd.p[0]) < 5 * h && x.p[1] < hd.p[1] && x.p[1] > hd.p[1] - 6 * h).sort((a, b) => b.p[1] - a.p[1]);
+      const hit = below.find(x => /^\s*(?:Φ|φ|ф|%%c|M)\s*(1[0-9]|2[0-5])(?!\d)/i.test(x.text || '')); if (hit) { stud.d = +/(1[0-9]|2[0-5])/.exec(hit.text)[1]; stud.src.push(`${hd.text.trim()} ${hit.text.trim()}`.slice(0, 30)); break; } }
+    for (const x of texts) { const s0 = x.text || ''; let m = /(\d)\s*排\s*@\s*(\d{2,3})(?!\d)/.exec(s0); if (m && stud.rows == null) { stud.rows = +m[1]; stud.s = +m[2]; stud.src.push(s0.trim().slice(0, 20)); }
+      m = /(?:栓钉|焊钉|剪力钉)\s*@\s*(\d{2,3})(?!\d)/.exec(s0); if (m && stud.s == null) { stud.s = +m[1]; stud.src.push(s0.trim().slice(0, 20)); } }
+    const det = texts.filter(x => /(栓钉|焊钉|剪力钉).{0,6}(详图|大样|节点)/.test(x.text || '')), nb = det.flatMap(dt => texts.filter(x => dist(x.p, dt.p) < 15000));
+    const has1 = nb.some(x => /^\s*(一排|单排)\s*$/.test(x.text || '')), has2 = nb.some(x => /^\s*(二排|两排|双排)\s*$/.test(x.text || ''));
+    if (stud.rows == null) { if (has1 && has2) stud.byWidth = true; else if (has1) stud.rows = 1; else if (has2) stud.rows = 2; } }
   // 7.99) 上下两层平面图里同一位置的柱（如设备平台：一层平面标 GZ1、二层平面同一位置标 GZ2）：上层柱站在下层柱顶上，柱长从下层平面的标高起算。
   //   位置用柱编号旁边画的柱截面（柱图层上的小方框）的中心，不用编号文字的位置；两张平面按共同的数字轴号定左右偏移（各轴偏移一致才比），
   //   有共同字母轴按字母轴定上下，没有就按柱截面中心上下错开量的众数；一对一配对，中心相差不超过柱截面宽的一半才算同一位置。
@@ -2598,5 +2617,5 @@ export function analyze(db, opt = {}) {
       // 上层平面的柱：下层平面同一位置既没柱也没梁、或者柱编号旁找不到柱截面方框 —— 支承关系没有依据：网页仍按落地计入，但列入提醒
       for (const [up, los] of cmpLo) for (const u of (byV.get(up) || [])) { if (best.has(u)) continue; colFree.push({ id: u.id, p: u.t.p, title: up.text, los: [...los], why: sym.has(u) ? 'free' : 'nosym' }); }
     } }
-  return { titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, _colStackDbg: colStackDbg, secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  return { titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
