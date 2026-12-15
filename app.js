@@ -742,7 +742,7 @@ function build() {
             const o = m.get(k) || m.set(k, { n: 0, lo: Infinity, hi: -Infinity }).get(k); o.n++; const a0 = h ? p.p0[0] : p.p0[1], a1 = h ? p.p1[0] : p.p1[1]; o.lo = Math.min(o.lo, a0, a1); o.hi = Math.max(o.hi, a0, a1); } }
         return [...m.values()]; };
       const kAx = (/^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g) || [, 'A'])[1].split(/\s*[\/、,，]\s*/).length;
-      for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id)) continue;
+      for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id) || r.elevOwn) continue; // 屋面平面里同编号系杆不在这根轴线上（见 markDuplicates 前的 elevOwn）：立面这排是另外的构件
         const topP = rs.filter(q => q.id === r.id).flatMap(q => q.pieces).filter(p => { const y = yOf(p); return y != null && top - y <= tol; });
         const tn = topP.length, tspan = tn ? Math.max(...topP.flatMap(p => [p.p0[0], p.p1[0]])) - Math.min(...topP.flatMap(p => [p.p0[0], p.p1[0]])) : 0;
         const okLines = roofLines(r.id).filter(o => Math.abs(o.n - tn) <= 0.2 * tn && Math.abs((o.hi - o.lo) - tspan) <= 0.2 * tspan).length;
@@ -920,7 +920,8 @@ function sumCat(r) {
   if (/拉条/.test(nm) && !/撑杆/.test(nm)) return k === 'ROD' ? '圆钢拉条' : '折件';
   if (/撑杆/.test(nm)) { if (k === 'PIPE' || k === 'ROD') return '系杆'; if (k === 'L' || k === 'PL') return '折件'; return /墙|立面/.test(g + nm) && !/屋面/.test(g + nm) ? '墙面檩条' : '屋面檩条'; }
   if (/系杆/.test(nm) || /^XG/.test(id)) return '系杆';
-  if (/支撑/.test(nm) && !/支撑梁/.test(nm)) return k === 'ROD' ? '圆钢 支撑' : k === 'PIPE' ? '圆管 支撑' : k === 'L' ? '角钢 支撑' : k === 'CH' ? '槽钢 支撑' : '钢梁';
+  const k2 = k === 'SUM' && sp?.lattice ? (d.parts?.[0]?.kind || k) : k; // 格构式支撑（双肢+缀条）按肢件归类
+  if (/支撑/.test(nm) && !/支撑梁/.test(nm)) { const k = k2; return k === 'ROD' ? '圆钢 支撑' : k === 'PIPE' ? '圆管 支撑' : k === 'L' ? '角钢 支撑' : k === 'CH' ? '槽钢 支撑' : '钢梁'; }
   if (/次檩/.test(nm) && /屋面/.test(nm + g)) return '屋面次檩';
   if (/檩/.test(nm)) { const wall = /墙/.test(nm) || (/立面/.test(g) && !/屋面/.test(nm));
     if (k === 'H' || k === 'H2' || k === 'BU') return (q || 'Q355B') + (wall ? '墙面' : '屋面') + '高频焊檩条';
