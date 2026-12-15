@@ -30,6 +30,13 @@ export function parseSpec(raw) {
     if (one && one.kind === 'PL') return Object.assign({}, one, { text: cleanText(raw).trim(), wPerM: one.wPerM * W5[pat] / 39.25, pat: pat === '菱形' ? pat : pat + '形' }); }
   // “Φ12 双层”（双层拉条）：每处两根 → 单重、面积×2
   if (/\s*双层\s*$/.test(t0)) { const one = parseSpec(t0.replace(/\s*双层\s*$/, '')); if (one) return Object.assign({}, one, { text: cleanText(raw).trim(), mult: 2 * (one.mult || 1), A: one.A * 2, wPerM: one.wPerM * 2, sPerM: one.sPerM * 2 }); }
+  // 构件表“规格”栏截面后面又跟了中文说明（“2L100x6  双拼角钢圆钢”“Φ165x3 圆管”）：截面能认出来就按截面算，说明文字不影响
+  { const m2 = /^([^\s\u4e00-\u9fa5]\S*?)\s+([\u4e00-\u9fa5（）()]+)$/.exec(t0);
+    if (m2 && /角钢|圆钢|钢管|圆管|槽钢|工字钢|型钢|方管|双拼|组合|钢板/.test(m2[2])) { const one = parseSpec(m2[1]); if (one) {
+      // 说明里写的型材种类和截面对不上（“2L100x6 双拼角钢圆钢”里的“圆钢”）：仍按截面算，记下冲突给结果前提醒
+      const KW = { 角钢: ['L'], 圆钢: ['ROD'], 钢管: ['PIPE'], 圆管: ['PIPE'], 槽钢: ['CH'], 工字钢: ['I'], 方管: ['BOX'] };
+      const bad = Object.entries(KW).filter(([w, ks]) => m2[2].includes(w) && !ks.includes(one.kind)).map(([w]) => w);
+      return Object.assign({}, one, { text: cleanText(raw).trim().replace(/\s+/g, " "), ...(bad.length ? { descConflict: `规格栏“${cleanText(raw).trim().replace(/\s+/g, " ")}”后面的说明里有“${bad.join('、')}”，和截面 ${m2[1]} 对不上，已按截面算` } : {}) }); } } }
   // “2C250x75x20x3.0 口对口”“2[20”“2L75x5”：两根型钢拼成一个构件 → 单重、面积乘根数
   let m = /^([2-4])\s*(?=[C\[LZ\u3014∠]|槽钢|角钢)(.+)$/i.exec(t0.replace(/\s+/g, ''));
   if (m) { const one = parseSpec1(m[2]); if (one) { const k = +m[1]; return Object.assign({}, one, { text: cleanText(raw).trim(), mult: k, A: one.A * k, wPerM: one.wPerM * k, sPerM: one.sPerM * k }); } }
@@ -2631,7 +2638,13 @@ export function analyze(db, opt = {}) {
         kOf.set(V, k); return k; };
       const VERT = q => Math.abs(q.ang - Math.PI / 2) < 0.02, HOR = q => q.ang < 0.02 || q.ang > Math.PI - 0.02;
       const seen = new Set();
-      for (const t of texts) { const m = ADD.exec(t.text || ''); if (!m || Math.abs(Math.sin(t.rot || 0)) < 0.7) continue;
+      // 柱旁竖写“+450x250x6x12”（四个数、没写 H，旁边一般注“钢架柱+H”）：四个数按 H 型钢（高x宽x腹板x翼缘）认
+      const brV = titles.filter(t => !t.detail && GRIDRE.test(t.text) && /柱间支撑/.test(t.text) && !frameTitles.includes(t));
+      const ADD4 = /^\s*[+＋]\s*(\d{2,4}\s*[xX×*]\s*\d{2,4}\s*[xX×*]\s*\d+(?:\.\d+)?\s*[xX×*]\s*\d+(?:\.\d+)?)\s*$/;
+      // 只写四个数时要有旁证：附近（约 8 个字高内）有“+H”“十字柱”“组合柱”这类说明，才按附加 H 认
+      const addHint = t => { const c = textCenter(t), h = t.h || 300; return texts.some(u => u !== t && /[+＋]\s*H|十字|组合柱/.test(u.text || '') && dist(textCenter(u), c) <= 8 * h); };
+      for (const t of texts) { let m = ADD.exec(t.text || ''); if (!m) { const m4 = ADD4.exec(t.text || ''); if (m4 && addHint(t)) m = [m4[0], 'H' + m4[1].replace(/\s/g, '')]; }
+        if (!m || Math.abs(Math.sin(t.rot || 0)) < 0.7) continue;
         const sp = parseSpec(m[1].trim()); if (!sp || !/^(T|H|H2)$/.test(sp.kind)) continue;
         const c = textCenter(t), h = t.h || 300, Lt = t.text.length * h * (t.xs || 0.7) * 0.9;
         const key = `${Math.round(c[0] / 20)}|${Math.round(c[1] / 20)}|${m[1]}`; if (seen.has(key)) continue; seen.add(key);
@@ -2650,7 +2663,7 @@ export function analyze(db, opt = {}) {
         let top = yt, how = '到柱顶（上方没有横向构件）';
         if (hz.length) { top = hz[0].a[1]; for (const q of hz) { if (q.a[1] - top > 700 || q.a[1] - hz[0].a[1] > 1200) break; top = q.a[1]; } how = '到上方第一根横向构件的上皮'; }
         // 归哪根柱：柱间支撑立面（图名写了字母轴）按轴号 → 该轴上的刚架编号 → 刚架立面里这个字母轴的柱；刚架立面里直接取旁边的刚架柱
-        const V = titleOf(t.p), gm = V && cands.includes(V) ? GRIDRE.exec(V.text) : null; let host = null, axis = null, nH = 1, frameOf = null;
+        const V = titleOf(t.p), gm = V && (cands.includes(V) || brV.includes(V)) ? GRIDRE.exec(V.text) : null; let host = null, axis = null, nH = 1, frameOf = null;
         if (gm) { const G0 = gm[1], gNum = /^\d+$/.test(G0), g = gridOf(V, gNum);
           const axX = (gNum ? [...g.Lt].map(([s0, x]) => ({ s: s0, x })) : [...g.N].map(([n0, x]) => ({ s: n0, x }))).sort((a, b) => a.x - b.x);
           const bayV = med(axX.slice(1).map((a, i) => a.x - axX[i].x)) || 0, nb = axX.slice().sort((a, b) => Math.abs(a.x - xc) - Math.abs(b.x - xc))[0];
@@ -2677,7 +2690,21 @@ export function analyze(db, opt = {}) {
       // 同一根柱上下写了两段（下段、上段各自的十字柱截面）：上面那段从下面那段的顶量起
       for (const a of addOns) { const below = addOns.filter(b => b !== a && b.sheet === a.sheet && b._xl <= a._xr + 50 && b._xr >= a._xl - 50 && b._top <= a._cy && b._top > a._yb + 100);
         if (below.length) { const y0 = Math.max(...below.map(b => b._top)); a.len = Math.round((a._top - y0) / a._k / 5) * 5; a.seg = 'upper'; a.how = a.how.replace(/^到/, '从下面一段的顶到'); } }
-      for (const a of addOns) for (const k0 of ['_yb', '_top', '_xl', '_xr', '_cy', '_k']) delete a[k0]; }
+      for (const a of addOns) for (const k0 of ['_yb', '_top', '_xl', '_xr', '_cy', '_k']) delete a[k0];
+      // 柱间支撑立面里横写在一根横线上、只写了截面没写编号的 H 型钢（门式支撑的横梁“H500x200x6x10”）：按文字下面（或上面）紧挨着的那根横线量长度计入
+      { const usedQ = new Set();
+        for (const t of texts) { const w = (t.text || '').trim(); if (!w || /^[+＋]/.test(w) || Math.abs(Math.sin(t.rot || 0)) > 0.1 || w.length > 30) continue;
+          const V = titleOf(t.p); if (!V || !brV.includes(V) && !(cands.includes(V) && /支撑/.test(V.text))) continue;
+          const sp = parseSpec(w); if (!sp || !/^(H|H2|BU)$/.test(sp.kind) || !sp.wPerM) continue;
+          const c = textCenter(t), h = t.h || 300;
+          const hz = fsegs.filter(q => HOR(q) && !usedQ.has(q) && q.L >= 1500 && Math.min(q.a[0], q.b[0]) <= c[0] && Math.max(q.a[0], q.b[0]) >= c[0] && Math.abs(q.a[1] - c[1]) <= 1.5 * h)
+            .sort((p, q) => Math.abs(p.a[1] - c[1]) - Math.abs(q.a[1] - c[1]));
+          if (!hz.length) continue; const q = hz[0]; usedQ.add(q);
+          // 同一根梁的另一条轮廓线（平行、左右端差不多）也算用掉
+          for (const r of fsegs) if (r !== q && HOR(r) && Math.abs(r.a[1] - q.a[1]) <= 1200 && Math.abs(Math.min(r.a[0], r.b[0]) - Math.min(q.a[0], q.b[0])) <= 300 && Math.abs(Math.max(r.a[0], r.b[0]) - Math.max(q.a[0], q.b[0])) <= 300) usedQ.add(r);
+          const k = scaleOf(V) || 1, len = q.L / k; if (len < 1500 || len > 20000) continue;
+          secParts.push({ title: V, sheet: sheetOf(t.p), spec: sp, text: w, len: Math.round(len / 5) * 5, vert: false, cat: '门式支撑梁', st: 'ok', id: '无编号（图上直接写截面）', scale: k,
+            note: `「${V.text}」里横线上直接写的截面“${w}”（没写编号，多为门式支撑的横梁），按这根线量长度`, p: t.p, n: 1 }); } } }
   }
   // 7.98) 屋面构造：双层板“内板上置”时外板要靠次檩（衬檩）托起，“内板下置”（内板挂在檩条下面）时外板直接放在主檩上，不需要次檩
   const roofBuild = { mode: null, spec: null, text: '' };
@@ -3705,8 +3732,8 @@ export function analyze(db, opt = {}) {
       m = /^-\s*(\d{1,2})\s*花纹钢?板/.exec(w); if (m && !plate && crView(t)) plate = { text: w, kgM2: +(+m[1] * 7.85 + 3).toFixed(1), why: `花纹钢板 ${m[1]} mm` }; }
     if (!plate) return null;
     let edge = null; for (const t of texts) { if (!/^边梁$/.test((t.text || '').trim()) || !crView(t)) continue; const c = near(t, /^\[\s*\d{1,2}[abc]?$|^\[?\s*\d{1,2}[abc]$|^[Cc]\d{1,2}[abc]?$/, 4); if (!c) continue;
-      const sp = parseSpec(c.text.replace(/\s/g, '').replace(/^\[?/, '[')); if (sp && sp.wPerM) { edge = { text: sp.text, wPerM: sp.wPerM }; break; } }
+      const sp = parseSpec(c.text.replace(/\s/g, '').replace(/^\[?/, '[')); if (sp && sp.wPerM) { edge = { text: sp.text, wPerM: sp.wPerM, sPerM: sp.sPerM || 0 }; break; } }
     const ang = texts.find(t => /收边角钢/.test(t.text || '') && crView(t)); const angSp = ang && near(ang, /^L\s*\d{2,3}\s*[xX×]\s*\d/, 4); const angS = angSp && parseSpec(angSp.text.replace(/\s/g, ''));
-    return { plate, edge, angle: angS && angS.wPerM ? { text: angS.text, wPerM: angS.wPerM } : null }; })();
+    return { plate, edge, angle: angS && angS.wPerM ? { text: angS.text, wPerM: angS.wPerM, sPerM: angS.sPerM || 0 } : null }; })();
   return { viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
