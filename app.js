@@ -3,7 +3,7 @@ const RULES_VERSION = 'v33（2026-12-16）';
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
-  ['v33', '2026-12-16', '对照合肥46号手算稿（深化零件清单）的吊车附属件：①吊车梁节点详图画了走道板、但只画了两条吊车梁之间那种（没写“边梁”）时，只算中柱两侧共用的走道，边柱一侧单侧走道列出来但不计入（可勾选），栏杆也只按计入的走道算；②中柱两侧两条轨道线长短不一（一条只到伸缩缝）时，走道长取两条重合的那段，不再取长的；③车挡仍按每条轨道线两头各 1 个计入；同一条轨道线上相邻两跨吊车梁之间的空比这条线上平常的缝大 300 mm 以上（且不超过 3 m）算在伸缩缝处断开，断开处两边的车挡单列一行、默认不计入（轨道可能连续，要按工艺确认后勾上）；④墙面图里洞口图层（HOLE_PM 这类）、图名下划线图层上没编号的线，不再按“未注明窗柱/窗梁/檩条”的规格算成构件。'],
+  ['v33', '2026-12-16', '对照合肥46号手算稿（深化零件清单）的吊车附属件：①吊车梁节点详图画了走道板、但只画了两条吊车梁之间那种（没写“边梁”）时，只算中柱两侧共用的走道，边柱一侧单侧走道列出来但不计入（可勾选），栏杆也只按计入的走道算；②中柱两侧两条轨道线长短不一（一条只到伸缩缝）时，走道长取两条重合的那段，不再取长的；③车挡仍按每条轨道线两头各 1 个计入；同一条轨道线上相邻两跨吊车梁之间的空比这条线上平常的缝大 300 mm 以上（且不超过 3 m）算在伸缩缝处断开，断开处两边各加 1 个车挡，单列一行、默认计入（轨道连续、吊车能开过去的去掉勾）；④墙面图里洞口图层（HOLE_PM 这类）、图名下划线图层上没编号的线，不再按“未注明窗柱/窗梁/檩条”的规格算成构件；⑤栓钉：节点选用表里每张表各写剪力钉规格（框架梁 Φ19、次梁 Φ16）时，按表里列的构件编号分直径，排数按这根梁那一行（“一排 @200”“二排 @200”）；“二排 @200”这种汉字排数也能读。'],
   ['v32', '2026-12-16', '“面积”栏按手算稿口径：地脚螺栓/锚栓、栓钉、埋件、连接件、车挡、锚栓垫板填个数；栏杆填米数；花纹钢板、走道板、平台板填铺板面积（长×宽，单面，原来钢梯花纹板按两面、平台板和走道板没算面积）；其余构件仍按展开面积。走道板边梁、收边角钢单列“吊车走道梁”并算展开面积。汇总表分列面积合计、个数合计、米数合计和手算稿兼容混合合计（不含构件展开面积）。②构件表规格栏“截面+中文说明”（如“2L100x6 双拼角钢圆钢”）按截面认，说明和截面对不上时提醒。③柱间支撑布置图/立面里横线上只写截面、没编号的 H 型钢（门式支撑横梁）按这根线量长度计入；柱旁竖写“+450x250x6x12”（四个数、旁边注“+H”）按附加 H 认。'],
   ['v31', '2026-12-15', '“一张图代表几处”通用规则：①平台、立面、剖面等视图，轴号圈里并排画了两个不同字母轴（如“C D”）按轴数乘；图名括号“1轴(47轴)”、图名或图里说明“47轴同1轴 / 等同 / 参见 / 对称 / 镜像 / 反向 / 适用于”加轴号的，按说到的轴数乘；但另有专门画那根轴的同类图时不乘（防重复）。②自检：所有乘过的视图列出“按几处计、依据”；图上有“同/等同/对称/镜像/参见/适用于+轴号”但没用上的，红框列出原文让人核对。③柱脚锚栓：同一块底板上挨着的一组孔整组配给一个详图编号（按组中心到编号的距离一对一配），不再被相邻详图分走；详图编号下面括号里写的另一个编号（“ZJ18”下面“(ZJ19)”）没有自己的详图时，用同一个详图的孔数和规格；详图里的工字钢抗剪键型号（I10、I12）不再当成柱脚编号。'],
   ['v30', '2026-12-15', '对照合肥43号手算稿：①平台平面图名只写“5.5m激光切割平台图一”（没有“平面/布置”）也认作平台平面，板厚写英文“-6 Pattern-steel plate”的也认；没有剖切号时，紧挨板厚说明写的“-6x90@400”认作板下加劲肋；平台四周栏杆按外轮廓周长一道、10 kg/m 估（推算）。②吊车梁加劲肋等按吊车梁重量 8% 估（43、44、45 号手算稿实测 8.2%、8.4%、6.7%），不再另叠加普通 H 梁 3%。③柱脚详图里锚栓垫板规格和孔径分两行写（“-20X160X160”下一行“孔d=50.0”）也按孔径配给对应锚栓。④新加平米用钢量对比：网站从轴网自动量占地面积和楼层面积、读吊车最大起重量，算完和库里同类、有手算稿的项目（steel-index.js，用手算总重当标准）比中位数，偏离 10% 以内绿色、10%~20% 黄色、超过 20% 红框，并列出最可能的原因；Excel“提醒”页第一行也写。'],
@@ -575,9 +575,9 @@ function build() {
       }
       est('stop', '车挡', `车挡 约${CRANE_ACC.stopKg}kg/个`, CRANE_ACC.stopKg, 1000, nStop, '车挡',
         `图上没画车挡${stop ? '（图上提到：“' + stop.slice(0, 30) + '”）' : ''}。按每条轨道线两头各 1 个：${rails.length} 条 × 2 = ${nStop} 个，每个约 ${CRANE_ACC.stopKg} kg 估（经验单重，车挡型号写了的请按图集核对单重），请核对`);
-      // 伸缩缝处吊车梁断开：轨道可能连续（吊车能开过去），也可能两边各是一段独立的运行区——图上看不出来，断开处两边的车挡单列、默认不计入，确认后勾上
-      if (nJoint) est('stopJ', '车挡（伸缩缝断开处，待确认）', `车挡 约${CRANE_ACC.stopKg}kg/个`, CRANE_ACC.stopKg, 1000, nJoint * 2, '车挡',
-        `吊车梁布置图里同一条轨道线上吊车梁在伸缩缝处断开 ${nJoint} 处（相邻两跨之间空出的缝比平常大），如果断开处两边是各自独立的吊车运行区，每处两边各 1 个车挡，共 ${nJoint * 2} 个；轨道连续、吊车能开过去的就不要。图上看不出是哪种，默认不计入，请按工艺/吊车资料确认后勾上`, '伸缩缝处是否设车挡要确认');
+      // 伸缩缝处吊车梁断开：一般两边各是一段独立的运行区、各设车挡（合肥46号手算稿和用户确认如此）；也可能轨道连续——单列一行、默认计入，轨道连续的去掉勾
+      if (nJoint) est('stopJ', '车挡（伸缩缝断开处）', `车挡 约${CRANE_ACC.stopKg}kg/个`, CRANE_ACC.stopKg, 1000, nJoint * 2, '车挡',
+        `吊车梁布置图里同一条轨道线上吊车梁在伸缩缝处断开 ${nJoint} 处（相邻两跨之间空出的缝比平常大），如果断开处两边是各自独立的吊车运行区，每处两边各 1 个车挡，共 ${nJoint * 2} 个；轨道连续、吊车能开过去的就不要。图上看不出是哪种，按常见做法（伸缩缝两边各自设车挡）计入；轨道连续的话请去掉勾`);
       S.craneAcc = C; } }
   // 钢平台花纹钢板（电柜平台、设备平台等平面布置图里写了“-6花纹钢板”，板不编号、不单独画）：按平台平面外轮廓面积推算，列进红框
   for (const P of S.R.platPlate || []) {
@@ -896,7 +896,7 @@ let _strutK = null, _strutV = false;
 const strutRows = () => { const k = S.rows; if (_strutK !== k) { _strutK = k; _strutV = S.rows.some(x => /撑杆|套管/.test(x.cat || x.catFix || '') && (x.inc || x.pend) && (x.n || 0) > 0 && x.spec); } return _strutV; };
 // 栓钉直径、间距、排数：页面上改过的（不是默认 200 / 2 排）以页面为准，否则用图上读到的，再否则用默认（M19、@200、2 排）
 const studRule = (P = rules()) => { const g = S.R?.stud || {}, uiS = P.sdS !== 200, uiR = P.sdR !== 2;
-  return { d: g.d || 19, dFrom: g.d ? 'drawing' : 'default', s: uiS ? P.sdS : (g.s || P.sdS), rows: uiR ? P.sdR : (g.rows || P.sdR), byWidth: !uiR && !g.rows && !!g.byWidth, src: g.src || [] }; };
+  return { d: g.d || 19, byId: g.byId || {}, dFrom: g.d ? 'drawing' : 'default', s: uiS ? P.sdS : (g.s || P.sdS), rows: uiR ? P.sdR : (g.rows || P.sdR), byWidth: !uiR && !g.rows && !!g.byWidth, src: g.src || [] }; };
 // 图名下写了楼板厚度/组合楼板等说明的平面：梁上有混凝土楼板，算栓钉
 const slabSet = () => { if (S._slabR !== S.R) { S._slabR = S.R; S._slab = new Set((S.R?.slabViews || []).map(v => v.bldg ? `${v.text}（${v.bldg}）` : v.text)); } return S._slab; };
 function partsFor(r, P = rules()) {
@@ -904,8 +904,10 @@ function partsFor(r, P = rules()) {
   const d = r.spec.dims, perPiece = [];
   const floorBeam = (/m梁|楼面|楼层|夹层|层梁/.test(r.grp) || slabSet().has(r.grp)) && !/屋面/.test(r.grp);
   if (r.spec.kind === 'H' && !isColId(r.id) && r.st !== 'info') {
-    if (floorBeam && P.sdR > 0 && r.len) { const sd = studRule(P), rows = sd.byWidth ? ((d.b || 0) > 200 ? 2 : 1) : sd.rows, nm = `M${sd.d}板栓钉`;
-      out.push({ name: nm, cat: nm, count: Math.floor(r.len / sd.s) * rows * r.n, rows, sp: sd.s, stud: true, rule: `ROUNDDOWN(L/${sd.s})×${rows}${sd.byWidth ? '（栓钉详图分一排/二排，翼缘宽大于200按两排）' : ''}` }); }
+    if (floorBeam && P.sdR > 0 && r.len) { const sd = studRule(P), bi = sd.byId[r.id] || {}, ui = P.sdS !== 200 || P.sdR !== 2;
+      // 节点选用表里这根梁那一行写的排数、间距优先（左侧规则改过就按规则）
+      const rows = !ui && bi.rows ? bi.rows : sd.byWidth ? ((d.b || 0) > 200 ? 2 : 1) : sd.rows, sp = !ui && bi.s ? bi.s : sd.s, nm = `M${bi.d || sd.d}板栓钉`;
+      out.push({ name: nm, cat: nm, count: Math.floor(r.len / sp) * rows * r.n, rows, sp, stud: true, rule: `ROUNDDOWN(L/${sp})×${rows}${bi.d ? '（按节点选用表里这根梁的剪力钉规格）' : sd.byWidth ? '（栓钉详图分一排/二排，翼缘宽大于200按两排）' : ''}` }); }
     if (P.conn && (r.colEnds || r.beamEnds)) {
       const hw = d.h - 2 * d.tf, nb = Math.max(2, Math.floor((hw - 60) / 80)), tp = Math.max(8, d.tw);
       const cL = (nb - 1) * 55 + 100, cW = 215;
@@ -1338,7 +1340,7 @@ function renderSide() {
   if (missHtml) al.push(missHtml);
   if (notIn.length) al.push(`<p class="bad">✗ 没有计入的：${notIn.slice(0, 8).map(r => `${esc(r.grp)} · ${esc(r.id)}${r.n ? ' ×' + r.n : ''}（${esc(!r.spec ? '缺规格' : r.st === 'x' ? '图上没量到长度' : '判断为混入的线')}）`).join('；')}${notIn.length > 8 ? ` 等 ${notIn.length} 项` : ''}。</p>`);
   if (top.length || Wr) al.push(`<p class="mid">! 总重里有 ${fmt((Wq + Wr) / 1000, 2)} t 是按规则推算的（已计入），重量最大的几项：${top.slice(0, 6).map(([r, w]) => `${esc(r.grp)} · ${esc(r.id)} ${fmt(w / 1000, 1)} t`).join('；')}${Wr ? `；连接板/加劲肋按比例估 ${fmt(Wr / 1000, 1)} t` : ''}。依据见右侧“推算项”和 Excel“提醒”页。</p>`);
-  if (studs) { const sd = studRule(P); S.studNote = `栓钉共 ${studs.toLocaleString()} 个（只计个数）：写了楼板厚度/组合楼板的平面和楼层梁上，按间距 ${sd.s}mm、${sd.byWidth ? '栓钉详图分一排/二排，翼缘宽大于 200 按两排，其余一排' : `每根梁 ${sd.rows} 排`}计${sd.src.length ? `（图上：${sd.src.slice(0, 3).join('；')}）` : '（图上没写间距和排数，按默认）'}；${sd.dFrom === 'drawing' ? `直径按图 M${sd.d}` : '图上没写栓钉直径，按 M19 命名'}，请核对`;
+  if (studs) { const sd = studRule(P); S.studNote = `栓钉共 ${studs.toLocaleString()} 个（只计个数）：写了楼板厚度/组合楼板的平面和楼层梁上，按间距 ${sd.s}mm、${sd.byWidth ? '栓钉详图分一排/二排，翼缘宽大于 200 按两排，其余一排' : `每根梁 ${sd.rows} 排`}计${sd.src.length ? `（图上：${sd.src.slice(0, 3).join('；')}）` : '（图上没写间距和排数，按默认）'}；${sd.dFrom === 'drawing' ? `直径按图 M${sd.d}` : '图上没写栓钉直径，按 M19 命名'}${(() => { const o = Object.entries(sd.byId).filter(([, v]) => v.d !== sd.d || (v.rows && v.rows !== sd.rows)); return o.length ? `；节点选用表里各梁的剪力钉规格不同，按表计：${o.map(([k, v]) => `${k} M${v.d}${v.rows ? ' ' + v.rows + '排' : ''}`).join('、')}` : ''; })()}，请核对`;
     al.push(`<p class="mid">! ${esc(S.studNote)}</p>`); } else S.studNote = '';
   // 典型雨篷（一跨 × 处数）、楼梯花纹钢板（按楼梯平面尺寸）：推算依据放在结果前面
   S.extraNotes = [];

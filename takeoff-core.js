@@ -3548,7 +3548,20 @@ export function analyze(db, opt = {}) {
       m = /(?:栓钉|焊钉|剪力钉)\s*@\s*(\d{2,3})(?!\d)/.exec(s0); if (m && stud.s == null) { stud.s = +m[1]; stud.src.push(s0.trim().slice(0, 20)); } }
     const det = texts.filter(x => /(栓钉|焊钉|剪力钉).{0,6}(详图|大样|节点)/.test(x.text || '')), nb = det.flatMap(dt => texts.filter(x => dist(x.p, dt.p) < 15000));
     const has1 = nb.some(x => /^\s*(一排|单排)\s*$/.test(x.text || '')), has2 = nb.some(x => /^\s*(二排|两排|双排)\s*$/.test(x.text || ''));
-    if (stud.rows == null) { if (has1 && has2) stud.byWidth = true; else if (has1) stud.rows = 1; else if (has2) stud.rows = 2; } }
+    if (stud.rows == null) { if (has1 && has2) stud.byWidth = true; else if (has1) stud.rows = 1; else if (has2) stud.rows = 2; }
+    // 只写汉字排数的“二排 @200”（节点选用表里的格子）：图上没有分一排/二排的栓钉详图时才用它定排数
+    if (stud.rows == null && !stud.byWidth && texts.some(x => /^\s*(二|两|双)\s*排\s*@\s*\d{2,3}\s*$/.test(x.text || ''))) { const x = texts.find(x => /^\s*(二|两|双)\s*排\s*@\s*(\d{2,3})\s*$/.test(x.text || '')); stud.rows = 2; stud.s = stud.s ?? +/@\s*(\d{2,3})/.exec(x.text)[1]; stud.src.push(x.text.trim()); }
+    // 节点选用表里每张表有自己的“剪力钉规格”（框架梁表 Φ19、次梁表 Φ16）：表里每行左边写的构件编号按这张表的直径，排数、间距按这一行（“一排 @200”“二排 @200”）
+    stud.byId = {};
+    for (const hd of texts.filter(x => /(栓钉|焊钉|剪力钉)\s*规格/.test(x.text || ''))) { const h = hd.h || 300;
+      const below = texts.filter(x => x !== hd && Math.abs(x.p[0] - hd.p[0]) < 5 * h && x.p[1] < hd.p[1] && x.p[1] > hd.p[1] - 6 * h).sort((a, b) => b.p[1] - a.p[1]);
+      const hit = below.find(x => /^\s*(?:Φ|φ|ф|%%c|M)\s*(1[0-9]|2[0-5])(?!\d)/i.test(x.text || '')); if (!hit) continue; const d0 = +/(1[0-9]|2[0-5])/.exec(hit.text)[1];
+      // 这张表的行：表头下面同一列里一行接一行的“二排 @200”这类格子，行距断开（超过 4 倍字高）就是表结束
+      const cells = texts.filter(x => Math.abs(x.p[0] - hd.p[0]) < 5 * h && x.p[1] < hit.p[1] && /排\s*@|^\s*@\s*\d/.test(x.text || '')).sort((a, b) => b.p[1] - a.p[1]);
+      let yPrev = hit.p[1]; for (const c of cells) { if (yPrev - c.p[1] > 4 * h) break; yPrev = c.p[1];
+        const idT = texts.find(x => Math.abs(x.p[1] - c.p[1]) < 0.6 * h && x.p[0] < hd.p[0] - 10 * h && x.p[0] > hd.p[0] - 80 * h && /^\s*[A-Z]{1,5}-?\d{1,5}[a-zA-Z]?\s*$/.test(x.text || '') && !/^[HM]\d/.test(x.text.trim()));
+        const cm = /([一二两双单1-4])\s*排\s*@\s*(\d{2,3})/.exec(c.text || ''), nr = cm ? ({ 一: 1, 单: 1, 二: 2, 两: 2, 双: 2 }[cm[1]] || +cm[1]) : null;
+        if (idT) stud.byId[idT.text.trim()] = { d: d0, rows: nr, s: cm ? +cm[2] : null }; } } }
   // 7.99) 上下两层平面图里同一位置的柱（如设备平台：一层平面标 GZ1、二层平面同一位置标 GZ2）：上层柱站在下层柱顶上，柱长从下层平面的标高起算。
   //   位置用柱编号旁边画的柱截面（柱图层上的小方框）的中心，不用编号文字的位置；两张平面按共同的数字轴号定左右偏移（各轴偏移一致才比），
   //   有共同字母轴按字母轴定上下，没有就按柱截面中心上下错开量的众数；一对一配对，中心相差不超过柱截面宽的一半才算同一位置。
