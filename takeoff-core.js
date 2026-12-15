@@ -2781,6 +2781,10 @@ export function analyze(db, opt = {}) {
   }
   // 柱脚锚栓布置图里的“6M45”“4M36”等：按图上的套数直接统计锚栓
   const anchors = [];
+  // 锚栓垫板：柱脚详图里“垫板-25x160x160，孔d0=58”，按孔径对应锚栓直径（孔径比锚栓大 1~6mm），每根锚栓一块
+  const anchorWashers = [];
+  for (const t of texts) { const m = /垫板\s*[-－—]?\s*(\d{1,2})\s*[x×X*]\s*(\d{2,3})\s*[x×X*]\s*(\d{2,3})\s*[,，]?\s*孔\s*d\s*0?\s*[=＝]\s*(\d{2})/.exec(t.text || ''); if (!m) continue;
+    anchorWashers.push({ t: +m[1], a: +m[2], b: +m[3], d0: +m[4], text: (t.text || '').trim() }); }
   for (const t of texts) { const m = /^\s*[（(]?\s*(\d{1,2})\s*[-×xX*]?\s*M(\d{2})\s*[)）]?\s*$/.exec(t.text || ''); if (!m) continue; // “6M45”“(12M36)”
     const tt = titleOf(t.p); if (!tt || !/锚栓|地脚螺栓|预埋螺栓|柱脚.*(布置|平面)|基础.*(布置|平面)/.test(tt.text) || tt.detail) continue;
     anchors.push({ n: +m[1], d: +m[2], title: tt.text, p: t.p }); }
@@ -2795,11 +2799,13 @@ export function analyze(db, opt = {}) {
     const AXL = /^\s*(\d{1,3}(\/\d{1,3})?|(\d+\/)?[A-Z]{1,2})\s*$/;
     for (const t of texts) { if (!AXL.test(t.text || '')) continue; const tt = titleOf(t.p); if (!tt || tt.detail || !inBubble(t)) continue;
       const o = viewAxes[tt.text] || (viewAxes[tt.text] = []), v = t.text.trim(); if (!o.includes(v)) o.push(v);
-      (axPos.get(tt) || axPos.set(tt, []).get(tt)).push({ v, c: textCenter(t) }); }
+      (axPos.get(tt) || axPos.set(tt, []).get(tt)).push({ v, c: textCenter(t), h: t.h || 0 }); }
     // 立面图“X轴立面”里的构件，和平面图里同编号的构件是不是同一批：看平面图里同编号的构件有没有画在 X 轴这条线上。
     //   平面图里这个编号只出现在别的线上（如屋面的 2/A、2/B 等分轴上的系杆），立面上看到的就是另外的构件，不能当重复去掉
     const isPlanT = g => /平面|布置图/.test(g) && !/立面|剖面|详图|大样|示意/.test(g);
-    const axLine = (tt, v) => { const bs = (axPos.get(tt) || []).filter(b => b.v === v); if (!bs.length) return null;
+    const axLine = (tt, v) => { let bs = (axPos.get(tt) || []).filter(b => b.v === v); if (!bs.length) return null;
+      // 分轴（1/B、2/B）常把分母“B”单独写成一个小字：只留字高最大的一档（主轴号）
+      { const hm = Math.max(...bs.map(b => b.h)); bs = bs.filter(b => b.h >= 0.85 * hm); }
       if (bs.length >= 2) { const dx = Math.max(...bs.map(b => b.c[0])) - Math.min(...bs.map(b => b.c[0])), dy = Math.max(...bs.map(b => b.c[1])) - Math.min(...bs.map(b => b.c[1]));
         if (dx > 5 * dy && dx > 3000) return { hz: true, at: bs.reduce((a, b) => a + b.c[1], 0) / bs.length };
         if (dy > 5 * dx && dy > 3000) return { hz: false, at: bs.reduce((a, b) => a + b.c[0], 0) / bs.length }; }
@@ -3494,5 +3500,5 @@ export function analyze(db, opt = {}) {
       const sp = parseSpec(c.text.replace(/\s/g, '').replace(/^\[?/, '[')); if (sp && sp.wPerM) { edge = { text: sp.text, wPerM: sp.wPerM }; break; } }
     const ang = texts.find(t => /收边角钢/.test(t.text || '') && crView(t)); const angSp = ang && near(ang, /^L\s*\d{2,3}\s*[xX×]\s*\d/, 4); const angS = angSp && parseSpec(angSp.text.replace(/\s/g, ''));
     return { plate, edge, angle: angS && angS.wPerM ? { text: angS.text, wPerM: angS.wPerM } : null }; })();
-  return { roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  return { anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }

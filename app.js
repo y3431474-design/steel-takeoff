@@ -656,6 +656,17 @@ function build() {
       S.rows.push({ key: `BA|${d}`, grp: t.title, id: `M${d}锚栓`, tb: null, spec: sp, specText: sp?.text || '', mat: anchorGrade(d), anchorMat: anchorGrade(d), len: L, n: t.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true, anchor: true, cat: `M${d}地脚锚栓`,
         remark: `图上没写锚栓个数：按柱脚平面上各柱脚编号的个数 × 柱脚详图里画的锚栓孔数推算（${t.parts.join('、')}），共 ${t.n} 根；长度${t.L ? '按' + t.Lwhy + '=' + L + 'mm' : '图上没读到，按 32d≈' + L + 'mm 估'}；只算锚杆，螺母、垫板另计；请按柱脚详图核对后确认` }); }
     S.anchorText = true; }
+  // 锚栓垫板：柱脚详图里写了“垫板-25x160x160，孔d0=58”的，按孔径找对应直径的锚栓（孔径比锚栓大 1~6mm，取最接近的），每根锚栓一块；
+  //   同一孔径有几种垫板时按出现次数最多的那种（次数一样取平均），写进备注
+  if ((R.anchorWashers || []).length) for (const r of [...S.rows]) { if (!r.anchor || !r.inc || !r.spec || r.spec.kind !== 'ROD' || !r.n) continue; const d = r.spec.dims.d;
+    const ws = R.anchorWashers.filter(w => w.d0 - d >= 1 && w.d0 - d <= 6); if (!ws.length) continue; const dm = Math.min(...ws.map(w => w.d0)); const c = new Map();
+    for (const w of ws.filter(w => w.d0 === dm)) { const k = `${w.t}x${w.a}x${w.b}`; const o = c.get(k) || c.set(k, { w, n: 0 }).get(k); o.n++; }
+    const top = [...c.values()].sort((a, b) => b.n - a.n), best = top.filter(o => o.n === top[0].n).map(o => o.w);
+    const kg = best.reduce((a, w) => a + (w.a * w.b - Math.PI / 4 * w.d0 * w.d0) * w.t * RHO / 1e9, 0) / best.length;
+    const txt = best.map(w => `-${w.t}x${w.a}x${w.b}`).join(' / ');
+    const sp = { kind: 'SUM', dims: { parts: [] }, text: `垫板${txt}（孔${dm}）`, A: 0, wPerM: kg, sPerM: 0 };
+    S.rows.push({ key: `AW|${d}`, grp: r.grp, id: `M${d}锚栓垫板`, tb: null, spec: sp, specText: sp.text, mat: 'Q235B', len: 1000, n: r.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true, catFix: '锚栓垫板', sumFix: '锚栓垫板', washer: true,
+      remark: `柱脚详图里写了“${best[0].text}”${best.length > 1 ? '等（同孔径几种垫板次数一样，取平均）' : ''}：按孔径 ${dm} 对应 M${d} 锚栓，每根锚栓一块，共 ${r.n} 块，每块约 ${kg.toFixed(1)} kg（扣孔）` }); }
   // 外包式柱脚：钢柱伸入基础顶以下的外包段，图上一般只在大样里画，按截面高度的倍数估长度（推算，需确认）
   if (R.footEncased) { const ek = +($('ek')?.value) || 3;
     // 只对“从基础顶算起”的底层柱补：柱长从基础顶量起时，基础顶以下到柱底板的那段钢柱没算到
@@ -742,12 +753,12 @@ function build() {
             const o = m.get(k) || m.set(k, { n: 0, lo: Infinity, hi: -Infinity }).get(k); o.n++; const a0 = h ? p.p0[0] : p.p0[1], a1 = h ? p.p1[0] : p.p1[1]; o.lo = Math.min(o.lo, a0, a1); o.hi = Math.max(o.hi, a0, a1); } }
         return [...m.values()]; };
       const kAx = (/^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g) || [, 'A'])[1].split(/\s*[\/、,，]\s*/).length;
-      for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id) || r.elevOwn) continue; // 屋面平面里同编号系杆不在这根轴线上（见 markDuplicates 前的 elevOwn）：立面这排是另外的构件
+      for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id)) continue;
         const topP = rs.filter(q => q.id === r.id).flatMap(q => q.pieces).filter(p => { const y = yOf(p); return y != null && top - y <= tol; });
         const tn = topP.length, tspan = tn ? Math.max(...topP.flatMap(p => [p.p0[0], p.p1[0]])) - Math.min(...topP.flatMap(p => [p.p0[0], p.p1[0]])) : 0;
         const okLines = roofLines(r.id).filter(o => Math.abs(o.n - tn) <= 0.2 * tn && Math.abs((o.hi - o.lo) - tspan) <= 0.2 * tspan).length;
         const k = r.pieces.filter(p => { const y = yOf(p); return y != null && top - y <= tol; }).length; if (!k) continue;
-        if (okLines < kAx) { if (!S._tieSusp) S._tieSusp = new Set(); S._tieSusp.add(`${g}：顶排 ${r.id}`); continue; }
+        if (okLines < kAx) { if (!r.elevOwn) { if (!S._tieSusp) S._tieSusp = new Set(); S._tieSusp.add(`${g}：顶排 ${r.id}`); } continue; } // elevOwn：已查到屋面同编号系杆不在这根轴线上，根数又对不上，是另外一批，不再提示
         const k2 = Math.min(k, r.n); r.n -= k2; r.remark = (r.remark ? r.remark + '；' : '') + `其中 ${k2} 根在立面最上面一排（柱顶），屋面结构平面沿这根轴线已画了同编号系杆，不重复计`;
         if (r.n <= 0) { r.n = k2; r.inc = false; r.st = 'dup'; } } } }
   // 一张立面/支撑布置图写给几根轴线（图名“B/D轴柱间支撑布置图”：B 轴、D 轴各一榀，画一张）：这张图里的构件按轴线数×倍
@@ -823,6 +834,11 @@ function partsFor(r, P = rules()) {
       out.push(plate('连接板', r.cat, cL, cW, tp, r.colEnds + r.beamEnds));
     }
   }
+  // 圆管系杆两端：封口板（圆板，管径×6，管径>180 用 8 厚）+ 插入管端开槽的连接板（-8 ×（管径+50）× 200），每根两端
+  if (P.conn && r.spec.kind === 'PIPE' && r.len >= 1500 && r.st !== 'info' && (/^X?XG|^YXG/i.test(r.id) || /系杆|撑杆/.test((r.cat || '') + (r.catFix || '') + (r.tb?.name || '')))) {
+    const D = d.D || 0; if (D >= 60) { const n2 = 2 * r.n, tc = D > 180 ? 8 : 6;
+      out.push({ name: '系杆封口板', cat: '系杆节点板', L: D, W: D, t: tc, q: n2, kg: Math.PI / 4 * D * D * tc * RHO / 1e9, m2: 2 * Math.PI / 4 * D * D / 1e6, rule: `每根两端各一块 Φ${D}×${tc}` });
+      out.push(plate('系杆连接板', '系杆节点板', 200, D + 50, 8, n2)); } }
   if (r.colBase && P.base && r.spec) {
     const B = r.spec.kind === 'H' ? d.b : (d.b || d.D || 200), H = r.spec.kind === 'H' ? d.h : (d.h || d.b || 200), n = r.n;
     if (!S.anchorText) out.push({ name: `M${P.bd}地脚螺栓`, cat: `M${P.bd}地脚螺栓`, count: P.bn * n, kg: P.bl / 1000 * PI * (P.bd / 2000) ** 2 * RHO * P.bn * n, bolt: true, L: P.bl, d: P.bd, q: P.bn * n });
@@ -881,7 +897,7 @@ const calc = r => { const m = perM(r.spec); const tl = (r.n || 0) * (r.len || 0)
 // 手算汇总表按构件类型分：钢柱 / 箱型柱 / T型柱 / 十字柱 / 女儿墙柱 / Q355B方管 / 钢梁 / 雨棚梁 / 屋面檩条 / Q355B屋面高频焊檩条 / 墙面檩条 / 折件 / 圆钢拉条 /
 //   角钢 隅撑 / 圆钢 支撑 / 角钢 支撑 / 系杆 / 雨棚拉杆、系杆 / 室内钢梯 / 室外钢梯 / 埋件 / M27地脚螺栓-Q235B / M16板栓钉 …；节点板、加劲肋等小件并入所属构件。
 //   清单“类别”一栏显示的就是这个名字（可直接改），内部规则用的细类（刚架柱、厚板钢梁…）只在悬停提示里显示
-const SUM_ORDER = ['钢柱', '箱型柱', 'T型柱', '十字柱', '女儿墙柱', '方管', '钢梁', '吊车梁', '雨棚柱', '雨棚梁', '雨棚檩条', '雨棚拉杆、系杆', '屋面檩条', '高频焊檩条', '屋面次檩', '墙面檩条', '折件', '圆钢拉条', '套管', '隅撑', '圆钢 支撑', '圆管 支撑', '角钢 支撑', '槽钢 支撑', '系杆', '钢板天沟', '室内钢梯', '室外钢梯', '花纹钢板', '平台', '吊车走道板', '走道板栏杆', '车挡', '埋件', '地脚螺栓', '栓钉'];
+const SUM_ORDER = ['钢柱', '箱型柱', 'T型柱', '十字柱', '女儿墙柱', '方管', '钢梁', '吊车梁', '雨棚柱', '雨棚梁', '雨棚檩条', '雨棚拉杆、系杆', '屋面檩条', '高频焊檩条', '屋面次檩', '墙面檩条', '折件', '圆钢拉条', '套管', '隅撑', '圆钢 支撑', '圆管 支撑', '角钢 支撑', '槽钢 支撑', '系杆', '钢板天沟', '室内钢梯', '室外钢梯', '花纹钢板', '平台', '吊车走道板', '走道板栏杆', '车挡', '埋件', '地脚螺栓', '锚栓垫板', '栓钉'];
 const sumRank = c => { const i = SUM_ORDER.findIndex(k => (c || '').includes(k)); return i < 0 ? 999 : i; };
 const isCountCat = c => /地脚螺栓|栓钉|锚栓/.test(c || '');
 const gradeOf = r => ((((r.mat || '') + ' ' + (r.tb?.mat || '') + ' ' + (r.specText || '')).match(/Q\d{3}[A-E]?/i) || [''])[0]).toUpperCase();
