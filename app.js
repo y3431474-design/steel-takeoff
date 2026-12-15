@@ -1,7 +1,8 @@
-const RULES_VERSION = 'v26（2026-12-15）';
+const RULES_VERSION = 'v27（2026-12-15）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120 };
 const CHANGELOG = [
+  ['v27', '2026-12-15', '刚架立面里画的等截面刚架梁（图名只写 GJ12 这种编号时）原来按普通 H 梁只估 3% 节点板，改为和变截面刚架梁一样按刚架梁比例估。双槽钢（如 2[12.6）的交叉柱间支撑也按“编号写在交叉点”认，汇总单列“槽钢 支撑”。图名写两根字母轴线（如“B/D轴柱间支撑布置图”）时，这张图代表两处，构件根数×2（“1/A轴”这种附加轴、“20/21轴”不乘）。轴线立面最上面一排（柱顶）的系杆，屋面结构平面里已有同编号系杆时，按同一批不重复计。柱脚详图里只写“M36”（不带“锚栓”二字）也认作锚栓规格；柱脚平面里的“M52”小字不再当成柱脚编号。'],
   ['v26', '2026-12-15', '刚架榀数：几张平面图（如屋面布置图、柱脚布置图）标的刚架编号、个数和沿房屋排列的顺序基本一样（重合 90% 以上）时，是同一批刚架各标一遍，每种按最多的个数算、不相加（原来差一个编号就相加，榀数翻倍）；刚架立面图名下另写“(GJ03b)”的，两种刚架共用这张立面，榀数相加，注“仅…有”的构件只按那一种计。新认得的截面写法：不对称 H 型钢 H900x400(350)x10x18(16)（高x上翼缘宽(下翼缘宽)x腹板厚x上翼缘厚(下翼缘厚)，吊车梁常用）、翼缘不等宽的冷弯檩条 G260x80(120)x30x2.0；新认得图集吊车梁编号 GDL-40B1、GDL-40Z1。檩条分区表：一直画进表格里的轴线（轴线图层、或比表格高得多的长竖线）不再当分区的格子线（原来每跨被切成一格，大屋面标准檩条只认上了一跨）；搭接长度一格里写了几组数时，按“375/375”这种一般跨的写法算。平面图里只写了编号、没画线的外挑梁（如雨蓬梁 YPL1），截面和个数跟刚架立面柱外侧外挑梁对得上，按刚架立面计、不另算；长度、位置都对不上的同截面梁不再提醒“可能重复”。构件表有、图上没有的编号，如果图上修改批注写了“删除/取消 某编号”，改为黄色提醒“按已删除处理”。有吊车梁时，图上没画的吊车附属件按规则估：按吊车梁布置图把吊车梁连成轨道线，同一柱线两侧（相距 3m 内、纵向重合 80% 以上）的两条共用一条走道板；图上明确写了制动桁架的不估走道板；走道板单侧宽 0.8m、中柱共用 0.9m、按 33 kg/m² 估，车挡按每条轨道线两头各 1 个、约 120 kg 估，都标“待确定”计入总重；栏杆按走道板外侧一道通长、10 kg/m 估，也计入；吊车轨道不计入（给参考长度和吨数）。这些待确定项在结果最上方红框里单独列出各多少吨，Excel“提醒”页也放在最前面。'],
   ['v25', '2026-12-14', '没写规格的构件也估重量计入总量：平面图上有编号、构件表里没规格的（如雨篷梁 YPL2），先在同一套图的立面/剖面里找同一位置画的构件，按它的截面算（立面里分段写截面的按各段截面分别算），平面上只数标了这个编号的线（图例示意线不算）；找不到时依次用：编号附近详图/剖面写的截面、编号旁写的中文名称在构件表里的同名构件、同类构件里图上长度最接近的、同字母编号最接近的；都找不到才在结果前提醒“没法估、没算进总量”。估出来的都标“推算”，结果前提醒写明根数、每根长度、按什么截面和单重、共多重、参照了什么、可信程度。钢架立面里用引线指着的 PIPE/ROD 拉杆也算上（边柱外侧的归雨篷拉杆）；钢架边柱外侧的悬挑梁和平面图上另标编号的梁（如 YPL1）规格、根数、长度都对得上、而且平面上这些梁都在轴线上，才认定是同一批、只按钢架算一次，对不上的两边都计入并在结果前提醒“可能重复”；平面图里每面墙外雨篷梁围出的范围内、和雨篷梁垂直的系杆归“雨篷系杆”（梁根部那道檐口系杆不算，各面墙分开围，不会把房子里的屋面系杆算进去）；轴线往外延长的部分只有附近有交叉构件支撑时才切断构件；雨篷布置图/详图里线旁直接写截面、没编号的构件也算上（有轴号的按几对轴线间距和平面图比出比例，几对比出来要一致才用，按实际位置计；没轴号的典型做法先按每张图 1 处计，并提醒按建筑图核对处数和宽度）。'],
   ['v24', '2026-12-14', '补雨篷和楼梯花纹钢板：图上只画了一个“典型雨篷”（雨篷布置图写几种宽度、不画轴号）时，按一起上传的建筑平面图里的雨篷投影轮廓数处数（同一块/同一图层、深度和宽度对得上的计入，按宽度分组），雨篷梁、雨篷檩条、撑杆、斜拉条按处数和各处宽度算，典型图本身的那几根不再重复计；楼梯花纹钢板按楼梯平面图尺寸推算：梯段按（踏步宽+踏步高）×梯段宽×踏步数（剖面上踏步画成连续锯齿才算踢面，说明写不设踢面/格栅踏步的只算踏面），平台按进深×全宽，跑数按标高差÷一跑高，板厚读图上“花纹钢板”文字，单重按 GB/T 33974 花纹钢板理论重量（5mm 扁豆形 40.7 kg/m²，写了菱形/圆豆/组合形的按对应形状），计入室内/室外钢梯-花纹钢板；构件表里写“花纹钢板”的规格也按花纹钢板单重；雨篷轮廓要贴着外墙、挑出深度在典型跨的 0.7~1.3 倍；图上反复出现的编号在构件表里没有规格（如连廊雨篷梁 YPL2）时在结果前提醒，混凝土构件（旁边有配筋标注、墙柱/短柱/梁板图）、节点编号（说明写“AC* 详见节点详图”）、已按详图算了的刚架不提醒。'],
@@ -646,6 +647,34 @@ function build() {
   }
   markDuplicates();
   // 推算出来的行（柱高按推算标高、分区/相邻推断、余同、双线、范围标注等）：计入总量，标“推算”，依据列在结果前面的“提醒”里
+  // 轴线立面（柱间支撑布置图、墙面布置图）最上面一排系杆就在柱顶，屋面结构平面里沿这根轴线已经画了同编号的系杆：立面这一排是同一批，不重复计
+  S._tieSusp = null; S._axMulG = null;
+  { const isTie = r => /^XG/i.test(r.id) || /系杆/.test((r.tb?.name || '') + (r.catFix || ''));
+    const roofTie = new Set(S.rows.filter(r => r.inc && r.n > 0 && isTie(r) && /屋面/.test(r.grp) && /平面|布置/.test(r.grp)).map(r => r.id));
+    const elev = new Set(S.rows.filter(r => /轴/.test(r.grp) && /立面|支撑|墙面|墙梁/.test(r.grp) && !/平面/.test(r.grp)).map(r => r.grp));
+    if (roofTie.size) for (const g of elev) {
+      const rs = S.rows.filter(r => r.grp === g && r.inc && r.n > 0 && (r.pieces || []).length);
+      const yOf = p => p.p0 && p.p1 && Math.abs(p.p1[1] - p.p0[1]) < 0.05 * Math.abs(p.p1[0] - p.p0[0]) ? (p.p0[1] + p.p1[1]) / 2 : null;
+      const allY = rs.flatMap(r => r.pieces.map(yOf)).filter(y => y != null); if (!allY.length) continue;
+      const top = Math.max(...allY), tol = 500;
+      // 屋面平面里同编号系杆按“一条线”分组（同走向、同一垂直坐标）：立面顶排的根数、总跨度要和屋面某条线对得上（相差 20% 以内）才算同一批
+      const roofLines = id => { const m = new Map(); for (const r of S.rows) { if (r.id !== id || !r.inc || !/屋面/.test(r.grp) || !/平面|布置/.test(r.grp)) continue;
+          for (const p of r.pieces || []) { if (!p.p0 || !p.p1) continue; const h = Math.abs(p.p1[0] - p.p0[0]) >= Math.abs(p.p1[1] - p.p0[1]); const c = h ? (p.p0[1] + p.p1[1]) / 2 : (p.p0[0] + p.p1[0]) / 2, k = (h ? 'H' : 'V') + Math.round(c / 1000);
+            const o = m.get(k) || m.set(k, { n: 0, lo: Infinity, hi: -Infinity }).get(k); o.n++; const a0 = h ? p.p0[0] : p.p0[1], a1 = h ? p.p1[0] : p.p1[1]; o.lo = Math.min(o.lo, a0, a1); o.hi = Math.max(o.hi, a0, a1); } }
+        return [...m.values()]; };
+      const kAx = (/^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g) || [, 'A'])[1].split(/\s*[\/、,，]\s*/).length;
+      for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id)) continue;
+        const topP = rs.filter(q => q.id === r.id).flatMap(q => q.pieces).filter(p => { const y = yOf(p); return y != null && top - y <= tol; });
+        const tn = topP.length, tspan = tn ? Math.max(...topP.flatMap(p => [p.p0[0], p.p1[0]])) - Math.min(...topP.flatMap(p => [p.p0[0], p.p1[0]])) : 0;
+        const okLines = roofLines(r.id).filter(o => Math.abs(o.n - tn) <= 0.2 * tn && Math.abs((o.hi - o.lo) - tspan) <= 0.2 * tspan).length;
+        const k = r.pieces.filter(p => { const y = yOf(p); return y != null && top - y <= tol; }).length; if (!k) continue;
+        if (okLines < kAx) { if (!S._tieSusp) S._tieSusp = new Set(); S._tieSusp.add(`${g}：顶排 ${r.id}`); continue; }
+        const k2 = Math.min(k, r.n); r.n -= k2; r.remark = (r.remark ? r.remark + '；' : '') + `其中 ${k2} 根在立面最上面一排（柱顶），屋面结构平面沿这根轴线已画了同编号系杆，不重复计`;
+        if (r.n <= 0) { r.n = k2; r.inc = false; r.st = 'dup'; } } } }
+  // 一张立面/支撑布置图写给几根轴线（图名“B/D轴柱间支撑布置图”：B 轴、D 轴各一榀，画一张）：这张图里的构件按轴线数×倍
+  //   只认两边都是字母轴号的写法；“1/A轴”是附加轴（A 轴后第 1 根分轴），“20/21轴”可能指两轴之间的一跨，都不乘
+  { const AXN = g => { const m = /^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g || ''); return m && /立面|支撑|布置|墙梁|墙面/.test(g) ? m[1].split(/\s*[\/、,，]\s*/).length : 1; };
+    for (const r of S.rows) { const k = AXN(r.grp); if (k > 1 && r.n > 0 && !r.axMul) { r.n *= k; r.axMul = k; (S._axMulG || (S._axMulG = new Map())).set(r.grp, k); r.remark = (r.remark ? r.remark + '；' : '') + `图名“${r.grp}”写了 ${k} 根轴线，这张图代表 ${k} 处，根数×${k}`; } } }
   for (const r of S.rows) if (r.st === 'q') { r.pend = true; if (!rules().incQ) r.inc = false; }
   for (const r of S.rows) { const o = S.over.get(r.key); if (o) { Object.assign(r, o); if (o.specText !== undefined) r.spec = parseSpec(o.specText); } }
   S.rows.sort((a, b) => a.grp.localeCompare(b.grp, 'zh') || (a.id === '未注明') - (b.id === '未注明') || a.id.localeCompare(b.id, 'en', { numeric: true }) || (b.len || 0) - (a.len || 0));
@@ -725,7 +754,7 @@ function partsFor(r, P = rules()) {
   // 没有逐个节点规则的主构件：按深化清单经验比例估连接板、加劲肋、端板
   if (!r.colBase && r.st !== 'info' && r.len && /^(H|H2|CH|I|BOX|T)$/.test(r.spec.kind) && !out.some(p => !p.stud && !p.bolt)) {
     const isCol = isColId(r.id) || /柱/.test(r.cat || '');
-    const isRafter = !isCol && (/钢架|刚架/.test(r.grp) || !!d.hs);
+    const isRafter = !isCol && (r.frame || /钢架|刚架/.test(r.grp + '|' + (r.cat || '') + '|' + (r.tb?.name || '')) || !!d.hs); // 刚架立面里的梁（图名只写 GJ12 这种编号、等截面的）也是刚架梁
     const isBox = r.spec.kind === 'BOX';
     const isFrame = /框架/.test((r.tb?.name || '') + (r.cat || ''));
     // 门式刚架柱：刚架立面/刚架详图里的柱（或类别写明刚架柱）；别的H柱（楼层柱、抗风柱、门柱……）用第 5 个比例，没填时同门式刚架柱
@@ -773,7 +802,7 @@ const calc = r => { const m = perM(r.spec); const tl = (r.n || 0) * (r.len || 0)
 // 手算汇总表按构件类型分：钢柱 / 箱型柱 / T型柱 / 十字柱 / 女儿墙柱 / Q355B方管 / 钢梁 / 雨棚梁 / 屋面檩条 / Q355B屋面高频焊檩条 / 墙面檩条 / 折件 / 圆钢拉条 /
 //   角钢 隅撑 / 圆钢 支撑 / 角钢 支撑 / 系杆 / 雨棚拉杆、系杆 / 室内钢梯 / 室外钢梯 / 埋件 / M27地脚螺栓-Q235B / M16板栓钉 …；节点板、加劲肋等小件并入所属构件。
 //   清单“类别”一栏显示的就是这个名字（可直接改），内部规则用的细类（刚架柱、厚板钢梁…）只在悬停提示里显示
-const SUM_ORDER = ['钢柱', '箱型柱', 'T型柱', '十字柱', '女儿墙柱', '方管', '钢梁', '吊车梁', '雨棚柱', '雨棚梁', '雨棚檩条', '雨棚拉杆、系杆', '屋面檩条', '高频焊檩条', '屋面次檩', '墙面檩条', '折件', '圆钢拉条', '套管', '隅撑', '圆钢 支撑', '圆管 支撑', '角钢 支撑', '系杆', '钢板天沟', '室内钢梯', '室外钢梯', '花纹钢板', '平台', '吊车走道板', '走道板栏杆', '车挡', '埋件', '地脚螺栓', '栓钉'];
+const SUM_ORDER = ['钢柱', '箱型柱', 'T型柱', '十字柱', '女儿墙柱', '方管', '钢梁', '吊车梁', '雨棚柱', '雨棚梁', '雨棚檩条', '雨棚拉杆、系杆', '屋面檩条', '高频焊檩条', '屋面次檩', '墙面檩条', '折件', '圆钢拉条', '套管', '隅撑', '圆钢 支撑', '圆管 支撑', '角钢 支撑', '槽钢 支撑', '系杆', '钢板天沟', '室内钢梯', '室外钢梯', '花纹钢板', '平台', '吊车走道板', '走道板栏杆', '车挡', '埋件', '地脚螺栓', '栓钉'];
 const sumRank = c => { const i = SUM_ORDER.findIndex(k => (c || '').includes(k)); return i < 0 ? 999 : i; };
 const isCountCat = c => /地脚螺栓|栓钉|锚栓/.test(c || '');
 const gradeOf = r => ((((r.mat || '') + ' ' + (r.tb?.mat || '') + ' ' + (r.specText || '')).match(/Q\d{3}[A-E]?/i) || [''])[0]).toUpperCase();
@@ -812,7 +841,7 @@ function sumCat(r) {
   if (/拉条/.test(nm) && !/撑杆/.test(nm)) return k === 'ROD' ? '圆钢拉条' : '折件';
   if (/撑杆/.test(nm)) { if (k === 'PIPE' || k === 'ROD') return '系杆'; if (k === 'L' || k === 'PL') return '折件'; return /墙|立面/.test(g + nm) && !/屋面/.test(g + nm) ? '墙面檩条' : '屋面檩条'; }
   if (/系杆/.test(nm) || /^XG/.test(id)) return '系杆';
-  if (/支撑/.test(nm) && !/支撑梁/.test(nm)) return k === 'ROD' ? '圆钢 支撑' : k === 'PIPE' ? '圆管 支撑' : k === 'L' ? '角钢 支撑' : '钢梁';
+  if (/支撑/.test(nm) && !/支撑梁/.test(nm)) return k === 'ROD' ? '圆钢 支撑' : k === 'PIPE' ? '圆管 支撑' : k === 'L' ? '角钢 支撑' : k === 'CH' ? '槽钢 支撑' : '钢梁';
   if (/次檩/.test(nm) && /屋面/.test(nm + g)) return '屋面次檩';
   if (/檩/.test(nm)) { const wall = /墙/.test(nm) || (/立面/.test(g) && !/屋面/.test(nm));
     if (k === 'H' || k === 'H2' || k === 'BU') return (q || 'Q355B') + (wall ? '墙面' : '屋面') + '高频焊檩条';
@@ -1081,6 +1110,8 @@ function renderSide() {
     al.push(`<p class="mid">! ${esc(S.studNote)}</p>`); } else S.studNote = '';
   // 典型雨篷（一跨 × 处数）、楼梯花纹钢板（按楼梯平面尺寸）：推算依据放在结果前面
   S.extraNotes = [];
+  if (S._axMulG) for (const [g, k] of S._axMulG) S.extraNotes.push(`「${g}」图名写了 ${k} 根轴线，按这张图代表 ${k} 处、图里构件根数×${k} 计入；如果其实只指一处（比如两轴之间），请告诉我`);
+  if (S._tieSusp) S.extraNotes.push(`可能重复：${[...S._tieSusp].slice(0, 6).join('；')}。这些立面最上面一排（柱顶）的系杆，屋面结构平面里也有同编号系杆，但根数或长度对不上，判不清是不是同一批，两边都计入了，请核对`);
   { const kgOf = rs => rs.reduce((a, r) => { const w = calc(r).W; return a + (isNaN(w) ? 0 : w) + partsKg(partsFor(r, P)); }, 0);
     for (const c of S.canopyNote || []) { const rs = S.rows.filter(r => r.inc && r.grp === c.title && r.key.startsWith('T|'));
       S.extraNotes.push(`${c.why}。已按 ${c.N} 处计入，共 ${fmt(kgOf(rs) / 1000, 2)} t（雨篷梁、檩条、撑杆、斜拉条，含节点件）${c.found ? '' : '；把建筑平面图一起选上再算，网页会自动数雨篷有几处'}，请核对`); }

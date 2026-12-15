@@ -1229,7 +1229,7 @@ export function analyze(db, opt = {}) {
       if (!best || dd < best.dd) best = { A, B, X, dd }; }
     return best; };
   const braceLike = lb => { const e = specFor(lb.id, lb.sheet); const sp = e?.spec; if (!sp) return false;
-    return sp.kind === 'ROD' || ((sp.kind === 'L' || sp.kind === 'PIPE') && (/^(ZC|SC|CC|XC|ZXC|LZC|SPC)\d/i.test(lb.id) || /支撑/.test(e.name || ''))); };
+    return sp.kind === 'ROD' || ((sp.kind === 'L' || sp.kind === 'PIPE' || sp.kind === 'CH') && (/^(ZC|SC|CC|XC|ZXC|LZC|SPC)\d/i.test(lb.id) || /支撑/.test(e.name || ''))); };
   // 图层名和构件类型对不上时降低优先级：檩条/墙梁/门窗柱这类编号不先配“拉条、撑杆、支撑”图层的线，拉条/撑杆编号不先配檩条层的线
   //   （窗柱 CZ 的竖写编号常紧挨着穿过窗下的直拉条，按距离会配到拉条上）
   const ROD_LY = /拉条|撑|ROD|TIE|SAG|BRAC/i, PUR_LY = /檩|PURLIN|GIRT/i;
@@ -2665,7 +2665,7 @@ export function analyze(db, opt = {}) {
     const BID = /^[A-Z]{1,4}\s*[-－_]?\s*\d{1,3}[A-Za-z]?$/;
     const isBasePlan = tt => tt && !tt.detail && /柱脚.*(平面|布置)|锚栓.*(平面|布置)/.test(tt.text);
     const planCnt = new Map();
-    for (const t of texts) { const s0 = (t.text || '').trim(); if (!BID.test(s0) || specMap.has(s0) || isIdText(s0) && specMap.has(s0.replace(/\s/g, ''))) continue;
+    for (const t of texts) { const s0 = (t.text || '').trim(); if (!BID.test(s0) || /^M\s*\d{2}$/i.test(s0) || specMap.has(s0) || isIdText(s0) && specMap.has(s0.replace(/\s/g, ''))) continue;
       const tt = titleOf(t.p); if (!isBasePlan(tt)) continue;
       const k = nid(s0); const v = planCnt.get(k) || planCnt.set(k, { n: 0, title: tt.text, raw: s0, h: t.h, sheet: sheetOf(t.p) }).get(k); v.n++; }
     // 详图编号：同名、不在柱脚平面里、字最大的那个
@@ -2687,8 +2687,12 @@ export function analyze(db, opt = {}) {
         const cx = top.reduce((s, g) => s + g.c[0], 0) / top.length, cy = top.reduce((s, g) => s + g.c[1], 0) / top.length, h = c.t.h;
         const mt = texts.filter(t => MTX.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h)
           .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
-        const m = mt && MTX.exec(mt.text);
-        baseAnchors.push({ id: c.v.raw, k: c.k, bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2]) : null, dText: mt?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
+        // 详图里只写了“M36”（不带“锚栓”二字，常写在“垫板孔d=38”下面）：附近没有“M36锚栓”写法时也认
+        const ctxOk = t => texts.some(u => u !== t && /孔|垫板|锚|螺栓|螺母/.test(u.text || '') && Math.abs(u.p[0] - t.p[0]) < 8 * t.h && Math.abs(u.p[1] - t.p[1]) < 4 * t.h); // 旁边要有“垫板孔d=38”“锚栓”这类说明，才当锚栓规格
+        const mt2 = mt ? null : texts.filter(t => /^\s*\d{0,2}\s*[-×xX*]?\s*M\s*\d{2}\s*$/.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h && ctxOk(t))
+          .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
+        const m = mt ? MTX.exec(mt.text) : mt2 ? [null, /M\s*(\d{2})/.exec(mt2.text)[1]] : null;
+        baseAnchors.push({ id: c.v.raw, k: c.k, bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2]) : null, dText: mt?.text || mt2?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
       // 锚栓长度：“M24锚栓-Q235”这类锚栓示意图上，竖向首尾相接的一串标注（嵌套在里面的小标注不算）相加，再加底部横向的弯钩标注
       const anchorLen = d => { const cands = texts.filter(t => new RegExp('^\\s*M\\s*' + d + '\\s*锚栓').test(t.text || '')).sort((a, b) => b.h - a.h); // 示意图的图名字大，详图里的引出说明字小：先看字大的
         let best = null;
