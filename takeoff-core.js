@@ -2790,7 +2790,7 @@ export function analyze(db, opt = {}) {
     anchors.push({ n: +m[1], d: +m[2], title: tt.text, p: t.p }); }
   // 每张视图的轴号（圆圈里的数字、字母）：两张图构件一模一样、但轴号不同（如 7~8 轴、29~30 轴各有一个同样的设备平台），
   //   是两处不同的构件，不能当成重复图去掉
-  const viewAxes = {}, axPos = new Map();
+  const viewAxes = {}, axPos = new Map(), colOnFrame = [];
   { const cell = 5000, cg = new Map();
     for (const c of F) { if (c.kind !== 'circle') continue; const k = Math.floor(c.c[0] / cell) + ',' + Math.floor(c.c[1] / cell); (cg.get(k) || cg.set(k, []).get(k)).push(c); }
     const inBubble = t => { const c0 = textCenter(t), h = t.h || 300, gx = Math.floor(c0[0] / cell), gy = Math.floor(c0[1] / cell);
@@ -2818,7 +2818,29 @@ export function analyze(db, opt = {}) {
       let located = 0, on = 0;
       for (const tt of new Set(pl.map(q => q.title))) { const ln = axLine(tt, m[1]); if (!ln) continue; located++;
         if (pl.some(q => q.title === tt && (ln.hz ? Math.abs(q.p0[1] - q.p1[1]) < 50 && Math.abs((q.p0[1] + q.p1[1]) / 2 - ln.at) < 600 : Math.abs(q.p0[0] - q.p1[0]) < 50 && Math.abs((q.p0[0] + q.p1[0]) / 2 - ln.at) < 600))) on++; }
-      if (located && !on) p.elevOwn = true; } }
+      if (located && !on) p.elevOwn = true; }
+    // 楼层平面上的柱，和刚架柱是不是同一根：刚架详图里每根柱下方的字母轴号 → 这一轴上有没有刚架柱（按榀数加权，九成以上的刚架都有才算）；
+    //   楼层平面上柱编号离这根字母轴线最近（1500 mm 或 3 倍字高以内）、又靠着一根数字轴线，就是刚架柱所在的位置
+    { const LET = /^\s*(\d+\/)?[A-Z]{1,2}\s*$/, lt = texts.filter(t => LET.test(t.text || '') && inBubble(t));
+      const per = new Map(); // 字母 → { w: 有这根柱的榀数, specs, lens }
+      let wAll = 0; const seenF = new Set();
+      for (const f of frameParts) { const k = nidF(f.frame); if (!seenF.has(k)) { seenF.add(k); wAll += frameCnt[k] || 0; } }
+      const got = new Map();
+      for (const f of frameParts) { if (!f.vert || !f.gx || !f.len) continue;
+        const c = lt.filter(t => Math.abs(textCenter(t)[0] - f.gx) < 600 && t.p[1] < f.p[1] && f.p[1] - t.p[1] < f.len + 12000).sort((a, b) => b.p[1] - a.p[1])[0]; if (!c) continue;
+        const L = c.text.trim(), k = nidF(f.frame), key = L + '|' + k; if (got.has(key)) { const o = got.get(key); if (f.len > o.len) Object.assign(o, { len: f.len, spec: f.text }); continue; }
+        got.set(key, { L, k, len: f.len, spec: f.text }); }
+      for (const o of got.values()) { const e = per.get(o.L) || per.set(o.L, { w: 0, specs: new Map(), lens: [] }).get(o.L); const w = frameCnt[o.k] || 0; e.w += w; e.specs.set(o.spec, (e.specs.get(o.spec) || 0) + w); for (let i = 0; i < w; i++) e.lens.push(o.len); }
+      if (wAll > 0) for (const l of pointLabels) { const tt = titleOf(l.t.p); if (!tt || tt.detail || !/平面|布置/.test(tt.text) || /柱脚|锚栓|螺栓|基础|屋面/.test(tt.text) || !/(Z|柱)/.test(l.id)) continue;
+        const bs = (axPos.get(tt) || []); if (!bs.length) continue; const c0 = l.t.p, tol = Math.max(1500, 3 * (l.t.h || 300));
+        let best = null; for (const v of new Set(bs.filter(b => /^[A-Z]{1,2}$/.test(b.v)).map(b => b.v))) { const ln = axLine(tt, v); if (!ln) continue; const d = Math.abs((ln.hz ? c0[1] : c0[0]) - ln.at); if (d < tol && (!best || d < best.d)) best = { v, d, hz: ln.hz }; }
+        if (!best) continue; const e = per.get(best.v); if (!e || e.w < 0.9 * wAll) continue;
+        // 编号一般写在柱旁边、用引线指过去：离数字轴线的容许距离取四分之一柱距（至少 1500）
+        const nl = [...new Set(bs.filter(b => /^\d{1,3}$/.test(b.v)).map(b => b.v))].map(v => axLine(tt, v)).filter(ln => ln && ln.hz !== best.hz).map(ln => ln.at).sort((a, b) => a - b);
+        const gaps = nl.slice(1).map((x, i) => x - nl[i]).filter(g => g > 1000).sort((a, b) => a - b), bay = gaps.length ? gaps[gaps.length >> 1] : 6000;
+        const nearNum = nl.some(x => Math.abs((best.hz ? c0[0] : c0[1]) - x) < Math.max(1500, 0.25 * bay));
+        if (!nearNum) continue; const lens = e.lens.sort((a, b) => a - b), spec = [...e.specs].sort((a, b) => b[1] - a[1])[0][0];
+        colOnFrame.push({ id: l.id, p: l.t.p, title: tt.text, axis: best.v, frameSpec: spec, frameLen: lens[lens.length >> 1] }); } } }
   // 柱脚锚栓（图上没有“4M24”这类个数时）：柱脚平面上每个柱脚编号（ZJ-01…）出现几次 × 该编号柱脚详图里画了几个锚栓孔；
   //   规格取详图里引出的“M24锚栓”；长度取锚栓示意图（“M24锚栓-Q235”）上竖向一串标注相加 + 底部弯钩标注，没有就按 32d 估
   const baseAnchors = [];
@@ -3500,5 +3522,5 @@ export function analyze(db, opt = {}) {
       const sp = parseSpec(c.text.replace(/\s/g, '').replace(/^\[?/, '[')); if (sp && sp.wPerM) { edge = { text: sp.text, wPerM: sp.wPerM }; break; } }
     const ang = texts.find(t => /收边角钢/.test(t.text || '') && crView(t)); const angSp = ang && near(ang, /^L\s*\d{2,3}\s*[xX×]\s*\d/, 4); const angS = angSp && parseSpec(angSp.text.replace(/\s/g, ''));
     return { plate, edge, angle: angS && angS.wPerM ? { text: angS.text, wPerM: angS.wPerM } : null }; })();
-  return { anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  return { colOnFrame, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
