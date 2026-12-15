@@ -261,7 +261,7 @@ function build() {
     const HOW = { double: '编号旁双线轮廓（成对平行线）识别的长度', same: '“余同”：按标注那根线的图层、方向、长度，在本图找到的同类线', x: '交叉支撑：编号在两根斜线交点上，按两根斜线计', range: '按“x~x轴”范围标注，引线所指那一排，每跨一根', leader: '按引线所指那一排、所在那一跨', single: '编号旁最近的单根构件线', bay: '编号写在图顶部：该跨（或 x~x 轴几跨）里所有没有自己编号的水平墙檩都按此编号', tick: '引线上打斜杠：斜杠所在的每一排、引线所在那一跨按此编号', gap: '编号写在这一跨，但这一跨图上漏画了构件线：按同一排两侧同编号构件的长度推算' };
     if (p.conflictQ) { const r = add(`L|${grp}|${p.id}|${L}|conflictQ`, { grp, id: p.id, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark: p.conflictQ, len: L, st: 'q', inc: true });
       r.n++; r.pieces.push(p); r.colEnds += ce; r.beamEnds += be; continue; }
-    const r = add(`L|${grp}|${p.id}|${L}|${p.how || ''}|${p.elevLow ? 'low' : ''}${p.canopyTie ? '|yp' : ''}`, { elevLow: !!p.elevLow, canopyTie: !!p.canopyTie, catFix: p.canopyTie ? '雨篷系杆' : undefined, grp, id: p.id, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark: p.how ? HOW[p.how] : (p.detLen ? '长度按构件详图' + (tb?.remark ? '；' + tb.remark : '') : (tb?.remark || '')), len: L, st: p.how && p.how !== 'x' && p.how !== 'tick' ? 'q' : 'ok', inc: true, detail: !!p.title?.detail }); // 交叉支撑：编号就写在两根斜线交点上，是直接标注，不算推算
+    const r = add(`L|${grp}|${p.id}|${L}|${p.how || ''}|${p.elevLow ? 'low' : ''}${p.elevOwn ? '|own' : ''}${p.canopyTie ? '|yp' : ''}`, { elevLow: !!p.elevLow, elevOwn: !!p.elevOwn, canopyTie: !!p.canopyTie, catFix: p.canopyTie ? '雨篷系杆' : undefined, grp, id: p.id, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark: p.how ? HOW[p.how] : (p.detLen ? '长度按构件详图' + (tb?.remark ? '；' + tb.remark : '') : (tb?.remark || '')), len: L, st: p.how && p.how !== 'x' && p.how !== 'tick' ? 'q' : 'ok', inc: true, detail: !!p.title?.detail }); // 交叉支撑：编号就写在两根斜线交点上，是直接标注，不算推算
     if (p.canopyTie && !/雨篷系杆/.test(r.remark || '')) r.remark = (r.remark ? r.remark + '；' : '') + '在平面图里雨篷梁围出的范围内、和雨篷梁垂直，按雨篷系杆归类';
     r.n++; r.pieces.push(p); r.colEnds += ce; r.beamEnds += be;
   }
@@ -792,7 +792,7 @@ function markDuplicates() {
   // 立面中间高度的构件：同编号只出现在屋面图里（没在楼层平面里出现）时，说明平面图里看不到它，要单独计
   const floorIds = new Set(S.rows.filter(r => r.inc && isPlan(r.grp) && !/屋面|屋顶/.test(r.grp)).map(r => r.id));
   S.elevDup = 0;
-  for (const r of S.rows) if (r.inc && r.id !== '未注明' && !/（无编号）$/.test(r.id) && !/^S\|/.test(r.key || '') && isElev(r.grp) && !(r.elevLow && !floorIds.has(r.id)) && sameLen(r.id + '|' + (r.spec?.text || ''), r.len || 0, r.grp) && !/柱/.test(r.cat || '')) { r.inc = false; r.st = 'dup'; r.remark = '立面图/钢架详图中的同编号同规格构件，已在平面图中计入，不重复计'; S.elevDup += r.n; }
+  for (const r of S.rows) if (r.inc && r.id !== '未注明' && !/（无编号）$/.test(r.id) && !/^S\|/.test(r.key || '') && isElev(r.grp) && !r.elevOwn && !(r.elevLow && !floorIds.has(r.id)) && sameLen(r.id + '|' + (r.spec?.text || ''), r.len || 0, r.grp) && !/柱/.test(r.cat || '')) { r.inc = false; r.st = 'dup'; r.remark = '立面图/钢架详图中的同编号同规格构件，已在平面图中计入，不重复计'; S.elevDup += r.n; }
 }
 
 // ---------- 节点小件规则 ----------

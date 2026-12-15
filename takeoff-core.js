@@ -2775,7 +2775,7 @@ export function analyze(db, opt = {}) {
     anchors.push({ n: +m[1], d: +m[2], title: tt.text, p: t.p }); }
   // 每张视图的轴号（圆圈里的数字、字母）：两张图构件一模一样、但轴号不同（如 7~8 轴、29~30 轴各有一个同样的设备平台），
   //   是两处不同的构件，不能当成重复图去掉
-  const viewAxes = {};
+  const viewAxes = {}, axPos = new Map();
   { const cell = 5000, cg = new Map();
     for (const c of F) { if (c.kind !== 'circle') continue; const k = Math.floor(c.c[0] / cell) + ',' + Math.floor(c.c[1] / cell); (cg.get(k) || cg.set(k, []).get(k)).push(c); }
     const inBubble = t => { const c0 = textCenter(t), h = t.h || 300, gx = Math.floor(c0[0] / cell), gy = Math.floor(c0[1] / cell);
@@ -2783,7 +2783,25 @@ export function analyze(db, opt = {}) {
       return false; };
     const AXL = /^\s*(\d{1,3}(\/\d{1,3})?|(\d+\/)?[A-Z]{1,2})\s*$/;
     for (const t of texts) { if (!AXL.test(t.text || '')) continue; const tt = titleOf(t.p); if (!tt || tt.detail || !inBubble(t)) continue;
-      const o = viewAxes[tt.text] || (viewAxes[tt.text] = []), v = t.text.trim(); if (!o.includes(v)) o.push(v); } }
+      const o = viewAxes[tt.text] || (viewAxes[tt.text] = []), v = t.text.trim(); if (!o.includes(v)) o.push(v);
+      (axPos.get(tt) || axPos.set(tt, []).get(tt)).push({ v, c: textCenter(t) }); }
+    // 立面图“X轴立面”里的构件，和平面图里同编号的构件是不是同一批：看平面图里同编号的构件有没有画在 X 轴这条线上。
+    //   平面图里这个编号只出现在别的线上（如屋面的 2/A、2/B 等分轴上的系杆），立面上看到的就是另外的构件，不能当重复去掉
+    const isPlanT = g => /平面|布置图/.test(g) && !/立面|剖面|详图|大样|示意/.test(g);
+    const axLine = (tt, v) => { const bs = (axPos.get(tt) || []).filter(b => b.v === v); if (!bs.length) return null;
+      if (bs.length >= 2) { const dx = Math.max(...bs.map(b => b.c[0])) - Math.min(...bs.map(b => b.c[0])), dy = Math.max(...bs.map(b => b.c[1])) - Math.min(...bs.map(b => b.c[1]));
+        if (dx > 5 * dy && dx > 3000) return { hz: true, at: bs.reduce((a, b) => a + b.c[1], 0) / bs.length };
+        if (dy > 5 * dx && dy > 3000) return { hz: false, at: bs.reduce((a, b) => a + b.c[0], 0) / bs.length }; }
+      const oth = (axPos.get(tt) || []).filter(b => /[A-Z]/.test(b.v) === /[A-Z]/.test(v) && b.v !== v); if (oth.length < 2) return null;
+      const sx = Math.max(...oth.map(b => b.c[0])) - Math.min(...oth.map(b => b.c[0])), sy = Math.max(...oth.map(b => b.c[1])) - Math.min(...oth.map(b => b.c[1]));
+      return sy > sx ? { hz: true, at: bs[0].c[1] } : { hz: false, at: bs[0].c[0] }; };
+    const byId = new Map(); for (const p of pieces) if (p.title && isPlanT(p.title.text || '')) (byId.get(p.id) || byId.set(p.id, []).get(p.id)).push(p);
+    for (const p of pieces) { const tx = p.title?.text || ''; const m = tx.match(/^\s*\(?([A-Z]{1,2}|\d{1,3})\)?\s*轴/); if (!m || !/立面|剖面/.test(tx)) continue;
+      const pl = byId.get(p.id); if (!pl || !pl.length) continue;
+      let located = 0, on = 0;
+      for (const tt of new Set(pl.map(q => q.title))) { const ln = axLine(tt, m[1]); if (!ln) continue; located++;
+        if (pl.some(q => q.title === tt && (ln.hz ? Math.abs(q.p0[1] - q.p1[1]) < 50 && Math.abs((q.p0[1] + q.p1[1]) / 2 - ln.at) < 600 : Math.abs(q.p0[0] - q.p1[0]) < 50 && Math.abs((q.p0[0] + q.p1[0]) / 2 - ln.at) < 600))) on++; }
+      if (located && !on) p.elevOwn = true; } }
   // 柱脚锚栓（图上没有“4M24”这类个数时）：柱脚平面上每个柱脚编号（ZJ-01…）出现几次 × 该编号柱脚详图里画了几个锚栓孔；
   //   规格取详图里引出的“M24锚栓”；长度取锚栓示意图（“M24锚栓-Q235”）上竖向一串标注相加 + 底部弯钩标注，没有就按 32d 估
   const baseAnchors = [];
@@ -3253,12 +3271,22 @@ export function analyze(db, opt = {}) {
   // 7.99) 详图放大画的地方（楼梯平面、节点大样常按 1:30、1:20 画在 1:100 的图里）：用附近尺寸标注的“图上距离 ÷ 标注数值”求放大倍数，
   //   附近（同一张图、2 万以内最近的 10 个标注里）七成以上倍数一致、且是常用比例倍数（不是 1）时，这一处量出的长度除以这个倍数
   { const KS = [0.5, 2, 2.5, 3, 4, 5, 10, 20, 25, 50];
-    const dimSh = dimsK.map(d => ({ d, sh: sheetOf(d.p) }));
-    const localK = m => { const sh = sheetOf(m); const near = dimSh.filter(o => o.sh === sh).map(o => ({ k: o.d.k, r: dist(o.d.p, m) })).filter(o => o.r <= 20000).sort((a, b) => a.r - b.r).slice(0, 10);
+    // 只看同一个视图（同一图名下）的标注：大立面上方贴着的节点放大图，标注是放大的，但和立面本身无关
+    const dimSh = dimsK.map(d => ({ d, sh: sheetOf(d.p), tt: titleOf(d.p) }));
+    const localK = (m, tt) => { const sh = sheetOf(m); const near = dimSh.filter(o => o.sh === sh).map(o => ({ k: o.d.k, r: dist(o.d.p, m) })).filter(o => o.r <= 20000).sort((a, b) => a.r - b.r).slice(0, 10);
       if (near.length < 3) return 1; const k0 = KS.concat([1]).map(kk => ({ kk, n: near.filter(o => Math.abs(o.k - kk) / kk <= 0.03).length })).sort((a, b) => b.n - a.n)[0];
       return k0.kk !== 1 && k0.n >= 0.7 * near.length ? k0.kk : 1; };
     const scaled = new Map();
-    for (const o of pieces.concat(unlabeled)) { if (!o.p0 || !o.p1 || o.scaleK) continue; const k = localK([(o.p0[0] + o.p1[0]) / 2, (o.p0[1] + o.p1[1]) / 2]); if (k === 1) continue;
+    const all = pieces.concat(unlabeled).filter(o => o.p0 && o.p1 && !o.scaleK), kOf = new Map();
+    for (const o of all) { const k = localK([(o.p0[0] + o.p1[0]) / 2, (o.p0[1] + o.p1[1]) / 2], o.title); if (k !== 1) kOf.set(o, k); }
+    // 和同一图里没放大的构件首尾相接、在同一条直线上的（如长立面里一排系杆，旁边贴着几个放大的节点图），本身不在放大图里，不换算
+    if (kOf.size) { const hz = o => Math.abs(o.p0[1] - o.p1[1]) < 30, vt = o => Math.abs(o.p0[0] - o.p1[0]) < 30;
+      const touch = (a, b) => (hz(a) && hz(b) && Math.abs(a.p0[1] - b.p0[1]) < 50 || vt(a) && vt(b) && Math.abs(a.p0[0] - b.p0[0]) < 50) && [a.p0, a.p1].some(e => [b.p0, b.p1].some(f => dist(e, f) < 1500));
+      const byT = new Map(); for (const o of all) if (o.title && (hz(o) || vt(o))) (byT.get(o.title) || byT.set(o.title, []).get(o.title)).push(o);
+      let ch = true; while (ch) { ch = false;
+        for (const [o] of kOf) { const ns = byT.get(o.title); if (!ns || !(hz(o) || vt(o))) continue; const same = ns.filter(b => b.id === o.id); if (same.filter(b => !kOf.has(b)).length < 0.5 * same.length) continue;
+          if (same.some(b => b !== o && !kOf.has(b) && touch(o, b))) { kOf.delete(o); ch = true; } } } }
+    for (const [o, k] of kOf) {
       o.scaleK = k; for (const f of ['len', 'axisLen', 'clearLen']) if (typeof o[f] === 'number') o[f] = o[f] / k;
       const key = (o.id || '无编号') + '|' + k; scaled.set(key, (scaled.get(key) || 0) + 1); }
     for (const [key, n] of scaled) { const [id, k] = key.split('|'); warnings.push(`${id}：有 ${n} 段画在放大的详图里（附近尺寸标注显示图上按 ${k} 倍画），长度已按 1/${k} 换算，请核对`); } }
