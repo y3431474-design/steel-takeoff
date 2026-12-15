@@ -1717,7 +1717,9 @@ export function analyze(db, opt = {}) {
       if (++n >= 2) return true; }
     return false; };
   const tieOk = r => !tieSet.has(r.layer) || hitsPur(r);
-  const unlabeled = zoneBack.concat(runs.filter(r => !r.labels.length && tieOk(r) && (r.len >= 1000 || (r.sty && r.len >= 300 && legendSty.has(r.layer + '|' + r.sty))) && !(r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)))?.detail && !dupOfLabeled(r)).flatMap(r => {
+  // 洞口图层（HOLE_PM 这类，墙面开洞/门窗洞的轮廓线）、图名下划线图层上没编号的线不是构件，不按“未注明”规格计（窗柱、窗梁另有自己的线）
+  const notMemberLy = l => /HOLE|洞口|图名/i.test(l || '');
+  const unlabeled = zoneBack.concat(runs.filter(r => !r.labels.length && !notMemberLy(r.layer) && tieOk(r) && (r.len >= 1000 || (r.sty && r.len >= 300 && legendSty.has(r.layer + '|' + r.sty))) && !(r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)))?.detail && !dupOfLabeled(r)).flatMap(r => {
     const zs = zoneSplit(r);
     let zExtra = [], zCov = 0;
     if (zs) { const tt = r.viewTitle || titleOf(r.pt(r.t0)); const y = r.pt(r.t0)[1];
