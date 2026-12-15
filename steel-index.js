@@ -7,7 +7,7 @@
 export const STEEL_INDEX = [
   { name: '合肥40号', handT: 931.2, ourT: 920.3, area: 3486, floorArea: 7474, craneT: 5, note: '多层框架（3.88/7.88/12.88 m 楼层）+ 5t 吊车' },
   { name: '合肥41号', handT: 2135.4, ourT: 2131.6, area: 53468, floorArea: 0, craneT: 0, note: '单层门式刚架，局部夹层（夹层面积没量到）' },
-  { name: '合肥43号', handT: 4015.8, ourT: 3979.4, area: 49226, floorArea: 0, craneT: 40, note: '单层门式刚架 36 m 跨，40t 吊车 3 跨，局部办公楼、重载屋面、设备平台' },
+  { name: '合肥43号', handT: 4015.8, ourT: 4047.9, area: 49226, floorArea: 0, craneT: 40, note: '单层门式刚架 36 m 跨，40t 吊车 3 跨，局部办公楼、重载屋面、设备平台' },
   { name: '合肥44号', handT: 3978.4, ourT: 3927.5, area: 49226, floorArea: 0, craneT: 40, note: '同 43 号柱网，40t 吊车' },
   { name: '合肥45号', handT: 3192.8, ourT: 3089.7, area: 43395, floorArea: 2205, craneT: 40, note: '单层门式刚架，20t/40t 吊车，办公部分两层' },
   { name: '大连致和', handT: 929.2, ourT: 925.4, area: 23320, floorArea: 0, craneT: 0, note: '单层门式刚架（生产车间 + 门卫）' },

@@ -1,7 +1,8 @@
-const RULES_VERSION = 'v30（2026-12-15）';
+const RULES_VERSION = 'v31（2026-12-15）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const CHANGELOG = [
+  ['v31', '2026-12-15', '“一张图代表几处”通用规则：①平台、立面、剖面等视图，轴号圈里并排画了两个不同字母轴（如“C D”）按轴数乘；图名括号“1轴(47轴)”、图名或图里说明“47轴同1轴 / 等同 / 参见 / 对称 / 镜像 / 反向 / 适用于”加轴号的，按说到的轴数乘；但另有专门画那根轴的同类图时不乘（防重复）。②自检：所有乘过的视图列出“按几处计、依据”；图上有“同/等同/对称/镜像/参见/适用于+轴号”但没用上的，红框列出原文让人核对。③柱脚锚栓：同一块底板上挨着的一组孔整组配给一个详图编号（按组中心到编号的距离一对一配），不再被相邻详图分走；详图编号下面括号里写的另一个编号（“ZJ18”下面“(ZJ19)”）没有自己的详图时，用同一个详图的孔数和规格；详图里的工字钢抗剪键型号（I10、I12）不再当成柱脚编号。'],
   ['v30', '2026-12-15', '对照合肥43号手算稿：①平台平面图名只写“5.5m激光切割平台图一”（没有“平面/布置”）也认作平台平面，板厚写英文“-6 Pattern-steel plate”的也认；没有剖切号时，紧挨板厚说明写的“-6x90@400”认作板下加劲肋；平台四周栏杆按外轮廓周长一道、10 kg/m 估（推算）。②吊车梁加劲肋等按吊车梁重量 8% 估（43、44、45 号手算稿实测 8.2%、8.4%、6.7%），不再另叠加普通 H 梁 3%。③柱脚详图里锚栓垫板规格和孔径分两行写（“-20X160X160”下一行“孔d=50.0”）也按孔径配给对应锚栓。④新加平米用钢量对比：网站从轴网自动量占地面积和楼层面积、读吊车最大起重量，算完和库里同类、有手算稿的项目（steel-index.js，用手算总重当标准）比中位数，偏离 10% 以内绿色、10%~20% 黄色、超过 20% 红框，并列出最可能的原因；Excel“提醒”页第一行也写。'],
   ['v29', '2026-12-15', '43号厂房复核：①柱平面里截面和刚架柱一样的柱，还要看位置——编号落在没有刚架的数字轴线（如端部办公区外侧的 48 轴）上的照算，落在有刚架的轴线上才当刚架柱不重复计；②小楼（办公区、设备间、重载屋面等）分层柱的柱长按同区域梁平面、板配筋平面里写的“5.450(结构板面)”“7.000(屋面)”和柱编号旁“标高：5.500~9.750m”定，不再一律按厂房屋面平均标高；③刚架立面柱下段写两行“H600x450 / +H600x300”的十字形组合柱，“+”的那个 H 按柱底到第一道楼层梁补计（推算）；④楼梯平面只写编号的梯斜梁、平台梁、梯柱按楼梯平面尺寸推算计入，图名写“LT5、LT6”的按 2 部计。'],
   ['v28', '2026-12-15', '楼层平面上的柱和刚架柱在同一位置（刚架详图里这根字母轴上有通高柱、平面柱编号靠着这根轴线和数字轴线）时算一根：全高按刚架柱，平面柱截面重就按它算并在刚架详图里扣掉同一根、截面冲突放红框，平面柱轻就不另算；圆管系杆每根两端按常用构造加封口板和连接板（推算）；柱脚详图里写了“垫板-t×a×b，孔d0=…”的，按孔径配给对应直径的锚栓、每根一块计入“锚栓垫板”；立面图“X轴立面”里的构件，先在平面图里找到 X 轴的位置，平面里同编号构件不在这条轴线上（例如屋面系杆画在 2/A 分轴上）时，立面这批是另外的构件，照算不去重；长立面旁贴着放大节点图时，和同编号正常构件首尾相接的不再按放大倍数缩短；构件表里“ZC[14”这种编号带型钢号的认作编号，截面格写“L63x6@600”+“[14a”的按格构式（双肢+缀条，缀条长按斜放估、备注写明）算并归入槽钢/角钢支撑；“圆钢Φ25”“钢管Φ165x3”“角钢L90x6”这种名称+符号的规格能读了。平台平面里没编号的梁线按构件表里对应平台的梁规格估重计入；剖面里只画了一截的平面柱按同区域整根柱高估；这些推算项都列在最上方红框，写明估法和可信度；楼板平面里的柱：下层平面也有同编号柱时，不再整批从下层楼板起算，而是逐根比位置，下层同位置没柱没梁的按落地柱从柱底算；吊车梁：图集编号（GDL9-40 这类）构件表没截面时，先读吊车梁详图里写在编号旁的截面（含不等翼缘 H1180x380(250)x10x16(14)），读不到才按跨度、起重量估；钢平台（电柜平台等）花纹钢板按平台平面外轮廓和剖面里的板厚、加劲肋推算；屋面隅撑按说明里的标志在刚架详图里数；锚栓孔：圆弧拼圆要接近整圆，十字中心线只在比圆少时才用。刚架：图框里一张立面图、详图挨着放时，按这张图自己的范围量构件，不再把旁边几榀的构件量进来；牛腿等截面高对不上的文字不再“配”到旁边吊车梁、屋面梁的长轮廓上。刚架详图只画了不同的一段、其余写“见GJ1”时，其余部分按 GJ1 补齐（同轴重画的柱、同位置同截面的梁不重复）。两张平面图（屋面图、柱脚图）标的是同一批刚架时，按位置对齐只算一遍；平面中间插画的小详图不再抢走半排刚架编号；两张图同一位置编号不同的列出来请核对。吊车梁只写图集编号（如 GDL9-20、GDL9-40，没有截面）时，按跨度和起重量估一个等效截面计入并放进红框（40t、9m 按合肥45号详图量校准）。吊车走道板：吊车梁节点详图里写了走道板规格（W188x40x2.5 波纹板、-6 花纹钢板）、“边梁 [25a”“收边角钢 L63x5”的按图算，中柱两侧共用的走道宽按两条吊车梁中心距减一个翼缘宽，边柱一侧按常用 0.8 m；轨道线长度取吊车梁首尾范围；栏杆单侧走道 1 道、中柱共用 2 道；CL-、AL- 这类没说明的编号不单独估重，也不再拿猜出来的构件身份去排除走道板（只有图上明确写“制动桁架”才不算走道板）。屋面檩条分区表：表头写“檩条型号”、编号和规格写在同一格、分区没有竖线（按轴线分区）的也能认；云线内的加强区按普通规格算并提示。轨道线按位置合并，不把同一条轨道的两条边线算成两条。没规格、量不到长度的也按参照估出来计入：图名叫“预埋螺栓/地脚螺栓平面布置图”的也当柱脚平面，柱脚详图引出说明“M56,底板厚40”认作锚栓直径，个别柱脚没读到直径按同图最多的那种估；交叉支撑编号没规格的，按两根斜线量长度、规格按只差末尾字母的编号（ZC90 ↔ ZC90a）或同类最接近的估；编号只写在轴线上的梁（如雨篷梁），长度按两侧垂直构件之间的距离估，量不到的按同图同编号的中位数；还量不到的按同图同类构件（同字母前缀）长度的中位数估。'],
@@ -567,17 +568,19 @@ function build() {
       S.craneAcc = C; } }
   // 钢平台花纹钢板（电柜平台、设备平台等平面布置图里写了“-6花纹钢板”，板不编号、不单独画）：按平台平面外轮廓面积推算，列进红框
   for (const P of S.R.platPlate || []) {
+    // 这张平台图代表几处平台（轴号圈里并排写了 C、D 两根轴）：图上量到的平台梁、柱也按处数乘
+    if (P.mult > 1) for (const r of S.rows) if (r.grp === P.title && r.n > 0 && !r.platMul) { r.n *= P.mult; r.platMul = P.mult; r.remark = (r.remark ? r.remark + '；' : '') + `平台图轴号圈里同时写了 ${P.multAx} 轴，这张图代表 ${P.mult} 处同样的平台，根数×${P.mult}`; }
     if (P.beams) { const B = P.beams, sp = { kind: 'SUM', dims: { parts: [] }, text: `平台梁 约${B.wPerM}kg/m`, A: 0, wPerM: B.wPerM, sPerM: 0 };
       S.rows.push({ key: 'PLATB|' + P.title, grp: `${P.title}（平台梁按平面梁线推算，待确定）`, id: '平台梁（无编号）', tb: null, spec: sp, specText: sp.text, mat: 'Q355B', len: Math.round(B.L / B.n), n: B.n, pieces: [], pts: [], st: 'q', inc: true, catFix: '钢梁', sumFix: '钢梁', tbd: true, tbdUnit: '根', tbdOff: '',
         remark: `「${P.title}」上梁没标编号：长度按平面里梁图层上的 ${B.lines} 道梁线量，共 ${fmt(B.L / 1000, 0)} m、按画的分段 ${B.n} 根；规格按构件表里图上一处都没标到、和本平台对应的梁：${B.ids.join('、')}，分不出每道线是哪种，按平均单重 ${B.wPerM} kg/m 估（可信度：中低，请按平台节点详图核对）` }); }
     const pat = '扁豆形', kg0 = +(40.7 * P.thk / 5).toFixed(2), kg = +(kg0 + (P.rib ? P.rib.kgM2 : 0)).toFixed(2), wd = P.W / 1000;
     const sp = { kind: 'SUM', dims: { parts: [] }, text: `花纹钢板PL${P.thk}（${pat}）宽${fmt(wd, 2)}m${P.rib ? ' + 加劲肋' + P.rib.text : ''}`, A: 0, wPerM: wd * kg, sPerM: 0 };
-    S.rows.push({ key: 'PLAT|' + P.title, grp: `${P.title}（平台板按平面轮廓推算，待确定）`, id: '平台花纹钢板', tb: null, spec: sp, specText: sp.text, mat: 'Q235B', len: P.L, n: 1, pieces: [], pts: [], st: 'q', inc: true, catFix: '花纹板平台板', sumFix: '花纹板平台板', tbd: true, tbdOff: '',
+    S.rows.push({ key: 'PLAT|' + P.title, grp: `${P.title}（平台板按平面轮廓推算，待确定）`, id: '平台花纹钢板', tb: null, spec: sp, specText: sp.text, mat: 'Q235B', len: P.L, n: P.mult || 1, pieces: [], pts: [], st: 'q', inc: true, catFix: '花纹板平台板', sumFix: '花纹板平台板', tbd: true, tbdOff: '',
       remark: `「${P.title}」里平台板不编号：按平面图里平台外边线量，宽 ${fmt(wd, 2)} m、长 ${fmt(P.L / 1000, 1)} m（断开的地方不算），面积约 ${P.area} m²；板厚按图上“${P.note}”，单重按 GB/T 33974 ${pat} ${kg0} kg/m²（图上没写花纹形状按扁豆形）` +
-        (P.rib ? `，加图上板下加劲肋“${P.rib.text}”约 ${P.rib.kgM2} kg/m²` : '') + '。外轮廓面积没扣梁顶翼缘占的宽度，栏杆另列一行，请按深化图核对' });
+        (P.rib ? `，加图上板下加劲肋“${P.rib.text}”约 ${P.rib.kgM2} kg/m²` : '') + '。外轮廓面积没扣梁顶翼缘占的宽度，栏杆另列一行，请按深化图核对' + (P.mult > 1 ? `；图上轴号圈里同时写了 ${P.multAx} 轴，这张图代表 ${P.mult} 处同样的平台，按 ${P.mult} 处计` : '') });
     // 平台四周的防护栏杆：图上一般不画，按平台外轮廓周长一道估（和吊车走道板栏杆同一个单重）
     { const per = 2 * (P.L + P.W), rk = CRANE_ACC.railKgM, sp2 = { kind: 'SUM', dims: { parts: [] }, text: `栏杆 ${rk}kg/m`, A: 0, wPerM: rk, sPerM: 0 };
-      S.rows.push({ key: 'PLATR|' + P.title, grp: `${P.title}（平台板按平面轮廓推算，待确定）`, id: '平台栏杆', tb: null, spec: sp2, specText: sp2.text, mat: 'Q235B', len: Math.round(per), n: 1, pieces: [], pts: [], st: 'q', inc: true, catFix: '平台栏杆', sumFix: '平台栏杆', tbd: true, tbdOff: '',
+      S.rows.push({ key: 'PLATR|' + P.title, grp: `${P.title}（平台板按平面轮廓推算，待确定）`, id: '平台栏杆', tb: null, spec: sp2, specText: sp2.text, mat: 'Q235B', len: Math.round(per), n: P.mult || 1, pieces: [], pts: [], st: 'q', inc: true, catFix: '平台栏杆', sumFix: '平台栏杆', tbd: true, tbdOff: '',
         remark: `「${P.title}」平台四周要有防护栏杆，图上没画：按平台外轮廓周长 2×(${fmt(P.L / 1000, 1)}+${fmt(wd, 2)}) ≈ ${fmt(per / 1000, 1)} m 一道、${rk} kg/m 估（含立柱、扶手、中横杆）；靠墙、接楼梯的边可能不设，请按深化图核对` }); }
   }
   S.xwarn = [];
@@ -822,6 +825,12 @@ function build() {
   //   只认两边都是字母轴号的写法；“1/A轴”是附加轴（A 轴后第 1 根分轴），“20/21轴”可能指两轴之间的一跨，都不乘
   { const AXN = g => { const m = /^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g || ''); return m && /立面|支撑|布置|墙梁|墙面/.test(g) ? m[1].split(/\s*[\/、,，]\s*/).length : 1; };
     for (const r of S.rows) { const k = AXN(r.grp); if (k > 1 && r.n > 0 && !r.axMul) { r.n *= k; r.axMul = k; (S._axMulG || (S._axMulG = new Map())).set(r.grp, k); r.remark = (r.remark ? r.remark + '；' : '') + `图名“${r.grp}”写了 ${k} 根轴线，这张图代表 ${k} 处，根数×${k}`; } } }
+  // 一张图代表几处（通用规则，见 takeoff-core viewMult）：上面几条专门的规则（立面图名写几根字母轴、平台图轴号圈并排、楼梯 LT5、LT6、刚架 n~m 轴）没乘过的，在这里乘
+  S.multApplied = [];
+  for (const V of S.R.viewMult || []) { if (/\d\s*[-~～]\s*\d+\s*轴/.test(V.title)) continue; let hit = 0;
+    for (const r of S.rows) { if (r.grp !== V.title || !(r.n > 0) || r.axMul || r.platMul || r._m || r.viewMul || r.st === 'dup') continue; r.n *= V.k; r.viewMul = V.k; hit++;
+      r.remark = (r.remark ? r.remark + '；' : '') + `${V.why}，这张图代表 ${V.axes} 共 ${V.k} 处，根数×${V.k}`; }
+    if (hit) S.multApplied.push(`「${V.title}」按 ${V.k} 处计（${V.axes} 轴；${V.why}），${hit} 行`); }
   for (const r of S.rows) if (r.st === 'q') { r.pend = true; if (!rules().incQ) r.inc = false; }
   for (const r of S.rows) { const o = S.over.get(r.key); if (o) { Object.assign(r, o); if (o.specText !== undefined) r.spec = parseSpec(o.specText); } }
   S.rows.sort((a, b) => a.grp.localeCompare(b.grp, 'zh') || (a.id === '未注明') - (b.id === '未注明') || a.id.localeCompare(b.id, 'en', { numeric: true }) || (b.len || 0) - (a.len || 0));
@@ -1130,6 +1139,14 @@ function mentionCovered(m, propOnly) {
 }
 function selfCheck() {
   const R = S.R, out = []; // [级别, 文字]
+  // 一张图代表几处：乘了的列出来；图上写了“同/等同/对称/镜像/参见”但没变成乘数的，提醒核对（这类漏乘已经出过两次）
+  { const ap = [...(S.multApplied || [])];
+    for (const T of S.R.platPlate || []) if (T.mult > 1) ap.push(`「${T.title}」轴号圈里同时写了 ${T.multAx} 轴，按 ${T.mult} 处计`);
+    for (const [g, k] of S._axMulG || []) ap.push(`「${g}」图名写了 ${k} 根轴线，按 ${k} 处计`);
+    if (ap.length) out.push(['mid', `一张图代表几处，已按处数乘：${ap.join('；')}。请对照平面图核对处数。`]);
+    const un = (S.R.equivNotes || []).filter(e => !e.used), seen = new Set(), list = [];
+    for (const e of un) { const k = e.title + '|' + e.text; if (seen.has(k)) continue; seen.add(k); list.push(`${e.title ? '「' + e.title + '」' : '说明'}：“${e.text}”`); }
+    if (list.length) out.push([list.some(t => t.startsWith('「')) ? 'bad' : 'mid', `图上有“同/等同/对称/镜像/参见”这类说法，网站没把它变成乘数（可能已在别的图单独算了，也可能漏乘），请核对：${list.slice(0, 12).join('；')}${list.length > 12 ? ` 等 ${list.length} 处` : ''}。`]); }
   { const L = ledger(); S.ledger = L; const c = s => L.idRows.filter(e => e.st.startsWith(s)).length;
     if (L.tplBad.length) out.push(['bad', `构件类型检查：图上提到但没有算到的有 ${L.tplBad.map(t => t.name).join('、')}，请核对。`]);
     out.push([L.bad.length ? 'bad' : 'ok', `完整性核对：构件表/图上共 ${L.idRows.length} 个编号，已计入 ${c('✓')} 个，推算待确认或只在重复/引用中出现 ${c('!')} 个，没算到 ${c('✗')} 个${L.bad.length ? '：' + L.bad.map(e => e.id + '（' + e.st.slice(2) + '）').join('、') : ''}。`]); }
