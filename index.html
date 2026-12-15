@@ -32,6 +32,7 @@ button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:2px so
 button.ghost{background:transparent;color:var(--ink)}button:disabled{opacity:.4;cursor:not-allowed}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--em);outline-offset:2px}
 .rules{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.rules summary{cursor:pointer;font-weight:600;min-height:32px}
+.tbdbox{border:3px solid #d32f2f;background:#fff4f2;color:#1a1a1a;border-radius:6px;padding:12px 16px;margin:12px 0}.tbdbox h2{margin:0 0 8px;color:#c62828;font-size:20px}.tbdbox table{border-collapse:collapse;font-size:14px;margin:6px 0}.tbdbox td{padding:3px 10px 3px 0;vertical-align:top}.tbdbox td:nth-child(-n+4){white-space:nowrap}.tbdbox .tag{display:inline-block;background:#d32f2f;color:#fff;font-size:12px;font-weight:700;padding:1px 6px;border-radius:3px}.tbdbox .tag.no{background:#555}.tbdbox p{margin:6px 0;font-size:14px}
 .alertbox{border-top:2px solid var(--ink);max-height:300px;overflow:auto}.alertbox h2{margin:0 0 6px}
 .chk p{margin:6px 0;font-size:13px}.chk .ok{color:var(--em)}.chk .bad{color:var(--warn)}.chk .mid{color:#b26a00}
 .layers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -114,6 +115,7 @@ td input.len{width:90px}td input.qty{width:64px}td input.spec{min-width:150px}td
       <div class="fig" id="fig"><canvas id="cv"></canvas><div class="empty" id="figEmpty">识别结果会画在这里：绿色为已识别编号的构件，粉色为未注明构件。点选清单行可高亮对应构件。</div></div>
     </div>
   </div>
+  <div id="tbd" class="tbdbox" hidden></div>
   <div class="box alertbox"><h2>出结果前请先看</h2><div id="alerts" class="chk"><p class="note">上传后在这里列出需要核对的地方：可能漏算的、没量到的、按规则推算的量最大的几项。</p></div></div>
   <div class="kpis">
     <div class="kpi p"><span>总重（含推算项，全部计入）</span><b id="kW">—</b></div>
