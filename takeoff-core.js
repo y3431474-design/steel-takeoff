@@ -45,6 +45,8 @@ function parseSpec1(raw) {
     .replace(/^(十字柱|十字形柱|十字型柱|T形柱|T型柱)[:：]/i, '') // “十字柱：H400x350x8x18”：十字柱的主 H（另加的“+H…”单独算）
     .replace(/^(矩形管|方管|方钢管|钢管|圆管|圆钢|角钢|槽钢)[:：]?/, (m, k) => k + ':')
     .replace(/[（(]Q\d{3}[A-Z]?[)）]/g, '').replace(/[（(][A-Za-z][A-Za-z.\s]*[)）]$/, ''); // “Φ12圆钢(Bar)”：括号里的英文名称
+  // “圆钢Φ25”“钢管Φ165x3”“角钢L90x6”：名称后面又写了截面符号，去掉名称只按符号认
+  s = s.replace(/^(?:圆钢|钢管|圆管):(?=[Φφ Ø])/, '').replace(/^角钢:(?=[L∠])/, '');
   const num = '(\\d+(?:\\.\\d+)?)';
   let m, r = null;
   const prefixTube = /^(矩形管|方管|方钢管):/;
@@ -312,7 +314,7 @@ function textCenter(t) {
   }
   return [t.p[0] + (L / 2) * c - (t.h / 2) * s, t.p[1] + (L / 2) * s + (t.h / 2) * c];
 }
-const ID_RE = /^(?:[A-Z]{1,5}[A-Z]*-?\d{1,5}[a-zA-Z]?(?:-\d+[A-Z]?)?|[A-Z]{2,5}-\d{1,3}[A-Z]\d{1,2}|[A-Z]{0,2}DL\d{1,2}-\d{1,3}[A-Z]\d{1,2})$/; // 后一种：图集吊车梁型号 GDL-40B1、GDL-40Z1（编号-吨位+型号字母+序号）
+const ID_RE = /^(?:[A-Z]{1,5}[A-Z]*-?\d{1,5}[a-zA-Z]?(?:-\d+[A-Z]?)?|[A-Z]{2,3}\[\d{1,2}[abc]?|[A-Z]{2,5}-\d{1,3}[A-Z]\d{1,2}|[A-Z]{0,2}DL\d{1,2}-\d{1,3}[A-Z]\d{1,2})$/; // 后一种：图集吊车梁型号 GDL-40B1、GDL-40Z1（编号-吨位+型号字母+序号）
 export const isIdText = s => ID_RE.test(s);
 
 // ---------- 图框 / 图名 ----------
@@ -682,6 +684,15 @@ export function analyze(db, opt = {}) {
       const zh = /[一-龥]/.test(u.text) ? u.text.replace(/\s+[A-Za-z][A-Za-z\s().\/-]*$/, '').trim() : '';
       if (zh && zh.length <= 12) { if (!spec && !name) name = zh; else if (!remark) remark = zh; }
     }
+    // 格构式支撑（表里截面一格画了双肢示意，上面写缀条“L63x6@600”，引线指着肢件“[14a”“L90x6”，两段字都不和编号在一条线上）：
+    //   双肢 + 缀条；缀条每 @ 一根斜放，长度按 √(间距² + 肢宽²) 估（肢宽取肢件截面高/肢长），属推算
+    if (!spec) { const cell = texts.filter(u => u !== t && Math.abs(textCenter(u)[1] - tc) < 2.2 * Math.max(t.h, u.h) && u.p[0] > t.p[0] && u.p[0] - t.p[0] < 25 * t.h && !isIdText(u.text) && !/^Q\d{3}/.test(u.text));
+      const lac = cell.map(u => /^\s*(.+?)\s*@\s*(\d{2,4})\s*$/.exec(u.text || '')).filter(Boolean).map(m => ({ sp: parseSpec(m[1]), s: +m[2] })).filter(o => o.sp && /^(L|CH|PL|ROD)$/.test(o.sp.kind));
+      const mains = cell.filter(u => !/@/.test(u.text) && parseSpec(u.text)).map(u => parseSpec(u.text)).filter(sp => /^(L|CH|I|H)$/.test(sp.kind));
+      if (lac.length === 1 && mains.length === 1) { const M = mains[0], B = lac[0].sp, sv = lac[0].s, w = M.dims.h || M.dims.a || 100, Lb = Math.hypot(sv, w) / sv, k = M.mult ? 1 : 2;
+        spec = { kind: 'SUM', dims: { parts: [M, B] }, text: `${k === 2 ? '2' : ''}${M.text}+缀条${B.text}@${sv}`, A: k * M.A + B.A * Lb, wPerM: k * M.wPerM + B.wPerM * Lb, sPerM: k * M.sPerM + B.sPerM * Lb, lattice: { main: M.text, k, bat: B.text, s: sv, lb: Math.round(Lb * sv) } };
+        remark = `格构式：${k} 肢 ${M.text} + 缀条 ${B.text}@${sv}（缀条长按 √(${sv}²+${w}²)≈${Math.round(Lb * sv)}mm 估）`;
+        for (const u of texts) if (Math.abs(u.p[1] - t.p[1]) < 0.5 * t.h && u.p[0] > t.p[0] && u.p[0] - t.p[0] < 25 * t.h && /^Q\d{3}[A-Z]{0,2}$/.test(u.text)) mat = mat || u.text; } }
     if (!spec) continue;
     if (bare && !BARE_NM.test(name)) continue;
     // “M27”“M33”这类螺栓/锚栓直径（标准直径系列）不是构件编号；同一行写明了构件名称（埋件、门、梁、柱、支撑……）时才当编号
@@ -1281,7 +1292,7 @@ export function analyze(db, opt = {}) {
       if (!best || dd < best.dd) best = { A, B, X, dd }; }
     return best; };
   const braceLike = lb => { const e = specFor(lb.id, lb.sheet); const sp = e?.spec; if (!sp) return false;
-    return sp.kind === 'ROD' || ((sp.kind === 'L' || sp.kind === 'PIPE' || sp.kind === 'CH') && (/^(ZC|SC|CC|XC|ZXC|LZC|SPC)\d/i.test(lb.id) || /支撑/.test(e.name || ''))); };
+    return sp.kind === 'ROD' || ((sp.kind === 'L' || sp.kind === 'PIPE' || sp.kind === 'CH' || sp.lattice) && (/^(ZC|SC|CC|XC|ZXC|LZC|SPC)[\d\[]/i.test(lb.id) || /支撑/.test(e.name || ''))); };
   // 图层名和构件类型对不上时降低优先级：檩条/墙梁/门窗柱这类编号不先配“拉条、撑杆、支撑”图层的线，拉条/撑杆编号不先配檩条层的线
   //   （窗柱 CZ 的竖写编号常紧挨着穿过窗下的直拉条，按距离会配到拉条上）
   const ROD_LY = /拉条|撑|ROD|TIE|SAG|BRAC/i, PUR_LY = /檩|PURLIN|GIRT/i;
