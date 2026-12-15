@@ -800,7 +800,7 @@ export function analyze(db, opt = {}) {
   sheetInfo = sheets.map((sh, i) => { const ks = new Set();
     for (const t of titles) { if (sheetOf(t.p) !== i) continue; const x = t.text;
       if (/墙檩|墙梁|墙面|山墙|立面/.test(x)) ks.add('wall'); if (/屋面|屋顶/.test(x)) ks.add('roof'); if (/雨篷|雨棚/.test(x)) ks.add('canopy');
-      if (/楼面|夹层|楼层|平台|楼梯/.test(x)) ks.add('floor'); if (/柱脚|锚栓|基础/.test(x)) ks.add('base'); }
+      if (/楼面|夹层|楼层|平台|楼梯/.test(x)) ks.add('floor'); if (/柱脚|锚栓|地脚螺栓|预埋螺栓|基础/.test(x)) ks.add('base'); }
     return { bldg: sheetBldg[i], kinds: ks, c: [(sh.x0 + sh.x1) / 2, (sh.y0 + sh.y1) / 2] }; });
   const defaults = [];
   for (const t of texts) {
@@ -2755,7 +2755,7 @@ export function analyze(db, opt = {}) {
   // 柱脚锚栓布置图里的“6M45”“4M36”等：按图上的套数直接统计锚栓
   const anchors = [];
   for (const t of texts) { const m = /^\s*[（(]?\s*(\d{1,2})\s*[-×xX*]?\s*M(\d{2})\s*[)）]?\s*$/.exec(t.text || ''); if (!m) continue; // “6M45”“(12M36)”
-    const tt = titleOf(t.p); if (!tt || !/锚栓|柱脚.*(布置|平面)|基础.*(布置|平面)/.test(tt.text) || tt.detail) continue;
+    const tt = titleOf(t.p); if (!tt || !/锚栓|地脚螺栓|预埋螺栓|柱脚.*(布置|平面)|基础.*(布置|平面)/.test(tt.text) || tt.detail) continue;
     anchors.push({ n: +m[1], d: +m[2], title: tt.text, p: t.p }); }
   // 每张视图的轴号（圆圈里的数字、字母）：两张图构件一模一样、但轴号不同（如 7~8 轴、29~30 轴各有一个同样的设备平台），
   //   是两处不同的构件，不能当成重复图去掉
@@ -2775,14 +2775,16 @@ export function analyze(db, opt = {}) {
     const circles = F.filter(g => g.kind === 'circle');
     const nid = s => (s || '').replace(/[\s\-－_]/g, '').toUpperCase().replace(/([A-Z])0+(\d)/, '$1$2');
     const BID = /^[A-Z]{1,4}\s*[-－_]?\s*\d{1,3}[A-Za-z]?$/;
-    const isBasePlan = tt => tt && !tt.detail && /柱脚.*(平面|布置)|锚栓.*(平面|布置)/.test(tt.text);
+    const isBasePlan = tt => tt && !tt.detail && /柱脚.*(平面|布置)|(锚栓|地脚螺栓|预埋螺栓).*(平面|布置)/.test(tt.text);
     const planCnt = new Map();
     for (const t of texts) { const s0 = (t.text || '').trim(); if (!BID.test(s0) || /^M\s*\d{2}$/i.test(s0) || specMap.has(s0) || isIdText(s0) && specMap.has(s0.replace(/\s/g, ''))) continue;
       const tt = titleOf(t.p); if (!isBasePlan(tt)) continue;
       const k = nid(s0); const v = planCnt.get(k) || planCnt.set(k, { n: 0, title: tt.text, raw: s0, h: t.h, sheet: sheetOf(t.p) }).get(k); v.n++; }
     // 详图编号：同名、不在柱脚平面里、字最大的那个
     const caps = [];
-    for (const [k, v] of planCnt) { const c = texts.filter(t => nid((t.text || '').trim()) === k && !isBasePlan(titleOf(t.p)) && Math.abs(Math.sin(t.rot || 0)) < 0.1).sort((a, b) => b.h - a.h)[0]; if (c) caps.push({ k, v, t: c }); }
+    for (const [k, v] of planCnt) { if (labels.some(l => nid(l.id) === k) || estNoSpec.has(v.raw)) continue;
+      // 同一编号在立面/支撑图里也标了（如柱间支撑 ZC1 也画在柱脚平面上）：是构件，不是柱脚
+      if (texts.filter(t => nid((t.text || '').trim()) === k && /立面|支撑/.test(titleOf(t.p)?.text || '')).length >= 2) continue; const c = texts.filter(t => nid((t.text || '').trim()) === k && !isBasePlan(titleOf(t.p)) && Math.abs(Math.sin(t.rot || 0)) < 0.1).sort((a, b) => b.h - a.h)[0]; if (c) caps.push({ k, v, t: c }); }
     if (caps.length) {
       const asg = new Map(caps.map(c => [c, []]));
       for (const g of circles) { if (/AXIS|轴|DIM|标注|TEXT|文字|引线|LEAD/i.test(g.layer) || /AXIS|轴号/i.test(g.blk || '')) continue;
@@ -2790,7 +2792,7 @@ export function analyze(db, opt = {}) {
         for (const c of caps) { const h = c.t.h, dx = g.c[0] - c.t.p[0], dy = g.c[1] - c.t.p[1]; if (Math.abs(dx) > 18 * h || dy < -2 * h || dy > 30 * h || sheetOf(g.c) !== sheetOf(c.t.p)) continue;
           const dd = Math.abs(dx) + 0.5 * Math.max(0, dy); if (dd < bd) { bd = dd; best = c; } }
         if (best) asg.get(best).push(g); }
-      const MTX = /M\s*(\d{2})\s*(?:锚栓|地脚)|(?:锚栓|地脚螺栓)\s*M\s*(\d{2})/;
+      const MTX = /M\s*(\d{2})\s*(?:锚栓|地脚)|(?:锚栓|地脚螺栓)\s*M\s*(\d{2})|^\s*\d{0,2}\s*M\s*(\d{2})\s*[,，、]\s*(?:底板|垫板|孔)/; // 柱脚详图引出说明“M56,底板厚40，孔d0=58”也认
       for (const c of caps) { const cs = asg.get(c); const grp = new Map();
         for (const g of cs) { const key = g.layer + '|' + Math.round(g.r / Math.max(1, g.r * 0.03)); const arr = grp.get(key) || grp.set(key, []).get(key);
           if (!arr.some(q => dist(q.c, g.c) < Math.max(5, 0.3 * g.r))) arr.push(g); }
@@ -2804,7 +2806,7 @@ export function analyze(db, opt = {}) {
         const mt2 = mt ? null : texts.filter(t => /^\s*\d{0,2}\s*[-×xX*]?\s*M\s*\d{2}\s*$/.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h && ctxOk(t))
           .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
         const m = mt ? MTX.exec(mt.text) : mt2 ? [null, /M\s*(\d{2})/.exec(mt2.text)[1]] : null;
-        baseAnchors.push({ id: c.v.raw, k: c.k, bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2]) : null, dText: mt?.text || mt2?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
+        baseAnchors.push({ id: c.v.raw, k: c.k, bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2] || m[3]) : null, dText: mt?.text || mt2?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
       // 锚栓长度：“M24锚栓-Q235”这类锚栓示意图上，竖向首尾相接的一串标注（嵌套在里面的小标注不算）相加，再加底部横向的弯钩标注
       const anchorLen = d => { const cands = texts.filter(t => new RegExp('^\\s*M\\s*' + d + '\\s*锚栓').test(t.text || '')).sort((a, b) => b.h - a.h); // 示意图的图名字大，详图里的引出说明字小：先看字大的
         let best = null;
@@ -2830,7 +2832,7 @@ export function analyze(db, opt = {}) {
     const tops = []; for (const t of texts.filter(t => /女儿墙顶/.test(t.text || ''))) { const n = texts.filter(u => /^\s*-?\d+\.\d{2,3}\s*$/.test(u.text || '') && Math.hypot(u.p[0] - t.p[0], u.p[1] - t.p[1]) < 4 * Math.max(t.h, u.h)).sort((a, b) => Math.hypot(a.p[0] - t.p[0], a.p[1] - t.p[1]) - Math.hypot(b.p[0] - t.p[0], b.p[1] - t.p[1]))[0]; if (n) tops.push(parseFloat(n.text)); }
     const cnt = new Map(); for (const v of tops) cnt.set(v, (cnt.get(v) || 0) + 1); const top = [...cnt].sort((a, b) => b[1] - a[1])[0]?.[0];
     let perim = 0; const byT = new Map();
-    for (const l of unmatched.filter(l => l.colPlan)) { const tt = titleOf(l.t.p); if (!tt || /柱脚|锚栓/.test(tt.text)) continue; (byT.get(tt) || byT.set(tt, []).get(tt)).push(l.c); }
+    for (const l of unmatched.filter(l => l.colPlan)) { const tt = titleOf(l.t.p); if (!tt || /柱脚|锚栓|地脚螺栓|预埋螺栓/.test(tt.text)) continue; (byT.get(tt) || byT.set(tt, []).get(tt)).push(l.c); }
     for (const [, ps] of byT) { const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); const tol = 0.04 * Math.max(x1 - x0, y1 - y0);
       const n = ps.filter(p => p[0] - x0 < tol || x1 - p[0] < tol || p[1] - y0 < tol || y1 - p[1] < tol).length; if (n > perim) perim = n; }
     return { spec, top, perim };
@@ -3065,9 +3067,9 @@ export function analyze(db, opt = {}) {
     const rb = texts.filter(t => RB.test(t.text || '') && !/栓钉|焊钉|圆柱头|拉条|拉杆|撑杆|锚栓|螺栓|孔/.test(t.text));
     const rbView = new Map(); for (const t of rb) { const tt = titleOf(t.p); if (tt) rbView.set(tt, (rbView.get(tt) || 0) + 1); }
     const rcView = tt => (rbView.get(tt) || 0) >= 2 || /墙柱|剪力墙|墙身|混凝土|短柱|梁板|配筋|顶板|底板/.test(tt.text);
-    for (const t of texts) { const m = ID.exec(t.text || ''); if (!m) continue; const id = m[1]; if (known.has(id) || /^M\d{2}$|^Q\d{3}$|^[A-Z]\d{1,2}$/.test(id)) continue;
+    for (const t of texts) { const m = ID.exec(t.text || ''); if (!m) continue; const id = m[1]; if (known.has(id) || frameIds.includes(nidF(id)) || /^M\d{2}$|^Q\d{3}$|^[A-Z]\d{1,2}$/.test(id)) continue;
       if (/^DN\d+$/.test(id) || baseAnchors.some(a => a.k === id || a.id === id)) continue;
-      const tt = titleOf(t.p); if (!tt || tt.detail || !/平面|布置|立面/.test(tt.text) || /柱脚|锚栓|基础|管道|给排水|暖通|电气|工艺|消防|动力/.test(tt.text) || rcView(tt)) continue;
+      const tt = titleOf(t.p); if (!tt || tt.detail || !/平面|布置|立面/.test(tt.text) || /柱脚|锚栓|地脚螺栓|预埋螺栓|基础|管道|给排水|暖通|电气|工艺|消防|动力/.test(tt.text) || rcView(tt)) continue;
       const v = cnt.get(id) || cnt.set(id, { n: 0, titles: new Map() }).get(id); v.n++; v.titles.set(tt.text, (v.titles.get(tt.text) || 0) + 1); }
     const nodeTxt = texts.filter(t => /节点/.test(t.text || '')).map(t => t.text);
     const notMember = id => { const pre = id.replace(/\d+[a-z]?$/, ''), num = +/(\d+)[a-z]?$/.exec(id)[1], tok = new RegExp('(^|[^A-Za-z0-9])' + id + '(?![0-9a-z])');
@@ -3093,7 +3095,16 @@ export function analyze(db, opt = {}) {
           if (Math.abs(dx * ux + dy * uy) / L < 0.985) continue; // 和文字同向
           const tp = ((c[0] - u.p0[0]) * dx + (c[1] - u.p0[1]) * dy) / (L * L), d = Math.abs((c[0] - u.p0[0]) * dy - (c[1] - u.p0[1]) * dx) / L;
           if (tp < -0.05 || tp > 1.05 || d > 2.5 * h) continue; if (!best || d < best.d) best = { u, d }; }
-        if (best) { took.add(best.u); got.push({ t, tt, u: best.u }); } }
+        if (best) { took.add(best.u); got.push({ t, tt, u: best.u }); continue; }
+        // 交叉支撑：编号写在两根斜线交点旁（文字不和线同向），取交点离文字最近、方向相反的一对斜线，按两根计
+        const dg = unlabeled.filter(u => u.title === tt && !u.inferId && !took.has(u) && u.p0 && u.p1 && u.len >= 1000 && Math.abs(u.p1[0] - u.p0[0]) > 0.15 * u.len && Math.abs(u.p1[1] - u.p0[1]) > 0.15 * u.len);
+        let bx = null;
+        for (let i = 0; i < dg.length; i++) for (let j = i + 1; j < dg.length; j++) { const A = dg[i], B = dg[j];
+          const r = [A.p1[0] - A.p0[0], A.p1[1] - A.p0[1]], q = [B.p1[0] - B.p0[0], B.p1[1] - B.p0[1]], den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-9) continue;
+          if (Math.sign(r[0] * r[1]) === Math.sign(q[0] * q[1])) continue; // 一根左低右高、一根左高右低
+          const w = [B.p0[0] - A.p0[0], B.p0[1] - A.p0[1]], ta = (w[0] * q[1] - w[1] * q[0]) / den, tb = (w[0] * r[1] - w[1] * r[0]) / den; if (ta < 0.2 || ta > 0.8 || tb < 0.2 || tb > 0.8) continue;
+          const X = [A.p0[0] + ta * r[0], A.p0[1] + ta * r[1]], d = dist(X, c); if (d > 3 * h) continue; if (!bx || d < bx.d) bx = { A, B, d }; }
+        if (bx) { took.add(bx.A); took.add(bx.B); got.push({ t, tt, u: bx.A }, { t, tt, u: bx.B }); } }
       if (!got.length) return null;
       const med = a => { const q = a.slice().sort((x, y) => x - y); return q[Math.floor(q.length / 2)]; }, m2 = x => (x / 1000).toFixed(2);
       const Lme = med(got.map(g => g.u.len));
@@ -3111,6 +3122,9 @@ export function analyze(db, opt = {}) {
           const sc = c * 100 + Math.min(nm.length, a.name.length) - dL; if (!best || sc > best.sc) best = { sc, sid, a, nm }; }
         if (best) ref = { spec: best.a.spec, name: best.a.name, level: '较高', how: `平面图里 ${id} 旁写着“${best.nm}”，按构件表里同名的 ${best.sid}（${best.a.name} ${best.a.spec.text}）` }; }
       const pre = id.replace(/\d+[a-z]?$/, ''), num = +/(\d+)[a-z]?$/.exec(id)[1];
+      // 只差末尾一个小写字母的编号（ZC90 ↔ ZC90a）：同一种构件的变体，规格按它
+      if (!ref) { const base = id.replace(/[a-z]$/, ''); const sid = [...specMap.keys()].find(k => k !== id && k.replace(/[a-z]$/, '') === base && (specMap.get(k)[0] || {}).spec?.wPerM);
+        if (sid) { const a = specMap.get(sid)[0]; ref = { spec: a.spec, name: a.name || '', level: '较高', how: `只差末尾字母的编号 ${sid}（${a.name || ''} ${a.spec.text}）` }; } }
       if (!ref) { const KW = /(雨[篷蓬棚]梁|檩条|系杆|拉杆|撑杆|支撑|隅撑|梁|柱)/; const myKw = [...names.keys()].map(nm => (KW.exec(nm) || [])[1]).find(Boolean); let best = null;
         for (const [sid, arr] of specMap) { const a = arr[0]; if (!a || !a.spec || !a.spec.wPerM || sid === id) continue; const m = /^([A-Z]+)-?\d+[a-z]?$/.exec(sid);
           if (!((m && m[1] === pre) || (myKw && a.name && a.name.includes(myKw)))) continue;
@@ -3211,7 +3225,7 @@ export function analyze(db, opt = {}) {
   // 7.996) 楼板说明：平面图图名正下方（或图内）写了“楼板厚度150mm / 组合楼板 / 楼承板 / 压型钢板”的，这张图的梁上有混凝土楼板，梁上要算栓钉
   const slabViews = [];
   { const SLAB = /楼板厚|板厚\s*[:：]?\s*\d|组合楼板|楼承板|压型钢板|现浇(钢筋)?混凝土(楼)?板|混凝土楼板/;
-    for (const t of titles) { if (t.detail || !/平面|布置/.test(t.text) || /屋面|立面|剖面|檩条|支撑|柱脚|锚栓|基础|荷载/.test(t.text)) continue; const h = t.h || 500;
+    for (const t of titles) { if (t.detail || !/平面|布置/.test(t.text) || /屋面|立面|剖面|檩条|支撑|柱脚|锚栓|地脚螺栓|预埋螺栓|基础|荷载/.test(t.text)) continue; const h = t.h || 500;
       const hit = texts.find(x => SLAB.test(x.text || '') && ((x.p[1] < t.p[1] - 0.2 * h && x.p[1] > t.p[1] - 6 * h && x.p[0] > t.p[0] - 3 * h && x.p[0] < t.p[0] + 25 * h) || titleOf(x.p) === t));
       if (hit) slabViews.push({ text: t.text, bldg: t.bldg || '', note: (hit.text || '').trim().slice(0, 30) }); } }
   // 栓钉规则从图上读：直径（“栓钉Φ19”“M16栓钉”，或“剪力钉规格”表头下面那格“M16*100”“Φ19, h=90”）、间距（“2排@200”“剪力钉@250”）、
@@ -3284,5 +3298,20 @@ export function analyze(db, opt = {}) {
     const m = new Map(); for (const t of texts) { const s0 = (t.text || '').trim(), mm = /^([A-Z]{1,2}L)-(\d{1,2})$/.exec(s0); if (!mm || specMap.has(s0) || titleOf(t.p) !== t0) continue;
       const o = m.get(s0) || m.set(s0, { id: s0, n: 0, L: +mm[2] * 1000, ys: [] }).get(s0); o.n++; o.ys.push(Math.round(t.p[1])); }
     return [...m.values()].filter(o => o.n >= 4 && o.L >= 3000 && o.L <= 36000).map(o => ({ id: o.id, n: o.n, L: o.L, lines: new Set(o.ys.map(y => Math.round(y / 1000))).size, title: t0.text })); })();
-  return { craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  // 编号沿某根线（多是轴线）写、旁边没有单独画构件线（如雨篷梁 YPL1 只在轴线上写编号）：
+  //   顺着文字方向，在同一张图里找两侧离文字最近、和它垂直、已量到的构件（如雨篷两边的系杆），两者之间的距离就是这根构件的长度（推算）
+  function bracketLen(l) { const t = l.t, tt = titleOf(t.p); if (!tt) return null; const c = textCenter(t), u = [Math.cos(t.rot || 0), Math.sin(t.rot || 0)], h = t.h || 300;
+    // 文字要写在一根和它同向的长线（轴线等）上或紧挨着：柱子这类点状编号不用这个办法
+    const onLine = segs.some(q => q.L > 3000 && Math.abs(((q.b[0] - q.a[0]) * u[0] + (q.b[1] - q.a[1]) * u[1]) / q.L) > 0.995 && Math.abs((c[0] - q.a[0]) * (q.b[1] - q.a[1]) - (c[1] - q.a[1]) * (q.b[0] - q.a[0])) / q.L < 1.2 * h
+      && ((c[0] - q.a[0]) * (q.b[0] - q.a[0]) + (c[1] - q.a[1]) * (q.b[1] - q.a[1])) / (q.L * q.L) > 0 && ((c[0] - q.a[0]) * (q.b[0] - q.a[0]) + (c[1] - q.a[1]) * (q.b[1] - q.a[1])) / (q.L * q.L) < 1);
+    if (!onLine) return null;
+    let lo = null, hi = null;
+    for (const p of pieces) { if (!p.p0 || !p.p1 || p.title !== tt || p.id === l.id) continue; const v = [p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]], L = Math.hypot(v[0], v[1]); if (L < 1000) continue;
+      if (Math.abs(v[0] * u[0] + v[1] * u[1]) / L > 0.05) continue; // 要和文字方向垂直
+      const den = u[0] * v[1] - u[1] * v[0], w = [p.p0[0] - c[0], p.p0[1] - c[1]], sAlong = (w[0] * v[1] - w[1] * v[0]) / den, tp = (w[0] * u[1] - w[1] * u[0]) / den;
+      if (tp < -0.02 || tp > 1.02) continue; // 文字所在的那条线要穿过这根构件
+      if (sAlong < -0.5 * h && (!lo || sAlong > lo.s)) lo = { s: sAlong, p }; if (sAlong > 0.5 * h && (!hi || sAlong < hi.s)) hi = { s: sAlong, p }; }
+    if (!lo || !hi) return null; const len = hi.s - lo.s; if (len < 1500 || len > 30000) return null;
+    return { len: Math.round(len / 5) * 5, a: lo.p.id, b: hi.p.id }; }
+  return { craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
