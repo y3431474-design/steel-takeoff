@@ -3386,7 +3386,7 @@ export function analyze(db, opt = {}) {
       const segs = []; for (const g of lines) { if (HX.test(g.layer || '')) continue; const P = g.pts.concat(g.closed ? [g.pts[0]] : []);
         for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 1500) continue;
           const hz = Math.abs(dy) < 0.01 * L, vt = Math.abs(dx) < 0.01 * L; if (!hz && !vt) continue; if (!inV([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) continue;
-          segs.push(hz ? { d: 0, c: (a[1] + b[1]) / 2, lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]) } : { d: 1, c: (a[0] + b[0]) / 2, lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]) }); } }
+          segs.push(hz ? { d: 0, c: (a[1] + b[1]) / 2, lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]), layer: g.layer || '' } : { d: 1, c: (a[0] + b[0]) / 2, lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]), layer: g.layer || '' }); } }
       if (!segs.length) continue; const tot = d => segs.filter(q => q.d === d).reduce((a, q) => a + q.hi - q.lo, 0); const d0 = tot(0) >= tot(1) ? 0 : 1;
       const lv = []; for (const q of segs.filter(q => q.d === d0).sort((x, y) => x.c - y.c)) { const l = lv.find(l => Math.abs(l.c - q.c) < 60); if (l) l.s.push(q); else lv.push({ c: q.c, s: [q] }); }
       const cov = s => { const a = s.map(q => [q.lo, q.hi]).sort((x, y) => x[0] - y[0]); let L = 0, e = -Infinity; for (const [lo, hi] of a) { if (hi <= e) continue; L += hi - Math.max(lo, e); e = hi; } return L; };
@@ -3397,7 +3397,21 @@ export function analyze(db, opt = {}) {
       const W = keep[keep.length - 1].c - keep[0].c, Lp = (keep[0].L + keep[keep.length - 1].L) / 2; if (!(W >= 500 && W <= 8000) || Lp < 2000) continue;
       // 同名平面图画了两遍（一张是缩小比例的示意）：按面积比例相同的只算一张
       const key = tt.text + '|' + (Lp / W).toFixed(1); if (seen.has(key)) continue; seen.add(key);
-      out.push({ title: tt.text, thk, note: notes[0].text.trim(), rib: rib ? { text: rib.u.text.trim(), kgM2: +(+rib.m[1] * +rib.m[2] * 7.85 / +rib.m[3]).toFixed(2) } : null, W: Math.round(W), L: Math.round(Lp), area: +(W * Lp / 1e6).toFixed(1), n: keep.length }); }
+      // 平台梁：轮廓里梁图层上的长线（板边线不算）、平面上没有编号的。规格：构件表里图上一处都没标到的 H 型梁编号里，
+      //   表格同一行写到本平台名字（“电柜平台节点见GGS07图”）的、以及同一张表里其他没标到的平台/次梁编号，取单重平均；每道线按画的分段数计根数
+      const kw = tt.text.replace(/(结构)?(平面)?布置图.*$|平面图.*$/, '').trim();
+      const bL = keep.filter(l => l.s.some(q => /梁|BEAM/i.test(q.layer)) && !l.s.every(q => /板|PLATE|SLAB/i.test(q.layer)));
+      let beams = null;
+      if (bL.length) { const placed = new Set(labels.map(l => l.id)); const cand = [];
+        for (const [id, arr] of specMap) { const a = arr[0]; if (placed.has(id) || !a?.spec || !/^(H|H2)$/.test(a.spec.kind) || !a.p || a.est) continue; const h0 = 600;
+          const row = texts.filter(u => Math.abs(u.p[1] - a.p[1]) < 0.6 * (u.h || h0) && u.p[0] > a.p[0] && u.p[0] - a.p[0] < 90 * (u.h || h0));
+          cand.push({ id, spec: a.spec, hit: kw && row.some(u => (u.text || '').includes(kw)), p: a.p }); }
+        const hit = cand.filter(c => c.hit);
+        // 同一张表里、和写明本平台的那行挨着（上下 6 行以内）又都没标到的梁，也当候选
+        const use = hit.length ? cand.filter(c => c.hit || hit.some(h => Math.abs(h.p[0] - c.p[0]) < 500 && Math.abs(h.p[1] - c.p[1]) < 6 * 1200)) : [];
+        if (use.length) { const L = bL.reduce((a, l) => a + l.L, 0), n = bL.reduce((a, l) => a + l.s.length, 0), w = use.reduce((a, c) => a + c.spec.wPerM, 0) / use.length;
+          beams = { lines: bL.length, L: Math.round(L), n, wPerM: +w.toFixed(2), ids: use.map(c => `${c.id} ${c.spec.text}${c.hit ? '（表中注明' + kw + '）' : ''}`), h: Math.round(use.reduce((a, c) => a + (c.spec.dims?.h || 0), 0) / use.length) }; } }
+      out.push({ title: tt.text, beams, thk, note: notes[0].text.trim(), rib: rib ? { text: rib.u.text.trim(), kgM2: +(+rib.m[1] * +rib.m[2] * 7.85 / +rib.m[3]).toFixed(2) } : null, W: Math.round(W), L: Math.round(Lp), area: +(W * Lp / 1e6).toFixed(1), n: keep.length }); }
     return out; })();
   // 屋面隅撑（说明写“图中标有“ ”标志处对应的檩条，在2~19、22~39设置屋面梁隅撑”）：标志是说明引号里画的一小段线（图例），
   //   刚架详图里檩条上画了同样长短、同样方向的小线的就是要设隅撑的檩条。每榀 = 这类刚架详图里的标志数 × 2（屋面梁两侧各一根）；
