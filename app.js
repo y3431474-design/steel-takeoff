@@ -1,7 +1,10 @@
-const RULES_VERSION = 'v31（2026-12-15）';
+const RULES_VERSION = 'v33（2026-12-16）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
+const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v33', '2026-12-16', '对照合肥46号手算稿（深化零件清单）的吊车附属件：①吊车梁节点详图画了走道板、但只画了两条吊车梁之间那种（没写“边梁”）时，只算中柱两侧共用的走道，边柱一侧单侧走道列出来但不计入（可勾选），栏杆也只按计入的走道算；②中柱两侧两条轨道线长短不一（一条只到伸缩缝）时，走道长取两条重合的那段，不再取长的；③车挡仍按每条轨道线两头各 1 个计入；同一条轨道线上相邻两跨吊车梁之间的空比这条线上平常的缝大 300 mm 以上（且不超过 3 m）算在伸缩缝处断开，断开处两边各加 1 个车挡，单列一行、默认计入（轨道连续、吊车能开过去的去掉勾）；④墙面图里洞口图层（HOLE_PM 这类）、图名下划线图层上没编号的线，不再按“未注明窗柱/窗梁/檩条”的规格算成构件；⑤栓钉：节点选用表里每张表各写剪力钉规格（框架梁 Φ19、次梁 Φ16）时，按表里列的构件编号分直径，排数按这根梁那一行（“一排 @200”“二排 @200”）；“二排 @200”这种汉字排数也能读。'],
+  ['v32', '2026-12-16', '“面积”栏按手算稿口径：地脚螺栓/锚栓、栓钉、埋件、连接件、车挡、锚栓垫板填个数；栏杆填米数；花纹钢板、走道板、平台板填铺板面积（长×宽，单面，原来钢梯花纹板按两面、平台板和走道板没算面积）；其余构件仍按展开面积。走道板边梁、收边角钢单列“吊车走道梁”并算展开面积。汇总表分列面积合计、个数合计、米数合计和手算稿兼容混合合计（不含构件展开面积）。②构件表规格栏“截面+中文说明”（如“2L100x6 双拼角钢圆钢”）按截面认，说明和截面对不上时提醒。③柱间支撑布置图/立面里横线上只写截面、没编号的 H 型钢（门式支撑横梁）按这根线量长度计入；柱旁竖写“+450x250x6x12”（四个数、旁边注“+H”）按附加 H 认。'],
   ['v31', '2026-12-15', '“一张图代表几处”通用规则：①平台、立面、剖面等视图，轴号圈里并排画了两个不同字母轴（如“C D”）按轴数乘；图名括号“1轴(47轴)”、图名或图里说明“47轴同1轴 / 等同 / 参见 / 对称 / 镜像 / 反向 / 适用于”加轴号的，按说到的轴数乘；但另有专门画那根轴的同类图时不乘（防重复）。②自检：所有乘过的视图列出“按几处计、依据”；图上有“同/等同/对称/镜像/参见/适用于+轴号”但没用上的，红框列出原文让人核对。③柱脚锚栓：同一块底板上挨着的一组孔整组配给一个详图编号（按组中心到编号的距离一对一配），不再被相邻详图分走；详图编号下面括号里写的另一个编号（“ZJ18”下面“(ZJ19)”）没有自己的详图时，用同一个详图的孔数和规格；详图里的工字钢抗剪键型号（I10、I12）不再当成柱脚编号。'],
   ['v30', '2026-12-15', '对照合肥43号手算稿：①平台平面图名只写“5.5m激光切割平台图一”（没有“平面/布置”）也认作平台平面，板厚写英文“-6 Pattern-steel plate”的也认；没有剖切号时，紧挨板厚说明写的“-6x90@400”认作板下加劲肋；平台四周栏杆按外轮廓周长一道、10 kg/m 估（推算）。②吊车梁加劲肋等按吊车梁重量 8% 估（43、44、45 号手算稿实测 8.2%、8.4%、6.7%），不再另叠加普通 H 梁 3%。③柱脚详图里锚栓垫板规格和孔径分两行写（“-20X160X160”下一行“孔d=50.0”）也按孔径配给对应锚栓。④新加平米用钢量对比：网站从轴网自动量占地面积和楼层面积、读吊车最大起重量，算完和库里同类、有手算稿的项目（steel-index.js，用手算总重当标准）比中位数，偏离 10% 以内绿色、10%~20% 黄色、超过 20% 红框，并列出最可能的原因；Excel“提醒”页第一行也写。'],
   ['v29', '2026-12-15', '43号厂房复核：①柱平面里截面和刚架柱一样的柱，还要看位置——编号落在没有刚架的数字轴线（如端部办公区外侧的 48 轴）上的照算，落在有刚架的轴线上才当刚架柱不重复计；②小楼（办公区、设备间、重载屋面等）分层柱的柱长按同区域梁平面、板配筋平面里写的“5.450(结构板面)”“7.000(屋面)”和柱编号旁“标高：5.500~9.750m”定，不再一律按厂房屋面平均标高；③刚架立面柱下段写两行“H600x450 / +H600x300”的十字形组合柱，“+”的那个 H 按柱底到第一道楼层梁补计（推算）；④楼梯平面只写编号的梯斜梁、平台梁、梯柱按楼梯平面尺寸推算计入，图名写“LT5、LT6”的按 2 部计。'],
@@ -33,6 +36,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (v, d = 1) => (v == null || isNaN(v)) ? '' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: d, maximumFractionDigits: d });
 const S = { lib: null, db: null, R: null, file: '', rows: [], over: new Map(), layers: null, selKey: null, proxy: 0, checks: [] };
+window.__S = S; // 调试用：无头浏览器读取分析结果
 
 // ---------- 引擎 ----------
 (async () => {
@@ -519,15 +523,15 @@ function build() {
       const ln = new Map();
       for (const r of main) for (const p of r.pieces || []) { const u = p.run?.u || [1, 0], h = Math.abs(u[0]) >= Math.abs(u[1]), q = p.p0 || p.run?.segs?.[0]?.a; if (!q) continue;
         const c = h ? q[1] : q[0], k = (h ? 'H' : 'V') + Math.round(c / 500); const o = ln.get(k) || { h, c, L: 0, lo: Infinity, hi: -Infinity }; o.L += p.len || r.len;
-        if (isFinite(p.a) && isFinite(p.b)) { o.lo = Math.min(o.lo, p.a, p.b); o.hi = Math.max(o.hi, p.a, p.b); } ln.set(k, o); }
+        if (isFinite(p.a) && isFinite(p.b)) { o.lo = Math.min(o.lo, p.a, p.b); o.hi = Math.max(o.hi, p.a, p.b); (o.iv = o.iv || []).push([Math.min(p.a, p.b), Math.max(p.a, p.b)]); } ln.set(k, o); }
       // 同一条线上的吊车梁位置有几十毫米的出入：按 ±0.6 m 聚成一条；零星几根（不到最长一条的 30%）是别处标的引用，不算一条轨道线
-      const lnC = []; for (const o of [...ln.values()].sort((a, b) => (a.h - b.h) || (a.c - b.c))) { const g = lnC[lnC.length - 1]; if (g && g.h === o.h && Math.abs(o.c - g.c) <= 600) { g.L += o.L; g.lo = Math.min(g.lo, o.lo); g.hi = Math.max(g.hi, o.hi); } else lnC.push(Object.assign({}, o)); }
+      const lnC = []; for (const o of [...ln.values()].sort((a, b) => (a.h - b.h) || (a.c - b.c))) { const g = lnC[lnC.length - 1]; if (g && g.h === o.h && Math.abs(o.c - g.c) <= 600) { g.L += o.L; g.lo = Math.min(g.lo, o.lo); g.hi = Math.max(g.hi, o.hi); g.iv = (g.iv || []).concat(o.iv || []); } else lnC.push(Object.assign({}, o, { iv: (o.iv || []).slice() })); }
       // 轨道线长度：取这条线上吊车梁首尾的范围（个别跨的吊车梁没量到长度时，按根数相加会偏短）
       for (const o of lnC) if (isFinite(o.lo) && isFinite(o.hi) && o.hi - o.lo > o.L && o.hi - o.lo < 1.3 * o.L) o.L = o.hi - o.lo;
       const Lmx = Math.max(0, ...lnC.map(o => o.L)), rails = lnC.filter(o => o.L > Math.max(3000, 0.3 * Lmx));
-      // 走道板线：相距 ≤3m、纵向范围重合 ≥80% 的两条轨道线（同一柱线两侧）共用一条走道板
+      // 走道板线：相距 ≤3m、纵向范围重合 ≥80% 的两条轨道线（同一柱线两侧）共用一条走道板；长度取两条轨道线重合的那一段（一条只到伸缩缝、另一条通长时，按短的那段）
       const ovl = (a, b) => !isFinite(a.lo) || !isFinite(b.lo) ? true : (Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo)) >= 0.8 * Math.min(a.hi - a.lo, b.hi - b.lo);
-      const walks = []; for (const o of rails) { const w = walks[walks.length - 1]; if (w && w.h === o.h && Math.abs(o.c - w.c1) <= 3000 && w.n < 2 && ovl(w.last, o)) { w.n++; w.c1 = o.c; w.L = Math.max(w.L, o.L); } else walks.push({ h: o.h, c0: o.c, c1: o.c, n: 1, L: o.L, last: o }); }
+      const walks = []; for (const o of rails) { const w = walks[walks.length - 1]; if (w && w.h === o.h && Math.abs(o.c - w.c1) <= 3000 && w.n < 2 && ovl(w.last, o)) { w.n++; w.c1 = o.c; w.L = isFinite(o.lo) && isFinite(w.last.lo) ? Math.min(o.hi, w.last.hi) - Math.max(o.lo, w.last.lo) : Math.max(w.L, o.L); } else walks.push({ h: o.h, c0: o.c, c1: o.c, n: 1, L: o.L, last: o }); }
       const Lrail = rails.reduce((a, o) => a + o.L, 0) || main.reduce((a, r) => a + r.n * r.len, 0);
       // 只认图名、构件名这类明确写法；说明里“……制动桁架、走道板等”这种列举不算
       const trussRe = /制动桁架/, enumer = t => /走道板|等\)|等）|[、，,].*[、，,]/.test(t);
@@ -538,9 +542,13 @@ function build() {
       const rail = tl.find(t => /轨道(型号|规格)?[为:：]?\s*(QU\s*\d+|P\s*\d+|\d+\s*kg\/m|[-—]+\s*kg\/m)/i.test(t)), stop = tl.find(t => /车挡/.test(t));
       const railKg = rail && /(\d+(?:\.\d+)?)\s*kg\/m/i.exec(rail), railQU = rail && /QU\s*(\d+)/i.exec(rail);
       const QU = { 70: 52.8, 80: 63.69, 100: 88.96, 120: 118.1 }, rkg = railKg ? +railKg[1] : railQU && QU[railQU[1]] ? QU[railQU[1]] : 0;
+      const segOf = o => { const iv = (o.iv || []).slice().sort((a, b) => a[0] - b[0]); const gs = []; let end = iv.length ? iv[0][1] : 0; for (const x of iv.slice(1)) { gs.push(x[0] - end); end = Math.max(end, x[1]); }
+        const g0 = gs.length ? gs.slice().sort((a, b) => a - b)[Math.floor(gs.length / 2)] : 0; return 1 + gs.filter(g => g >= 300 && g >= g0 + 300 && g <= 3000).length; }, nSeg = rails.reduce((a, o) => a + segOf(o), 0), nJoint = nSeg - rails.length;
+      // 车挡：每条轨道线两头各 1 个；同一条轨道线上吊车梁在伸缩缝处断开（相邻两跨之间的空比这条线上平常的缝大 300 mm 以上、且不超过 3 m——
+      //   每跨都画一道缝的图按平常的缝算，空了一整跨以上的是那跨没量到，不当伸缩缝），断开处两边的车挡单列待确认
       const nStop = (rails.length || 1) * 2, single = walks.filter(w => w.n === 1), dbl = walks.filter(w => w.n === 2);
-      const C = { lines: rails.length, Lrail, walks: walks.length, truss, brkPl, rail, rkg, stop, nStop, rows: [], aux: [] };
-      const est = (key, id, text, wPerM, len, n, cat, why, off) => { const sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM, sPerM: 0 };
+      const C = { _rails: rails, lines: rails.length, Lrail, walks: walks.length, truss, brkPl, rail, rkg, stop, nStop, rows: [], aux: [] };
+      const est = (key, id, text, wPerM, len, n, cat, why, off, ex) => { const sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM, sPerM: 0, ...(ex || {}) };
         const r = { key: 'CRANE|' + key, grp: '吊车附属件（图上没画，按规则估，待确定）', id, tb: null, spec: sp, specText: text, mat: 'Q235B', len: Math.round(len), n, pieces: [], pts: [], st: 'q', inc: !off, catFix: cat, sumFix: cat, tbd: true, tbdOff: off || '', remark: why };
         S.rows.push(r); C.rows.push(r); };
       // 吊车梁布置图里每跨都有、不在构件表里的附属编号（CL-9、AL-9 这类）：图上没说明是什么，不单独估重；
@@ -548,23 +556,28 @@ function build() {
       const CW = S.R.craneWalk, auxTxt = aux.length ? `；吊车梁旁每跨标的 ${aux.map(a => `${a.id}（${a.n} 个）`).join('、')} 图上没说明，按走道板分段编号看待，不另计重量` : '';
       if (!truss || CW) {
         const WK = CW ? CW.plate.kgM2 : CRANE_ACC.walkKgM2, src = CW ? `吊车梁节点详图里画的${CW.plate.why}，约 ${WK} kg/m²` : `${WK} kg/m²（含托架角钢）`;
+        // 详图里画了走道板，却只画了两条吊车梁之间的那种（没写“边梁”）：边柱一侧没有走道，单侧走道板不计入（列出来、可勾选）
+        const offSingle = !!(CW && !CW.edge && dbl.length);
         for (const [ws, nm] of [[single, '单侧'], [dbl, '中柱两侧共用']]) if (ws.length) {
           const L = ws.reduce((a, w) => a + w.L, 0) / ws.length;
           // 中柱两侧共用的走道板：宽按两条吊车梁线的间距（0.5~2.5 m 以内才用），否则按常用宽度
           const gap = nm === '单侧' ? 0 : ws.map(w => Math.abs(w.c1 - w.c0)).sort((a, b) => a - b)[Math.floor(ws.length / 2)], bf = (() => { const bs = main.map(r => r.spec?.dims?.b).filter(x => x > 0).sort((a, b) => a - b); return bs.length ? bs[Math.floor(bs.length / 2)] : 300; })(), net = gap - bf, wd = nm === '单侧' ? CRANE_ACC.wSingle : (net >= 500 && net <= 2500 ? Math.round(net / 50) * 50 / 1000 : CRANE_ACC.wDouble);
           const wdWhy = nm === '单侧' ? `宽按常用 ${wd} m` : (net >= 500 && net <= 2500 ? `宽按两条吊车梁中心距 ${fmt(gap / 1000, 2)} m 减去一个吊车梁翼缘宽 ${bf} mm（两边各占半个翼缘）≈ ${wd} m` : `宽按常用 ${wd} m`);
           est('walk' + nm, `吊车走道板（${nm}）`, `走道板 宽${wd}m ${WK}kg/m²`, wd * WK, L, ws.length, '吊车走道板',
-            (CW ? '图上画了走道板：' : '图上没画走道板：') + `按吊车梁布置图，轨道线 ${rails.length} 条，相距 3m 以内的两条（中柱两侧）共用一条走道板，共 ${walks.length} 条走道板线；这 ${ws.length} 条${nm}，每条长同吊车梁 ${fmt(L / 1000, 0)} m，${wdWhy}，板按${src}。请核对宽度` + auxTxt, !CW && false);
-          if (CW && CW.angle) est('wang' + nm, `走道板收边角钢（${nm}）`, CW.angle.text, CW.angle.wPerM, L, ws.length * 2, '吊车走道板',
-            `吊车梁节点详图里走道板两边有“波纹板收边角钢 ${CW.angle.text}”：每条走道板两边各一道，长同走道板`);
-          if (CW && CW.edge && nm === '单侧') est('wedge', '走道板边梁', CW.edge.text, CW.edge.wPerM, L, ws.length, '吊车走道板',
-            `吊车梁节点详图里边柱一侧走道板外侧画了“边梁 ${CW.edge.text}”：每条单侧走道板一道，长同走道板（中柱两侧的走道板两边都是吊车梁，不设边梁）`); }
-        const nRail = single.length + 2 * dbl.length;
-        est('rail2', '走道板栏杆', `栏杆 ${CRANE_ACC.railKgM}kg/m`, CRANE_ACC.railKgM, walks.reduce((a, w) => a + w.L, 0) / Math.max(1, walks.length), nRail, '走道板栏杆',
-          `有走道板就有栏杆，图上没画。单侧走道板外侧一道、中柱两侧共用的走道板两侧各一道，共 ${nRail} 道，长度同走道板、${CRANE_ACC.railKgM} kg/m 估（含立柱、扶手、中横杆），请按深化图核对`);
+            (CW ? '图上画了走道板：' : '图上没画走道板：') + `按吊车梁布置图，轨道线 ${rails.length} 条，相距 3m 以内的两条（中柱两侧）共用一条走道板，共 ${walks.length} 条走道板线；这 ${ws.length} 条${nm}，每条长${nm === '单侧' ? '同吊车梁' : '取两条吊车梁重合的一段'} ${fmt(L / 1000, 0)} m，${wdWhy}，板按${src}。请核对宽度` + auxTxt + (offSingle && nm === '单侧' ? '。吊车梁节点详图里只画了两条吊车梁之间的走道（没画边柱一侧的边梁/托架），边柱一侧按没有走道板处理，这行不计入；实际有的话请勾上' : ''), offSingle && nm === '单侧' ? '详图只画了中柱两侧的走道' : '', { plateW: wd });
+          if (CW && CW.angle) est('wang' + nm, `走道板收边角钢（${nm}）`, CW.angle.text, CW.angle.wPerM, L, ws.length * 2, WALK_BEAM,
+            `吊车梁节点详图里走道板两边有“波纹板收边角钢 ${CW.angle.text}”：每条走道板两边各一道，长同走道板`, offSingle && nm === '单侧' ? '详图只画了中柱两侧的走道' : '', { sPerM: CW.angle.sPerM || 0 });
+          if (CW && CW.edge && nm === '单侧') est('wedge', '走道板边梁', CW.edge.text, CW.edge.wPerM, L, ws.length, WALK_BEAM,
+            `吊车梁节点详图里边柱一侧走道板外侧画了“边梁 ${CW.edge.text}”：每条单侧走道板一道，长同走道板（中柱两侧的走道板两边都是吊车梁，不设边梁）`, '', { sPerM: CW.edge.sPerM || 0 }); }
+        const wk = offSingle ? dbl : walks, nRail = wk.reduce((a, w) => a + (w.n === 2 ? 2 : 1), 0), Lr = wk.reduce((a, w) => a + w.L * (w.n === 2 ? 2 : 1), 0) / Math.max(1, nRail);
+        est('rail2', '走道板栏杆', `栏杆 ${CRANE_ACC.railKgM}kg/m`, CRANE_ACC.railKgM, Lr, nRail, '走道板栏杆',
+          `有走道板就有栏杆，图上没画。${offSingle ? '只算中柱两侧的走道板（边柱一侧按没有走道），' : '单侧走道板外侧一道、'}中柱两侧共用的走道板两侧各一道，共 ${nRail} 道，长度同走道板（平均 ${fmt(Lr / 1000, 0)} m）、${CRANE_ACC.railKgM} kg/m 估（含立柱、扶手、中横杆），请按深化图核对`);
       }
       est('stop', '车挡', `车挡 约${CRANE_ACC.stopKg}kg/个`, CRANE_ACC.stopKg, 1000, nStop, '车挡',
-        `图上没画车挡${stop ? '（图上提到：“' + stop.slice(0, 30) + '”）' : ''}。按每条轨道线两头各 1 个：${rails.length} 条 × 2 = ${nStop} 个，每个约 ${CRANE_ACC.stopKg} kg 估；轨道在伸缩缝处断开的话还要加，请核对`);
+        `图上没画车挡${stop ? '（图上提到：“' + stop.slice(0, 30) + '”）' : ''}。按每条轨道线两头各 1 个：${rails.length} 条 × 2 = ${nStop} 个，每个约 ${CRANE_ACC.stopKg} kg 估（经验单重，车挡型号写了的请按图集核对单重），请核对`);
+      // 伸缩缝处吊车梁断开：一般两边各是一段独立的运行区、各设车挡（合肥46号手算稿和用户确认如此）；也可能轨道连续——单列一行、默认计入，轨道连续的去掉勾
+      if (nJoint) est('stopJ', '车挡（伸缩缝断开处）', `车挡 约${CRANE_ACC.stopKg}kg/个`, CRANE_ACC.stopKg, 1000, nJoint * 2, '车挡',
+        `吊车梁布置图里同一条轨道线上吊车梁在伸缩缝处断开 ${nJoint} 处（相邻两跨之间空出的缝比平常大），如果断开处两边是各自独立的吊车运行区，每处两边各 1 个车挡，共 ${nJoint * 2} 个；轨道连续、吊车能开过去的就不要。图上看不出是哪种，按常见做法（伸缩缝两边各自设车挡）计入；轨道连续的话请去掉勾`);
       S.craneAcc = C; } }
   // 钢平台花纹钢板（电柜平台、设备平台等平面布置图里写了“-6花纹钢板”，板不编号、不单独画）：按平台平面外轮廓面积推算，列进红框
   for (const P of S.R.platPlate || []) {
@@ -574,7 +587,7 @@ function build() {
       S.rows.push({ key: 'PLATB|' + P.title, grp: `${P.title}（平台梁按平面梁线推算，待确定）`, id: '平台梁（无编号）', tb: null, spec: sp, specText: sp.text, mat: 'Q355B', len: Math.round(B.L / B.n), n: B.n, pieces: [], pts: [], st: 'q', inc: true, catFix: '钢梁', sumFix: '钢梁', tbd: true, tbdUnit: '根', tbdOff: '',
         remark: `「${P.title}」上梁没标编号：长度按平面里梁图层上的 ${B.lines} 道梁线量，共 ${fmt(B.L / 1000, 0)} m、按画的分段 ${B.n} 根；规格按构件表里图上一处都没标到、和本平台对应的梁：${B.ids.join('、')}，分不出每道线是哪种，按平均单重 ${B.wPerM} kg/m 估（可信度：中低，请按平台节点详图核对）` }); }
     const pat = '扁豆形', kg0 = +(40.7 * P.thk / 5).toFixed(2), kg = +(kg0 + (P.rib ? P.rib.kgM2 : 0)).toFixed(2), wd = P.W / 1000;
-    const sp = { kind: 'SUM', dims: { parts: [] }, text: `花纹钢板PL${P.thk}（${pat}）宽${fmt(wd, 2)}m${P.rib ? ' + 加劲肋' + P.rib.text : ''}`, A: 0, wPerM: wd * kg, sPerM: 0 };
+    const sp = { kind: 'SUM', dims: { parts: [] }, text: `花纹钢板PL${P.thk}（${pat}）宽${fmt(wd, 2)}m${P.rib ? ' + 加劲肋' + P.rib.text : ''}`, A: 0, wPerM: wd * kg, sPerM: 0, plateW: wd };
     S.rows.push({ key: 'PLAT|' + P.title, grp: `${P.title}（平台板按平面轮廓推算，待确定）`, id: '平台花纹钢板', tb: null, spec: sp, specText: sp.text, mat: 'Q235B', len: P.L, n: P.mult || 1, pieces: [], pts: [], st: 'q', inc: true, catFix: '花纹板平台板', sumFix: '花纹板平台板', tbd: true, tbdOff: '',
       remark: `「${P.title}」里平台板不编号：按平面图里平台外边线量，宽 ${fmt(wd, 2)} m、长 ${fmt(P.L / 1000, 1)} m（断开的地方不算），面积约 ${P.area} m²；板厚按图上“${P.note}”，单重按 GB/T 33974 ${pat} ${kg0} kg/m²（图上没写花纹形状按扁豆形）` +
         (P.rib ? `，加图上板下加劲肋“${P.rib.text}”约 ${P.rib.kgM2} kg/m²` : '') + '。外轮廓面积没扣梁顶翼缘占的宽度，栏杆另列一行，请按深化图核对' + (P.mult > 1 ? `；图上轴号圈里同时写了 ${P.multAx} 轴，这张图代表 ${P.mult} 处同样的平台，按 ${P.mult} 处计` : '') });
@@ -883,7 +896,7 @@ let _strutK = null, _strutV = false;
 const strutRows = () => { const k = S.rows; if (_strutK !== k) { _strutK = k; _strutV = S.rows.some(x => /撑杆|套管/.test(x.cat || x.catFix || '') && (x.inc || x.pend) && (x.n || 0) > 0 && x.spec); } return _strutV; };
 // 栓钉直径、间距、排数：页面上改过的（不是默认 200 / 2 排）以页面为准，否则用图上读到的，再否则用默认（M19、@200、2 排）
 const studRule = (P = rules()) => { const g = S.R?.stud || {}, uiS = P.sdS !== 200, uiR = P.sdR !== 2;
-  return { d: g.d || 19, dFrom: g.d ? 'drawing' : 'default', s: uiS ? P.sdS : (g.s || P.sdS), rows: uiR ? P.sdR : (g.rows || P.sdR), byWidth: !uiR && !g.rows && !!g.byWidth, src: g.src || [] }; };
+  return { d: g.d || 19, byId: g.byId || {}, dFrom: g.d ? 'drawing' : 'default', s: uiS ? P.sdS : (g.s || P.sdS), rows: uiR ? P.sdR : (g.rows || P.sdR), byWidth: !uiR && !g.rows && !!g.byWidth, src: g.src || [] }; };
 // 图名下写了楼板厚度/组合楼板等说明的平面：梁上有混凝土楼板，算栓钉
 const slabSet = () => { if (S._slabR !== S.R) { S._slabR = S.R; S._slab = new Set((S.R?.slabViews || []).map(v => v.bldg ? `${v.text}（${v.bldg}）` : v.text)); } return S._slab; };
 function partsFor(r, P = rules()) {
@@ -891,8 +904,10 @@ function partsFor(r, P = rules()) {
   const d = r.spec.dims, perPiece = [];
   const floorBeam = (/m梁|楼面|楼层|夹层|层梁/.test(r.grp) || slabSet().has(r.grp)) && !/屋面/.test(r.grp);
   if (r.spec.kind === 'H' && !isColId(r.id) && r.st !== 'info') {
-    if (floorBeam && P.sdR > 0 && r.len) { const sd = studRule(P), rows = sd.byWidth ? ((d.b || 0) > 200 ? 2 : 1) : sd.rows, nm = `M${sd.d}板栓钉`;
-      out.push({ name: nm, cat: nm, count: Math.floor(r.len / sd.s) * rows * r.n, rows, sp: sd.s, stud: true, rule: `ROUNDDOWN(L/${sd.s})×${rows}${sd.byWidth ? '（栓钉详图分一排/二排，翼缘宽大于200按两排）' : ''}` }); }
+    if (floorBeam && P.sdR > 0 && r.len) { const sd = studRule(P), bi = sd.byId[r.id] || {}, ui = P.sdS !== 200 || P.sdR !== 2;
+      // 节点选用表里这根梁那一行写的排数、间距优先（左侧规则改过就按规则）
+      const rows = !ui && bi.rows ? bi.rows : sd.byWidth ? ((d.b || 0) > 200 ? 2 : 1) : sd.rows, sp = !ui && bi.s ? bi.s : sd.s, nm = `M${bi.d || sd.d}板栓钉`;
+      out.push({ name: nm, cat: nm, count: Math.floor(r.len / sp) * rows * r.n, rows, sp, stud: true, rule: `ROUNDDOWN(L/${sp})×${rows}${bi.d ? '（按节点选用表里这根梁的剪力钉规格）' : sd.byWidth ? '（栓钉详图分一排/二排，翼缘宽大于200按两排）' : ''}` }); }
     if (P.conn && (r.colEnds || r.beamEnds)) {
       const hw = d.h - 2 * d.tf, nb = Math.max(2, Math.floor((hw - 60) / 80)), tp = Math.max(8, d.tw);
       const cL = (nb - 1) * 55 + 100, cW = 215;
@@ -959,7 +974,15 @@ function piSpec(txt) {
   if (m) { const [L, t] = m.slice(1).map(Number); return { kind: 'SUM', dims: { parts: [] }, text: `Π折件 展开${L}x${t}`, A: L * t, wPerM: L * t * 7.85e-3, sPerM: 2 * L / 1000 }; }
   return parseSpec(txt);
 }
-const calc = r => { const m = perM(r.spec); const tl = (r.n || 0) * (r.len || 0) / 1000; return { w: m.w, s: m.s, W: tl * m.w, A: r.anchor ? 0 : tl * m.s }; }; // 地脚锚栓不算涂装面积：“面积”栏给个数，和手算稿口径一致
+// “面积”栏的口径（和手算稿一致，按汇总类型定）：
+//   个数：地脚螺栓/锚栓、栓钉、埋件、连接件、车挡、锚栓垫板 —— 填件数；米数：栏杆 —— 填长度(m)；
+//   板面积：花纹钢板、走道板、平台板、格栅板 —— 按铺板面积（长×宽，单面）；其余构件按展开面积（两面）
+const AREA_UNIT_NAME = { cnt: '个', m: 'm', plate: 'm²（板面积）', m2: 'm²' };
+const areaUnit = c => /地脚螺栓|锚栓|栓钉|埋件|预埋|连接件|车挡|垫板/.test(c || '') ? 'cnt' : /栏杆|扶手/.test(c || '') ? 'm' : /花纹钢板|花纹板|走道板|格栅板|平台板/.test(c || '') ? 'plate' : 'm2';
+const isM2 = u => u === 'm2' || u === 'plate';
+const calc = r => { const m = perM(r.spec); const tl = (r.n || 0) * (r.len || 0) / 1000; const u = areaUnit(sumCat(r));
+  const A = u === 'cnt' ? (r.n || 0) : u === 'm' ? tl : u === 'plate' ? (r.spec?.plateW ? tl * r.spec.plateW : r.spec?.kind === 'PL' ? tl * r.spec.dims.w / 1000 : tl * m.s / 2) : tl * m.s;
+  return { w: m.w, s: m.s, W: tl * m.w, A, u }; };
 
 // ---------- 汇总分类（和手算稿“汇总”表同名） ----------
 // 手算汇总表按构件类型分：钢柱 / 箱型柱 / T型柱 / 十字柱 / 女儿墙柱 / Q355B方管 / 钢梁 / 雨棚梁 / 屋面檩条 / Q355B屋面高频焊檩条 / 墙面檩条 / 折件 / 圆钢拉条 /
@@ -1057,7 +1080,7 @@ const partCat = (p, r) => p.stud ? p.cat : p.bolt ? `${p.cat}-Q235B` : sumCat(r)
 function renderTable() {
   let html = '', g = null; const P = rules();
   const sub = {};
-  for (const r of S.rows) { if (!r.inc) continue; const c = calc(r), ps = partsFor(r, P); const t = sub[r.grp] || (sub[r.grp] = { W: 0, A: 0 }); if (!isNaN(c.W)) { t.W += c.W + partsKg(ps); t.A += c.A + partsM2(ps); } }
+  for (const r of S.rows) { if (!r.inc) continue; const c = calc(r), ps = partsFor(r, P); const t = sub[r.grp] || (sub[r.grp] = { W: 0, A: 0 }); if (!isNaN(c.W)) { t.W += c.W + partsKg(ps); t.A += (isM2(c.u) ? c.A : 0) + partsM2(ps); } }
   S.rows.forEach((r, i) => {
     if (r.grp !== g) { g = r.grp; const t = sub[g] || { W: 0, A: 0 }; html += `<tr class="grp"><td colspan="7">${esc(g)}</td><td class="n">${fmt(t.W)}</td><td></td><td class="n">${fmt(t.A, 2)}</td><td colspan="2" class="note">含节点小件</td></tr>`; }
     const c = calc(r), ps = partsFor(r, P), pk = partsKg(ps), studs = ps.filter(p => p.stud).reduce((s, p) => s + p.count, 0);
@@ -1069,7 +1092,7 @@ function renderTable() {
       <td>${esc(r.mat)}</td>
       <td><input type="number" class="qty" data-f="n" value="${r.n}" min="0"></td>
       <td><input type="number" class="len" data-f="len" value="${r.len ?? ''}" min="0" step="5"></td>
-      <td class="n">${fmt(c.w, 2)}</td><td class="n">${r.st === 'info' ? '' : fmt(c.W)}</td><td class="n">${fmt(c.s, 3)}</td><td class="n">${r.st === 'info' ? '' : r.anchor ? r.n.toLocaleString() + ' 个' : fmt(c.A, 2)}</td>
+      <td class="n">${fmt(c.w, 2)}</td><td class="n">${r.st === 'info' ? '' : fmt(c.W)}</td><td class="n">${fmt(c.s, 3)}</td><td class="n">${r.st === 'info' ? '' : c.u === 'cnt' ? (r.n || 0).toLocaleString() + ' 个' : c.u === 'm' ? fmt(c.A, 1) + ' m' : fmt(c.A, 2)}</td>
       <td class="n" title="${esc(ps.map(p => p.name + (p.stud ? ' ' + p.count + '个' : ' ×' + p.q)).join('，'))}">${pk ? fmt(pk) : ''}${studs ? `<br><span class="note">栓钉 ${studs}</span>` : ''}</td><td>${st}</td></tr>`;
   });
   $('tb').innerHTML = html || '<tr><td colspan="12" class="note">未识别到构件。请检查构件线图层后重新分析。</td></tr>';
@@ -1139,6 +1162,9 @@ function mentionCovered(m, propOnly) {
 }
 function selfCheck() {
   const R = S.R, out = []; // [级别, 文字]
+  // 构件表规格栏里说明和截面对不上（“2L100x6 双拼角钢圆钢”）：按截面算了，提醒核对
+  { const seen = new Set(), list = []; for (const r of S.rows) { const t = r.inc && r.spec?.descConflict; if (!t || seen.has(t)) continue; seen.add(t); list.push(`${r.id}：${t}`); }
+    if (list.length) out.push(['mid', `规格栏说明和截面不一致：${list.join('；')}，请核对构件表。`]); }
   // 一张图代表几处：乘了的列出来；图上写了“同/等同/对称/镜像/参见”但没变成乘数的，提醒核对（这类漏乘已经出过两次）
   { const ap = [...(S.multApplied || [])];
     for (const T of S.R.platPlate || []) if (T.mult > 1) ap.push(`「${T.title}」轴号圈里同时写了 ${T.multAx} 轴，按 ${T.mult} 处计`);
@@ -1263,7 +1289,7 @@ function renderSide() {
     for (const p of ps) { if (p.stud) studs += p.count; if (p.bolt) bolts += p.count; if (!p.stud) { const pc = partCat(p, r); const k = cats.get(pc) || { W: 0 }; k.W += p.bolt ? p.kg : p.kg * p.q; cats.set(pc, k); } if (p.ratio) Wr += p.kg; }
     const pk = partsKg(ps); W += pk; A += partsM2(ps);
     if (r.st === 'info' || isNaN(c.W)) continue;
-    W += c.W; A += c.A; N += r.n || 0; if (r.st === 'ok') Wok += c.W;
+    W += c.W; if (isM2(c.u)) A += c.A; N += r.n || 0; if (r.st === 'ok') Wok += c.W;
     if (r.st === 'q') { Wq += c.W; qList.push([r, c.W + pk]); }
     if (r.anchor) bolts += r.n || 0;
     const sc = sumCat(r), k = cats.get(sc) || { W: 0 }; k.W += c.W; cats.set(sc, k);
@@ -1314,7 +1340,7 @@ function renderSide() {
   if (missHtml) al.push(missHtml);
   if (notIn.length) al.push(`<p class="bad">✗ 没有计入的：${notIn.slice(0, 8).map(r => `${esc(r.grp)} · ${esc(r.id)}${r.n ? ' ×' + r.n : ''}（${esc(!r.spec ? '缺规格' : r.st === 'x' ? '图上没量到长度' : '判断为混入的线')}）`).join('；')}${notIn.length > 8 ? ` 等 ${notIn.length} 项` : ''}。</p>`);
   if (top.length || Wr) al.push(`<p class="mid">! 总重里有 ${fmt((Wq + Wr) / 1000, 2)} t 是按规则推算的（已计入），重量最大的几项：${top.slice(0, 6).map(([r, w]) => `${esc(r.grp)} · ${esc(r.id)} ${fmt(w / 1000, 1)} t`).join('；')}${Wr ? `；连接板/加劲肋按比例估 ${fmt(Wr / 1000, 1)} t` : ''}。依据见右侧“推算项”和 Excel“提醒”页。</p>`);
-  if (studs) { const sd = studRule(P); S.studNote = `栓钉共 ${studs.toLocaleString()} 个（只计个数）：写了楼板厚度/组合楼板的平面和楼层梁上，按间距 ${sd.s}mm、${sd.byWidth ? '栓钉详图分一排/二排，翼缘宽大于 200 按两排，其余一排' : `每根梁 ${sd.rows} 排`}计${sd.src.length ? `（图上：${sd.src.slice(0, 3).join('；')}）` : '（图上没写间距和排数，按默认）'}；${sd.dFrom === 'drawing' ? `直径按图 M${sd.d}` : '图上没写栓钉直径，按 M19 命名'}，请核对`;
+  if (studs) { const sd = studRule(P); S.studNote = `栓钉共 ${studs.toLocaleString()} 个（只计个数）：写了楼板厚度/组合楼板的平面和楼层梁上，按间距 ${sd.s}mm、${sd.byWidth ? '栓钉详图分一排/二排，翼缘宽大于 200 按两排，其余一排' : `每根梁 ${sd.rows} 排`}计${sd.src.length ? `（图上：${sd.src.slice(0, 3).join('；')}）` : '（图上没写间距和排数，按默认）'}；${sd.dFrom === 'drawing' ? `直径按图 M${sd.d}` : '图上没写栓钉直径，按 M19 命名'}${(() => { const o = Object.entries(sd.byId).filter(([, v]) => v.d !== sd.d || (v.rows && v.rows !== sd.rows)); return o.length ? `；节点选用表里各梁的剪力钉规格不同，按表计：${o.map(([k, v]) => `${k} M${v.d}${v.rows ? ' ' + v.rows + '排' : ''}`).join('、')}` : ''; })()}，请核对`;
     al.push(`<p class="mid">! ${esc(S.studNote)}</p>`); } else S.studNote = '';
   // 典型雨篷（一跨 × 处数）、楼梯花纹钢板（按楼梯平面尺寸）：推算依据放在结果前面
   S.extraNotes = [];
@@ -1406,7 +1432,7 @@ $('xlsx').onclick = async () => {
     if (r.grp !== g) { g = r.grp; push([g]); }
     curP = r.st === 'q' ? '推算' : '图上';
     const sp = r.spec, d = sp.dims, stx = { ok: '已识别', q: '推算', info: '柱脚' }[r.st] || '待确认', tag = `${r.id}*${r.n}`;
-    const sc = sumCat(r), base = [sc, r.n, r.len];
+    const sc = sumCat(r), base = [sc, r.n, r.len], k0 = aoa.length;
     if (r.st !== 'info') switch (sp.kind) {
       case 'H': push([tag, ...base, d.b, d.tf, 2, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
         push([null, ...base, d.h - 2 * d.tf, d.tw, 1, null, null, null, null], plateF); break;
@@ -1430,6 +1456,12 @@ $('xlsx').onclick = async () => {
       case 'CH': case 'I': push([tag, ...base, sp.text, null, sp.mult || 1, null, null, null, null, sp.text, r.mat, stx, r.remark],
         { H: `${d.w}*D#/1000`, I: 'H#*G#*C#', J: `${sp.sPerM.toFixed(4)}*D#/1000`, K: 'J#*G#*C#' }); break;
     }
+    // “面积”栏口径：个数类（螺栓、栓钉、埋件、连接件、车挡、垫板）填件数，栏杆填米数，花纹板/走道板填铺板面积（单面）
+    { const u = areaUnit(sc), k1 = k0 + 1, k2 = aoa.length;
+      if (r.st !== 'info' && u !== 'm2' && k2 >= k1) {
+        for (let i = fx.length - 1; i >= 0; i--) if (fx[i][0] >= k1 && fx[i][0] <= k2 && (fx[i][1] === 'J' || fx[i][1] === 'K')) fx.splice(i, 1);
+        const J = u === 'cnt' ? null : u === 'm' ? 'D#/1000' : sp.plateW ? `${sp.plateW}*D#/1000` : sp.kind === 'PL' ? 'E#/1000*D#/1000' : `${((sp.sPerM || 0) / 2).toFixed(4)}*D#/1000`;
+        if (J) fx.push([k1, 'J', J.replace(/#/g, k1)]); fx.push([k1, 'K', (J ? 'J#*C#' : 'C#').replace(/#/g, k1)]); } }
     for (const p of partsFor(r, P)) { const keep = curP, pc = partCat(p, r); // 节点小件并入所属构件的类别（栓钉、锚栓单列）
       if (p.stud) { curP = '规则'; push([null, pc, r.n, r.len, null, null, `=ROUNDDOWN((D#/${p.sp ?? P.sdS}),0)*${p.rows ?? P.sdR}`, null, null, null, null, null, null, '规则', p.rule], { K: 'G#*C#' }); }
       else if (p.bolt) { curP = '规则'; push([r.colBase ? `${r.id}*${r.n}` : null, pc, r.n, p.L, p.d, null, P.bn, null, null, null, null, null, 'Q235B', '规则', '柱脚锚栓'], { H: 'D#/1000*3.14*(E#/2/1000)^2*7850', I: 'H#*G#*C#', K: 'G#*C#' }); }
@@ -1445,14 +1477,20 @@ $('xlsx').onclick = async () => {
   // 汇总：按“类型”（和手算稿汇总表同名）透视总重、总表面积；推算项已计入，单列“其中推算”只作说明
   const cats = [...new Set(aoa.slice(1).map(r => r[1]).filter(Boolean))].sort((a, b) => sumRank(a) - sumRank(b) || a.localeCompare(b, 'zh'));
   const n = aoa.length;
-  const s2 = [['类型（和手算稿汇总表同名）', '总重(kg)', '总表面积(m²)；地脚螺栓、栓钉为个数', '其中推算(kg)', '其中节点规则件(kg)']];
+  const s2 = [['类型（和手算稿汇总表同名）', '总重(kg)', '总表面积(m²)；螺栓/栓钉/埋件/连接件/车挡/垫板为个数，栏杆为米数，花纹板/走道板为板面积', '面积栏单位', '其中推算(kg)', '其中节点规则件(kg)']];
   const sf = (col, j, v) => ({ t: 'n', f: v ? `SUMIFS(明细!${col}2:${col}${n},明细!B2:B${n},A${j + 2},明细!P2:P${n},"${v}")` : `SUMIFS(明细!${col}2:${col}${n},明细!B2:B${n},A${j + 2})` });
-  cats.forEach((c, j) => s2.push([c, sf('I', j), sf('K', j), sf('I', j, '推算'), sf('I', j, '规则')]));
-  const e = cats.length + 1, cntRows = cats.map((c, j) => isCountCat(c) ? j + 2 : 0).filter(Boolean);
-  s2.push(['总计', { t: 'n', f: `SUM(B2:B${e})` }, { t: 'n', f: `SUM(C2:C${e})${cntRows.map(k => '-C' + k).join('')}` }, { t: 'n', f: `SUM(D2:D${e})` }, { t: 'n', f: `SUM(E2:E${e})` }]);
+  cats.forEach((c, j) => s2.push([c, sf('I', j), sf('K', j), AREA_UNIT_NAME[areaUnit(c)], sf('I', j, '推算'), sf('I', j, '规则')]));
+  const e = cats.length + 1, rowsOf = us => cats.map((c, j) => us.includes(areaUnit(c)) ? 'C' + (j + 2) : '').filter(Boolean), sumOf = us => { const a = rowsOf(us); return { t: 'n', f: a.length ? a.join('+') : '0' }; };
+  s2.push(['总计', { t: 'n', f: `SUM(B2:B${e})` }, sumOf(['m2', 'plate']), 'm²（只含面积）', { t: 'n', f: `SUM(E2:E${e})` }, { t: 'n', f: `SUM(F2:F${e})` }]);
+  s2.push(['  其中构件展开面积', null, sumOf(['m2']), 'm²']);
+  s2.push(['  其中花纹板/走道板铺板面积', null, sumOf(['plate']), 'm²']);
+  s2.push(['个数合计（螺栓、栓钉、埋件、连接件、车挡、垫板）', null, sumOf(['cnt']), '个']);
+  s2.push(['米数合计（栏杆）', null, sumOf(['m']), 'm']);
+  s2.push(['手算稿兼容混合合计（铺板面积+个数+米数直接相加，不含构件展开面积；只用于和合肥手算稿“汇总”末行对数，不是工程量）', null, sumOf(['plate', 'cnt', 'm']), '混合']);
   s2.push([]); s2.push(['注：总重已包含按规则推算的量（推算依据见“提醒”页），“其中推算”只说明这里面有多少是推出来的。']);
-  s2.push(['注：地脚螺栓、栓钉行的“总表面积”栏是个数（和手算稿口径一致），总计面积不含这几行。节点板、加劲肋等小件已并入所属构件的类型。']);
-  const ws2 = X.utils.aoa_to_sheet(s2); ws2['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 16 }];
+  s2.push(['注：“总表面积”栏按手算稿口径：地脚螺栓、栓钉、埋件、连接件、车挡、锚栓垫板填个数；栏杆填米数；花纹钢板、走道板填铺板面积（长×宽，单面）；其余构件填展开面积（两面）。节点板、加劲肋等小件已并入所属构件的类型。']);
+  s2.push(['注：手算稿“汇总”表最后一行常把面积、个数、米数直接相加，对应上面“手算稿兼容混合合计”（合肥手算稿主钢构面积栏不填，所以这里不含构件展开面积）；这个数单位不统一，不能当工程量或算平米指标，比面积请看“总计”。连接板/加劲肋等按重量比例估的附件，面积也是按经验系数估的（明细里标“推算”）。']);
+  const ws2 = X.utils.aoa_to_sheet(s2); ws2['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 26 }, { wch: 12 }, { wch: 14 }, { wch: 16 }];
   // 提醒：出结果前请先看
   const s0 = [['出结果前请先看：下面是需要核对的地方。总重已经把推算的量全部计入；有不对的地方请告诉我改。'], []];
   if (S.bench) { s0.push([(S.bench.lv === 'bad' ? '✗ ' : S.bench.lv === 'mid' ? '! ' : '★ ') + '平米用钢量：' + benchText(S.bench)]); s0.push([]); }
