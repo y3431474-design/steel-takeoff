@@ -2268,15 +2268,15 @@ export function analyze(db, opt = {}) {
           const ins = {}, sub = []; let i = A.length, j = B.length;
           while (i > 0 || j > 0) { if (i > 0 && j > 0 && D[i][j] === D[i - 1][j - 1] + (A[i - 1] === B[j - 1] ? 0 : 1)) { if (A[i - 1] !== B[j - 1]) sub.push([A[i - 1], B[j - 1], i]); i--; j--; }
             else if (j > 0 && D[i][j] === D[i][j - 1] + 1) { ins[B[j - 1]] = (ins[B[j - 1]] || 0) + 1; j--; } else i--; }
-          if (sub.length > 0.2 * Math.min(A.length, B.length)) { bad = true; break; }
+          // 不一样的位置很多（>20%）也不退回“各取最多”（那样会把同一榀数两遍），仍按位置对齐，提醒里写明差异多
+          if (sub.length > 0.2 * Math.min(A.length, B.length)) bad = true;
           for (const [id, n] of Object.entries(ins)) add[id] = Math.max(add[id] || 0, n);
           for (const [a, b, k] of sub.reverse()) conf.push(`第 ${k} 榀「${ref.tt.text}」标 ${a}、「${m.tt.text}」标 ${b}`); }
-        if (bad) continue;
         const mx = {}; for (const id of ref.seq) mx[id] = (mx[id] || 0) + 1; for (const [id, n] of Object.entries(add)) mx[id] = (mx[id] || 0) + n; g.mx = mx;
-        if (conf.length) g.conf = conf; }
+        if (conf.length) g.conf = conf; if (bad) g.many = true; }
       const out = {}; for (const g of groups) for (const [id, n] of Object.entries(g.mx)) out[id] = (out[id] || 0) + n; return { out, groups }; };
     const mc = mergeCnt(nidF), cnt = mc.out;
-    for (const g of mc.groups) if (g.tts.length > 1) warnings.push(`刚架榀数：${g.tts.map(t => '「' + t + '」').join('、')}标的是同一批刚架（编号、个数和沿房屋排列的顺序基本一样），按位置对齐后只算一遍，没有相加` + (g.conf ? `；有 ${g.conf.length} 个位置两张图标的编号不一样（${g.conf.slice(0, 4).join('；')}${g.conf.length > 4 ? ' 等' : ''}），按用到的刚架立面种类多的那张算，请核对哪张对` : ''));
+    for (const g of mc.groups) if (g.tts.length > 1) warnings.push(`刚架榀数：${g.tts.map(t => '「' + t + '」').join('、')}标的是同一批刚架（编号、个数和沿房屋排列的顺序基本一样），按位置对齐后只算一遍，没有相加` + (g.conf ? `；有 ${g.conf.length} 个位置两张图标的编号不一样（${g.conf.slice(0, 4).join('；')}${g.conf.length > 4 ? ' 等' : ''}），按用到的刚架立面种类多的那张算，请核对哪张对` + (g.many ? '（两张图不一样的位置超过两成，榀数可信度低，务必核对）' : '') : ''));
     // 编号去短横、空格、前导 0 只用来配对平面和立面（GJ-01 ↔ GJ01）。如果立面里本来就有两个不同的原编号标准化后相同（GJ1 和 GJ01 各画一榀），
     //   说明这套图里它们是两种刚架：各按原编号数榀数，不合并，并提示核对
     const rawF = s0 => String(s0 || '').toUpperCase().replace(/\s/g, ''), rawByKey = new Map();
