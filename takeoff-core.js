@@ -1492,7 +1492,7 @@ export function analyze(db, opt = {}) {
       .map(u => ({ id: u.text, x: textCenter(u)[0] })).sort((a, b) => a.x - b.x);
     if (!ids.length) continue;
     const xmax = Math.max(ext, ids[ids.length - 1].x + 1000), y = yh;
-    const vx = [...new Set(segs.filter(q => Math.abs(Math.cos(q.ang)) < 0.02 && Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > t.p[0] && q.a[0] <= xmax + 50).map(q => Math.round(q.a[0])))].sort((a, b) => a - b);
+    const vx = [...new Set(segs.filter(q => Math.abs(Math.cos(q.ang)) < 0.02 && !/轴|AXIS|DOTE/i.test(q.layer || '') && q.L < 40 * t.h && Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > t.p[0] && q.a[0] <= xmax + 50).map(q => Math.round(q.a[0])))].sort((a, b) => a - b);
     // 分区的边界取表格竖线；最外侧找不到竖线时以表格本身的范围为界（不能无限延伸，否则会管到表格以外的另一块屋面）
     const zones = ids.map(z => ({ id: z.id, x0: Math.max(-Infinity, ...vx.filter(v => v < z.x)), x1: Math.min(Infinity, ...vx.filter(v => v > z.x)) }));
     for (const z of zones) { if (!isFinite(z.x1)) z.x1 = Math.max(ext, z.x + 1000); if (!isFinite(z.x0)) z.x0 = t.p[0]; }
@@ -1507,7 +1507,10 @@ export function analyze(db, opt = {}) {
       const nums = (u.text.match(/\d{2,4}/g) || []).map(Number); if (!nums.length) continue;
       const cx = textCenter(u)[0]; const z = zones.find(z => cx > z.x0 && cx < z.x1); if (!z) continue;
       const v = u.text.includes('/') ? nums.reduce((a, b) => a + b, 0) : Math.max(...nums); // “550/550”=两端各搭接
-      z.lap = Math.max(z.lap || 0, v);
+      // 一个分区跨好几十跨时，格子里常写好几组数：中间一般跨写“375/375”（两端各搭接），分区两头或个别跨写“375 1000”这种单边数。
+      //   有“a/b”写法的按它算（一般跨），没有才取最大
+      if (u.text.includes('/')) z.lapS = Math.max(z.lapS || 0, v); else z.lapM = Math.max(z.lapM || 0, v);
+      z.lap = z.lapS || z.lapM;
     }
     for (const z of zones) if (!z.lap) z.lap = Math.max(0, ...zones.filter(q => q.id === z.id).map(q => q.lap || 0));
     strips.push({ sheet: sheetOf(t.p), y: t.p[1], title: titleOf(t.p), zones, x0: Math.min(...zones.map(z => z.x0)), x1: Math.max(...zones.map(z => z.x1)) });
