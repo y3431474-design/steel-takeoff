@@ -738,12 +738,28 @@ export function analyze(db, opt = {}) {
     // 跨度 9 m 时的等效截面（按起重量分档）；别的跨度按跨度比例放大/缩小梁高
     //   （按 ChatGPT 复核意见和合肥45号详图量校准：9 m、A5，20t 实际 H1030 不等翼缘约 138 kg/m、40t 实际 H1180 约 165 kg/m，不含加劲肋；加劲肋另按吊车梁节点板比例加）
     const TAB = [[5, 600, 220, 8, 12], [10, 700, 250, 8, 14], [20, 900, 300, 10, 14], [32, 950, 320, 10, 18], [50, 1150, 350, 10, 16], [75, 1200, 400, 14, 22], [1e9, 1400, 450, 16, 25]];
+    // 先找图上写的截面：吊车梁立面/详图里常把截面（H1180x380(250)x10x16(14)，括号内用于下翼缘）写在编号旁边。
+    //   每条型钢截面文字归给离它最近的吊车梁编号（10 倍编号字高以内）；一个编号所有归给它的截面都一致才用
+    { const lab = texts.filter(t => CR.test((t.text || '').trim()));
+      const got = new Map();
+      for (const u of texts) { const s0 = (u.text || '').trim(); if (!/^(H|WH|BH)\d/i.test(s0)) continue;
+        const sp = parseSpec(s0.split(/[，,；;\s]/)[0]); if (!sp || !sp.wPerM || !/^H/.test(sp.kind)) continue;
+        let best = null, bd = Infinity; for (const l of lab) { const d = Math.hypot(l.p[0] - u.p[0], l.p[1] - u.p[1]); if (d < bd && d < 10 * Math.max(l.h, u.h)) { bd = d; best = l; } }
+        if (!best) continue; const id = best.text.trim(); (got.get(id) || got.set(id, []).get(id)).push({ sp, u }); }
+      for (const [id, a] of got) { const arr = specMap.get(id); if (arr && arr.some(x => x.spec.kind !== 'PL')) continue;
+        if (new Set(a.map(x => x.sp.text)).size !== 1) { warnings.push(`吊车梁 ${id} 旁边写的截面不一致：${[...new Set(a.map(x => x.sp.text))].join(' / ')}，没采用，请核对`); continue; }
+        specMap.set(id, [{ spec: a[0].sp, mat: '', name: '吊车梁', remark: '截面取自吊车梁详图上编号旁的标注', sheet: sheetOf(a[0].u.p), p: a[0].u.p, crane: true }]); }
+      // 编号漏写跨度（“GDL40B”，同图其他都是“GDL9-40B”）：起重量和后缀一样、且只有一种已知截面时，按那个截面
+      for (const [id, o] of cnt) { if (o.m[2] || specMap.get(id)?.some(x => x.spec.kind !== 'PL')) continue;
+        const sib = [...cnt.keys()].filter(k => k !== id && cnt.get(k).m[3] === o.m[3] && cnt.get(k).m[1] === o.m[1] && (cnt.get(k).m[4] || '') === (o.m[4] || '') && specMap.get(k)?.some(x => x.crane && !x.est));
+        const secs = new Set(sib.map(k => specMap.get(k)[0].spec.text)); if (secs.size !== 1) continue; const b = specMap.get(sib[0])[0];
+        specMap.set(id, [Object.assign({}, b, { remark: `编号里没写跨度，按同起重量的 ${sib.join('、')} 的截面（详图标注）` })]); } }
     for (const [id, o] of cnt) { if (o.n < 2) continue; const arr = specMap.get(id); if (arr && arr.some(a => a.spec.kind !== 'PL')) continue;
       const L = o.m[2] ? +o.m[2] : L0, Q = +o.m[3] || (qTxt.length ? Math.max(...qTxt) : 0); if (!(Q >= 1 && Q <= 500) || !(L >= 3 && L <= 36)) continue;
       const r = TAB.find(x => Q <= x[0]); const h = Math.max(450, Math.round(r[1] * Math.pow(L / 9, 0.8) / 50) * 50);
       const sp = parseSpec(`H${h}x${r[2]}x${r[3]}x${r[4]}`); if (!sp) continue;
       sp.est = `图集吊车梁 ${id}（跨度 ${L} m、起重量 ${Q} t），图上没写截面：按同档吊车梁常用截面估成 ${sp.text}（约 ${sp.wPerM.toFixed(0)} kg/m，不含加劲肋），请按吊车梁详图/图集核对`;
-      specMap.set(id, [{ spec: sp, mat: '', name: '吊车梁', remark: '图集吊车梁，按跨度、起重量估截面', sheet: sheetOf(o.t.p), p: o.t.p, est: true }]); } }
+      specMap.set(id, [{ spec: sp, mat: '', name: '吊车梁', remark: '图集吊车梁，按跨度、起重量估截面', sheet: sheetOf(o.t.p), p: o.t.p, est: true, crane: true }]); } }
   // 同编号不同规格 → 警告
   for (const [id, arr] of specMap) {
     const set = new Set(arr.map(a => a.spec.text.replace(/\s/g, '').toUpperCase()));
@@ -2773,18 +2789,37 @@ export function analyze(db, opt = {}) {
   const baseAnchors = [];
   if (!anchors.length) {
     const circles = F.filter(g => g.kind === 'circle');
+    // 锚栓孔有的画成两段半圆弧（不是整圆）：同一圆心、同半径、同图层的两段以上圆弧拼成一个圆
+    { const cc = (a0, b0, c0) => { const d = 2 * (a0[0] * (b0[1] - c0[1]) + b0[0] * (c0[1] - a0[1]) + c0[0] * (a0[1] - b0[1])); if (Math.abs(d) < 1e-9) return null;
+        const s1 = a0[0] ** 2 + a0[1] ** 2, s2 = b0[0] ** 2 + b0[1] ** 2, s3 = c0[0] ** 2 + c0[1] ** 2;
+        const x = (s1 * (b0[1] - c0[1]) + s2 * (c0[1] - a0[1]) + s3 * (a0[1] - b0[1])) / d, y = (s1 * (c0[0] - b0[0]) + s2 * (a0[0] - c0[0]) + s3 * (b0[0] - a0[0])) / d; return [x, y]; };
+      const byC = new Map();
+      for (const g of F) { if (g.kind !== 'arc' || !g.p0 || !g.pm || !g.p1) continue; const c = cc(g.p0, g.pm, g.p1); if (!c) continue; const r = dist(c, g.p0); if (r < 1 || r > 400) continue;
+        const k = g.layer + '|' + Math.round(c[0] / Math.max(1, r * 0.2)) + ',' + Math.round(c[1] / Math.max(1, r * 0.2)) + '|' + Math.round(r);
+        // 弧的圆心角（p0→pm→p1）：拼起来要接近整圆（≥300°）才算一个孔，螺栓立面、螺纹这类零碎圆弧不算
+        const an = q => Math.atan2(q[1] - c[1], q[0] - c[0]), T = 2 * Math.PI, ccw = (x, y) => ((y - x) % T + T) % T;
+        const a0 = an(g.p0), am = an(g.pm), a1 = an(g.p1), sw = ccw(a0, am) <= ccw(a0, a1) ? ccw(a0, a1) : T - ccw(a0, a1);
+        const o = byC.get(k) || byC.set(k, { c, r, layer: g.layer, n: 0, sw: 0 }).get(k); o.n++; o.sw += sw; }
+      for (const o of byC.values()) if (o.n >= 2 && o.sw >= 300 / 180 * Math.PI && !circles.some(q => dist(q.c, o.c) < 0.3 * o.r && Math.abs(q.r - o.r) < 0.2 * o.r)) circles.push({ kind: 'circle', c: o.c, r: o.r, layer: o.layer }); }
     const nid = s => (s || '').replace(/[\s\-－_]/g, '').toUpperCase().replace(/([A-Z])0+(\d)/, '$1$2');
     const BID = /^[A-Z]{1,4}\s*[-－_]?\s*\d{1,3}[A-Za-z]?$/;
     const isBasePlan = tt => tt && !tt.detail && /柱脚.*(平面|布置)|(锚栓|地脚螺栓|预埋螺栓).*(平面|布置)/.test(tt.text);
-    const planCnt = new Map();
+    const planCnt = new Map(), inPlan = new Set();
+    const medH = (() => { const hs = texts.filter(t => BID.test((t.text || '').trim()) && isBasePlan(titleOf(t.p))).map(t => t.h || 0).sort((a, b) => a - b); return hs.length ? hs[Math.floor(hs.length / 2)] : 0; })();
     for (const t of texts) { const s0 = (t.text || '').trim(); if (!BID.test(s0) || /^M\s*\d{2}$/i.test(s0) || specMap.has(s0) || isIdText(s0) && specMap.has(s0.replace(/\s/g, ''))) continue;
-      const tt = titleOf(t.p); if (!isBasePlan(tt)) continue;
-      const k = nid(s0); const v = planCnt.get(k) || planCnt.set(k, { n: 0, title: tt.text, raw: s0, h: t.h, sheet: sheetOf(t.p) }).get(k); v.n++; }
+      let tt = titleOf(t.p);
+      // 柱脚平面中间插画的小详图会抢走半排柱脚编号：同一行（或同一列）≥4 个同类编号里有归到柱脚平面的，整排都归柱脚平面
+      if (!isBasePlan(tt)) { const h0 = t.h || 300, pre0 = s0.replace(/[\d\s\-－_]+[A-Za-z]?$/, '');
+        for (const ax of [1, 0]) { const row = texts.filter(u => { const w = (u.text || '').trim(); return BID.test(w) && w.replace(/[\d\s\-－_]+[A-Za-z]?$/, '') === pre0 && sheetOf(u.p) === sheetOf(t.p) && Math.abs(u.p[ax] - t.p[ax]) < 0.5 * h0 && Math.abs((u.h || 300) - h0) < 0.2 * h0; });
+          if (row.length < 4) continue; const bp = row.map(u => titleOf(u.p)).find(isBasePlan); if (bp) { tt = bp; break; } } }
+      if (!isBasePlan(tt)) continue;
+      if (medH && t.h > 1.6 * medH) continue; // 字明显比平面里的编号大：是画在柱脚平面图框里的详图编号，不是平面里的柱脚
+      const k = nid(s0); const v = planCnt.get(k) || planCnt.set(k, { n: 0, title: tt.text, raw: s0, h: t.h, sheet: sheetOf(t.p) }).get(k); v.n++; inPlan.add(t); }
     // 详图编号：同名、不在柱脚平面里、字最大的那个
     const caps = [];
     for (const [k, v] of planCnt) { if (labels.some(l => nid(l.id) === k) || estNoSpec.has(v.raw)) continue;
       // 同一编号在立面/支撑图里也标了（如柱间支撑 ZC1 也画在柱脚平面上）：是构件，不是柱脚
-      if (texts.filter(t => nid((t.text || '').trim()) === k && /立面|支撑/.test(titleOf(t.p)?.text || '')).length >= 2) continue; const c = texts.filter(t => nid((t.text || '').trim()) === k && !isBasePlan(titleOf(t.p)) && Math.abs(Math.sin(t.rot || 0)) < 0.1).sort((a, b) => b.h - a.h)[0]; if (c) caps.push({ k, v, t: c }); }
+      if (texts.filter(t => nid((t.text || '').trim()) === k && /立面|支撑/.test(titleOf(t.p)?.text || '')).length >= 2) continue; const c = texts.filter(t => nid((t.text || '').trim()) === k && !inPlan.has(t) && Math.abs(Math.sin(t.rot || 0)) < 0.1).sort((a, b) => b.h - a.h)[0]; /* 详图编号：平面里已数过的那些编号以外、字最大的那个（详图常画在柱脚平面图框里，不能按图名排除） */ if (c) caps.push({ k, v, t: c }); }
     if (caps.length) {
       const asg = new Map(caps.map(c => [c, []]));
       for (const g of circles) { if (/AXIS|轴|DIM|标注|TEXT|文字|引线|LEAD/i.test(g.layer) || /AXIS|轴号/i.test(g.blk || '')) continue;
@@ -2792,12 +2827,30 @@ export function analyze(db, opt = {}) {
         for (const c of caps) { const h = c.t.h, dx = g.c[0] - c.t.p[0], dy = g.c[1] - c.t.p[1]; if (Math.abs(dx) > 18 * h || dy < -2 * h || dy > 30 * h || sheetOf(g.c) !== sheetOf(c.t.p)) continue;
           const dd = Math.abs(dx) + 0.5 * Math.max(0, dy); if (dd < bd) { bd = dd; best = c; } }
         if (best) asg.get(best).push(g); }
+      // 锚栓位置的十字中心线（两根等长、互相垂直、中点重合的短线）：有的详图锚栓只画十字、不画圆，按十字数孔
+      const crossC = (() => { const sh = segs.filter(q => q.L > 50 && q.L < 1500), cell = 500, gm = new Map(), out = [];
+        for (const q of sh) { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], k = Math.round(m[0] / cell) + ',' + Math.round(m[1] / cell); (gm.get(k) || gm.set(k, []).get(k)).push({ q, m }); }
+        for (const [k0, arr0] of gm) { const [gx, gy] = k0.split(',').map(Number), arr = []; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) arr.push(...(gm.get((gx + u) + ',' + (gy + v)) || []));
+          for (const A of arr0) for (const B of arr) { if (A === B) continue;
+          if (dist(A.m, B.m) > 0.25 * Math.min(A.q.L, B.q.L) || A.q.L / B.q.L < 0.5 || A.q.L / B.q.L > 2) continue;
+          const da = [A.q.b[0] - A.q.a[0], A.q.b[1] - A.q.a[1]], db = [B.q.b[0] - B.q.a[0], B.q.b[1] - B.q.a[1]]; if (Math.abs(da[0] * db[0] + da[1] * db[1]) / (A.q.L * B.q.L) > 0.05) continue;
+          if (!out.some(o => dist(o.c, A.m) < 0.2 * A.q.L)) out.push({ c: A.m, L: A.q.L }); } }
+        return out; })();
+      const asgX = new Map(caps.map(c => [c, []]));
+      for (const x of crossC) { let best = null, bd = Infinity;
+        for (const c of caps) { const h = c.t.h, dx = x.c[0] - c.t.p[0], dy = x.c[1] - c.t.p[1]; if (x.L < 0.05 * h || x.L > 1.0 * h || Math.abs(dx) > 18 * h || dy < -2 * h || dy > 30 * h || sheetOf(x.c) !== sheetOf(c.t.p)) continue;
+          const dd = Math.abs(dx) + 0.5 * Math.max(0, dy); if (dd < bd) { bd = dd; best = c; } }
+        if (best) asgX.get(best).push(x); }
       const MTX = /M\s*(\d{2})\s*(?:锚栓|地脚)|(?:锚栓|地脚螺栓)\s*M\s*(\d{2})|^\s*\d{0,2}\s*M\s*(\d{2})\s*[,，、]\s*(?:底板|垫板|孔)/; // 柱脚详图引出说明“M56,底板厚40，孔d0=58”也认
       for (const c of caps) { const cs = asg.get(c); const grp = new Map();
         for (const g of cs) { const key = g.layer + '|' + Math.round(g.r / Math.max(1, g.r * 0.03)); const arr = grp.get(key) || grp.set(key, []).get(key);
           if (!arr.some(q => dist(q.c, g.c) < Math.max(5, 0.3 * g.r))) arr.push(g); }
         const pref = l => /螺栓|锚栓|BOLT|ANCHOR|孔|HOLE/i.test(l) ? 1 : 0;
-        const top = [...grp.values()].filter(a => a.length >= 2).sort((a, b) => pref(b[0].layer) - pref(a[0].layer) || b.length - a.length)[0]; if (!top) continue;
+        let top = [...grp.values()].filter(a => a.length >= 2).sort((a, b) => pref(b[0].layer) - pref(a[0].layer) || b.length - a.length)[0];
+        // 同一个详图里十字（锚栓中心线）≥2 个：没画圆时按十字数孔；画了圆、但圆不在螺栓图层上，且十字比圆少（多出来的圆是抗剪键、
+        //   垫板这类别的圆）、十字个数是双数时，也按十字。十字比圆还多的，多半是别的中心线（柱、加劲肋），不用
+        const xs = asgX.get(c) || []; if (xs.length >= 2 && (!top || (!pref(top[0].layer) && xs.length < top.length && xs.length % 2 === 0))) top = xs.map(x => ({ c: x.c, r: x.L / 2, layer: top ? top[0].layer : '十字中心线' }));
+        if (!top) continue;
         const cx = top.reduce((s, g) => s + g.c[0], 0) / top.length, cy = top.reduce((s, g) => s + g.c[1], 0) / top.length, h = c.t.h;
         const mt = texts.filter(t => MTX.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h)
           .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
@@ -2806,7 +2859,7 @@ export function analyze(db, opt = {}) {
         const mt2 = mt ? null : texts.filter(t => /^\s*\d{0,2}\s*[-×xX*]?\s*M\s*\d{2}\s*$/.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h && ctxOk(t))
           .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
         const m = mt ? MTX.exec(mt.text) : mt2 ? [null, /M\s*(\d{2})/.exec(mt2.text)[1]] : null;
-        baseAnchors.push({ id: c.v.raw, k: c.k, bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2] || m[3]) : null, dText: mt?.text || mt2?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
+        baseAnchors.push({ id: c.v.raw, k: c.k, cap: [Math.round(c.t.p[0]), Math.round(c.t.p[1]), Math.round(c.t.h)], bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2] || m[3]) : null, dText: mt?.text || mt2?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
       // 锚栓长度：“M24锚栓-Q235”这类锚栓示意图上，竖向首尾相接的一串标注（嵌套在里面的小标注不算）相加，再加底部横向的弯钩标注
       const anchorLen = d => { const cands = texts.filter(t => new RegExp('^\\s*M\\s*' + d + '\\s*锚栓').test(t.text || '')).sort((a, b) => b.h - a.h); // 示意图的图名字大，详图里的引出说明字小：先看字大的
         let best = null;
@@ -3313,6 +3366,69 @@ export function analyze(db, opt = {}) {
       if (sAlong < -0.5 * h && (!lo || sAlong > lo.s)) lo = { s: sAlong, p }; if (sAlong > 0.5 * h && (!hi || sAlong < hi.s)) hi = { s: sAlong, p }; }
     if (!lo || !hi) return null; const len = hi.s - lo.s; if (len < 1500 || len > 30000) return null;
     return { len: Math.round(len / 5) * 5, a: lo.p.id, b: hi.p.id }; }
+  // 钢平台花纹钢板（电柜平台、设备平台、检修平台的平面布置图里写“-6花纹钢板”“5厚花纹钢板”）：
+  //   平台板一般不单独画、不编号，按这张平面图里平台的外轮廓算面积：取图里顺主方向的长线（不含轴线、标注、文字），
+  //   按横向位置分成几道，覆盖长度够长（≥ 最长一道的一半）的几道里最外两道之间就是平台宽，两道外边线覆盖的长度平均就是平台长
+  //   （中间断开的地方，如“取消某轴间平台”，不算）。算出的是推算项，列在红框里
+  const platPlate = (() => { const out = []; const HX = /(DIM|标注|轴|AXIS|TEXT|文字|说明|表格|TAB|TK|图框|PUB|HATCH|填充|引线|LEAD|符号|DEFPOINTS|^_TCH|THIN|焊缝|WELD|NUM|DOT|DASH|虚|CENTER|中心|HIDDEN)/i;
+    const thkOf = s => { const m = /^\s*-\s*(\d{1,2})\s*花纹钢?板/.exec(s) || /(\d{1,2})\s*(?:mm)?\s*厚\s*花纹钢?板/.exec(s) || /花纹钢?板\s*[-—tT=]\s*(\d{1,2})/.exec(s); const v = m ? +m[1] : NaN; return v >= 3 && v <= 12 ? v : null; };
+    const seen = new Set();
+    for (const tt of titles) { if (tt.detail || !/平台/.test(tt.text) || !/平面|布置/.test(tt.text) || /楼?梯/.test(tt.text)) continue;
+      const inV = p => { const v = titleOf(p); return v && v.text === tt.text && sheetOf(v.p) === sheetOf(tt.p) && Math.abs(v.p[0] - tt.p[0]) < 1 && Math.abs(v.p[1] - tt.p[1]) < 1; };
+      // 板厚：先看平面上剖切号（A、B）对应的剖面“A-A”里写的，再看平面图里写的，最后看同一张图上最近的
+      const sh0 = sheetOf(tt.p), nAll = texts.filter(u => thkOf(u.text || '') && sheetOf(u.p) === sh0);
+      const letters = new Set(texts.filter(u => /^[A-Z]$/.test((u.text || '').trim()) && inV(u.p)).map(u => u.text.trim()));
+      const secT = texts.filter(u => { const m = /^\s*([A-Z])\s*[-—]\s*([A-Z])\s*$/.exec(u.text || ''); return m && m[1] === m[2] && letters.has(m[1]) && sheetOf(u.p) === sh0; });
+      const nearSec = u => secT.some(q => dist(q.p, u.p) < 15 * q.h && u.p[1] > q.p[1]);
+      const notes = nAll.filter(nearSec).concat(nAll.filter(u => !nearSec(u) && inV(u.p)), nAll.filter(u => !nearSec(u) && !inV(u.p)).sort((a, b) => dist(a.p, tt.p) - dist(b.p, tt.p))); if (!notes.length) continue;
+      // 板下加劲肋“-6x90@500”（写在同一个剖面里）：按每平方米 肋截面×单位长度÷间距 加进单位重量
+      const rib = texts.map(u => ({ u, m: /^\s*-\s*(\d{1,2})\s*[xX×*]\s*(\d{2,3})\s*@\s*(\d{3,4})\s*$/.exec(u.text || '') })).find(o => o.m && nearSec(o.u)); const thk = thkOf(notes[0].text);
+      const segs = []; for (const g of lines) { if (HX.test(g.layer || '')) continue; const P = g.pts.concat(g.closed ? [g.pts[0]] : []);
+        for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 1500) continue;
+          const hz = Math.abs(dy) < 0.01 * L, vt = Math.abs(dx) < 0.01 * L; if (!hz && !vt) continue; if (!inV([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) continue;
+          segs.push(hz ? { d: 0, c: (a[1] + b[1]) / 2, lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]) } : { d: 1, c: (a[0] + b[0]) / 2, lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]) }); } }
+      if (!segs.length) continue; const tot = d => segs.filter(q => q.d === d).reduce((a, q) => a + q.hi - q.lo, 0); const d0 = tot(0) >= tot(1) ? 0 : 1;
+      const lv = []; for (const q of segs.filter(q => q.d === d0).sort((x, y) => x.c - y.c)) { const l = lv.find(l => Math.abs(l.c - q.c) < 60); if (l) l.s.push(q); else lv.push({ c: q.c, s: [q] }); }
+      const cov = s => { const a = s.map(q => [q.lo, q.hi]).sort((x, y) => x[0] - y[0]); let L = 0, e = -Infinity; for (const [lo, hi] of a) { if (hi <= e) continue; L += hi - Math.max(lo, e); e = hi; } return L; };
+      for (const l of lv) l.L = cov(l.s); const Lmax = Math.max(...lv.map(l => l.L)); const k0 = lv.filter(l => l.L >= 0.5 * Lmax);
+      // 只取跟最长那道连成一片的几道（相邻两道间距不超过 3 m）：同一视图里混进来的别的图（立面、详图）的长线不算
+      const iM = k0.findIndex(l => l.L === Lmax); let a0 = iM, a1 = iM; while (a0 > 0 && k0[a0].c - k0[a0 - 1].c <= 3000) a0--; while (a1 < k0.length - 1 && k0[a1 + 1].c - k0[a1].c <= 3000) a1++;
+      const keep = k0.slice(a0, a1 + 1); if (keep.length < 2) continue;
+      const W = keep[keep.length - 1].c - keep[0].c, Lp = (keep[0].L + keep[keep.length - 1].L) / 2; if (!(W >= 500 && W <= 8000) || Lp < 2000) continue;
+      // 同名平面图画了两遍（一张是缩小比例的示意）：按面积比例相同的只算一张
+      const key = tt.text + '|' + (Lp / W).toFixed(1); if (seen.has(key)) continue; seen.add(key);
+      out.push({ title: tt.text, thk, note: notes[0].text.trim(), rib: rib ? { text: rib.u.text.trim(), kgM2: +(+rib.m[1] * +rib.m[2] * 7.85 / +rib.m[3]).toFixed(2) } : null, W: Math.round(W), L: Math.round(Lp), area: +(W * Lp / 1e6).toFixed(1), n: keep.length }); }
+    return out; })();
+  // 屋面隅撑（说明写“图中标有“ ”标志处对应的檩条，在2~19、22~39设置屋面梁隅撑”）：标志是说明引号里画的一小段线（图例），
+  //   刚架详图里檩条上画了同样长短、同样方向的小线的就是要设隅撑的檩条。每榀 = 这类刚架详图里的标志数 × 2（屋面梁两侧各一根）；
+  //   说明写了轴号范围的只算范围内的榀数（按各类刚架榀数比例摊）；规格取“隅撑节点”里的角钢。推算项，列进红框
+  const roofYC = (() => {
+    const note = texts.find(t => /标有\s*[“"‘']\s*[”"’']?.{0,6}(标志|符号|记号).{0,30}隅撑/.test(t.text || '') && !/墙/.test(t.text)); if (!note) return null;
+    const h = note.h || 300, x0 = note.p[0], x1 = note.p[0] + (note.text.length + 2) * h, y0 = note.p[1] - 0.5 * h, y1 = note.p[1] + 1.5 * h;
+    const gl = []; for (const g of lines) { if (g.pts.length !== 2) continue; const [a, b] = g.pts, L = dist(a, b); if (L < 0.1 * h || L > 1.5 * h) continue;
+      if (Math.min(a[0], b[0]) >= x0 && Math.max(a[0], b[0]) <= x1 && Math.min(a[1], b[1]) >= y0 && Math.max(a[1], b[1]) <= y1) gl.push({ L, v: Math.abs(a[0] - b[0]) < 0.05 * L }); }
+    if (gl.length !== 1) return { note: note.text, why: gl.length ? '说明里的标志不止一段线，认不出' : '说明引号里没有画标志（可能是图块，读不出）' };
+    const G = gl[0];
+    const rng = [...note.text.matchAll(/(\d{1,3})\s*[~～\-－]\s*(\d{1,3})/g)].map(m => [+m[1], +m[2]]).filter(r => r[1] >= r[0]); const nAx = rng.reduce((a, r) => a + r[1] - r[0] + 1, 0);
+    const per = new Map(); const fid = tt => { const m = /([A-Z]{1,3}-?\d{1,2}[A-Za-z]?)\s*(详图|立面|$)/.exec(tt.text || ''); return m ? nidF(m[1]) : null; };
+    for (const g of lines) { if (g.pts.length !== 2) continue; const [a, b] = g.pts, L = dist(a, b); if (Math.abs(L - G.L) > 0.08 * G.L) continue; const v = Math.abs(a[0] - b[0]) < 0.05 * L; if (v !== G.v) continue;
+      if (/(DIM|标注|轴|AXIS|TEXT|文字|说明|表格|图框|符号|焊缝)/i.test(g.layer || '')) continue;
+      const tt = titleOf([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); const id = tt && fid(tt); if (!id || !(id in frameCnt)) continue; per.set(id, (per.get(id) || 0) + 1); }
+    if (!per.size) return { note: note.text, why: '刚架详图里没找到同样的标志' };
+    const vals = [...per.values()].sort((a, b) => a - b), med = vals[Math.floor(vals.length / 2)];
+    const rows = Object.entries(frameCnt).map(([id, n]) => ({ id, n, m: per.get(id) || 0, ref: !per.has(id) }));
+    // 只画了一部分、其余“见 GJx”的刚架：本图画的标志和参照榀的标志分不清哪段重画了，取两者较大的（偏多一侧），
+    //   同时记下只按本图的数，红框里给出范围，请人核对
+    const baseOf = new Map(); for (const f of frameParts) if (f.fromBase) baseOf.set(nidF(f.frame), nidF(f.fromBase));
+    for (const r of rows) { r.own = r.m; const b = baseOf.get(r.id); if (b && per.has(b) && per.get(b) > r.m) { r.m = per.get(b); r.base = b; r.ref = false; } }
+    for (const r of rows) if (r.ref) r.m = med; // 详图里没画标志的刚架：按其他刚架标志数的中位数
+    const nF = rows.reduce((a, r) => a + r.n, 0), k = nAx && nAx < nF ? nAx / nF : 1;
+    const n = Math.round(rows.reduce((a, r) => a + r.n * r.m, 0) * k * 2);
+    const nLow = Math.round(rows.reduce((a, r) => a + r.n * (r.ref ? r.m : r.own), 0) * k * 2);
+    // 规格：“隅撑节点”图名附近的角钢
+    const nd = texts.filter(t => /隅撑.{0,6}节点/.test(t.text || ''));
+    let spec = null; for (const t of nd) { const c = texts.filter(u => /^L\s*\d{2,3}\s*[xX×*]\s*\d{1,2}$/.test((u.text || '').trim()) && dist(u.p, t.p) < 25 * (t.h || 500)).sort((a, b) => dist(a.p, t.p) - dist(b.p, t.p))[0]; if (c) { const sp = parseSpec(c.text.replace(/\s/g, '')); if (sp?.wPerM) { spec = sp; break; } } }
+    return { note: note.text.trim(), glyph: Math.round(G.L), n, nLow, nAx, nF, k: +k.toFixed(3), rows, spec, specWhy: spec ? `“${nd[0].text.trim()}”里的 ${spec.text}` : '' }; })();
   // 吊车走道板画在吊车梁节点详图里（剖面里写“W188x40x2.5”波纹板、“-6花纹钢板”，走道外侧写“边梁 [25a”）：按图取走道板规格和边梁规格
   const craneWalk = (() => { const near = (t, re, k) => texts.filter(u => u !== t && re.test((u.text || '').trim()) && dist(u.p, t.p) <= k * (t.h || 300)).sort((x, y) => dist(x.p, t.p) - dist(y.p, t.p))[0];
     const crView = t => /吊车/.test(titleOf(t.p)?.text || '') || texts.some(u => /吊车梁/.test(u.text || '') && sheetOf(u.p) === sheetOf(t.p));
@@ -3325,5 +3441,5 @@ export function analyze(db, opt = {}) {
       const sp = parseSpec(c.text.replace(/\s/g, '').replace(/^\[?/, '[')); if (sp && sp.wPerM) { edge = { text: sp.text, wPerM: sp.wPerM }; break; } }
     const ang = texts.find(t => /收边角钢/.test(t.text || '') && crView(t)); const angSp = ang && near(ang, /^L\s*\d{2,3}\s*[xX×]\s*\d/, 4); const angS = angSp && parseSpec(angSp.text.replace(/\s/g, ''));
     return { plate, edge, angle: angS && angS.wPerM ? { text: angS.text, wPerM: angS.wPerM } : null }; })();
-  return { craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  return { roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
