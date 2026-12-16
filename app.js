@@ -1,8 +1,10 @@
-const RULES_VERSION = 'v39（2026-12-16）';
+const RULES_VERSION = 'v41（2026-12-16）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v41', '2026-12-16', '53号确认项按“有图依据的都计入、重复的按图去重”做成通用规则：①构件表里写“t=2.0mm(见大样)”的冷弯异形檩条（G型檩条等），按“G型檩条1大样”上各段尺寸相加得展开宽度，按钢板展开计重（推算）；②夹层/楼层平面的柱和刚架柱在同一位置、截面不同：按图分段，柱底到本图梁顶按本图截面，以上按刚架详图（刚架那根相应截短）；③山墙/端榀刚架这种在数字轴线上的刚架（如 1 轴 GJ-12）：楼层平面上落在这根轴线上、截面和这榀刚架某段柱相同的柱，就是那段刚架柱，不再重复算（每种截面最多认刚架里有的根数）；柱编号用引线指到柱上的，按引线末端的柱位定轴线；④图名没写标高、只写“未注明梁顶标高均为 x”的上下两层夹层图，也比上下层：上层柱下面是梁的，从下层梁顶起算（之前按落地算）。'],
+  ['v40', '2026-12-16', '53号对照：①刚架立面图名写“GJ-01布置图/立面布置图”也认（之前只认“详图/立面图”，41 榀刚架整套没算）；②截面文字排成一行写在刚架上方时，离构件可放宽到 16 m（雨篷外挑梁比屋面梁低很多）；③同一根柱上下两段写两个截面、图面按一个宽度通长画的，下段也配上并在两字之间分段；④“夹层结构施工图(一)”这类图名也认，夹层平面里的柱按点算，柱顶按离柱最近的“该夹层范围内未注明梁顶标高均为 x”（图名下方副标题里的也认），和刚架柱同一位置且截面等于刚架柱某一段的不重复计；⑤“刚架及屋面支撑结构平面布置图”是平面图，不再当刚架立面去重（屋面水平支撑、屋面系杆之前被整张扣掉）；⑥柱间支撑立面顶排系杆去重按局部最高判断（立面分两段上下错开画时也能认）。'],
   ['v39', '2026-12-16', '连接板/加劲肋比例按构件类型分开（用户确认，参考GPT核查的区间）：门式刚架柱 20%、刚架梁 8%，新增吊车柱 40%（默认 20/15/8/3/15/40）。吊车柱自动认：刚架立面里柱身中段一侧伸出牛腿（两条贴柱外皮的水平短线，上下距 150~1500），或柱旁画了吊车梁截面（图层名带“吊车/DCL”）；全套图要有吊车参数（轨顶标高、Gn=、工作制级别）或“吊车梁”标注才认，只在总说明里顺带提到起重机的不算；上下分段画的吊车柱两段都按吊车柱。吊车牛腿已单独估的那行按吊车柱重量分摊从 40% 里扣掉，不重复算。'],
   ['v38', '2026-12-16', '十字形组合柱下段写成“十字柱 H600x300x8x16”（中间是空格、没有冒号）时也认作主截面，配旁边的“+H…”一起算；以前只认“十字柱：H…”。'],
   ['v37', '2026-12-16', '继续对照合肥47号手算稿（通用规则）：①吊车牛腿：“吊车梁,牛腿,柱连接节点图”里读牛腿截面（如 H550x350X12X20）、长度（按上下翼缘线定详图比例后量）和写了“双面设置”的加劲板，个数 = 每条轨道线上吊车梁的支座数，单列一行归钢柱；②吊车走道板：节点详图里没画、全套图文字里也没有“走道/检修道”时，走道板和走道板栏杆列出但不计入；③檩条分区表某一区写“2Z250X75X20X2.5”这类两根拼、构件表同编号是单根的，这一区按两根拼算。'],
@@ -188,9 +190,10 @@ function levelSpan(T, id, pt, nm = '') {
   }
   // 梁平面布置图里的柱（点）：柱顶 = 本图梁顶标高；柱底 = 同编号柱所在的下一层平面的梁顶标高，没有就取柱底标高
   const topOf = gg => VL[gg] !== undefined ? VL[gg] : (/屋面/.test(gg) && !/柱/.test(gg) ? (RL?.avg ?? L0['屋面'] ?? S.R.elevMax ?? undefined) : undefined);
-  if (id && isColId(id) && topOf(g) !== undefined && !/柱/.test(g) && /平面|布置/.test(g)) {
+  const nTop = pt && (S.R.colNoteTop || {})[pt[0] + ',' + pt[1]];
+  if (id && isColId(id) && (topOf(g) !== undefined || nTop) && !/柱/.test(g) && /平面|布置|结构施工图/.test(g)) {
     const spT = S.R.specFor(id, null)?.spec?.text;
-    const top = topOf(g); const lows = (S.R.pointLabels || []).filter(l => l.id === id && l.title && sameB(l) && VL[l.title.text] !== undefined && VL[l.title.text] < top).map(l => VL[l.title.text]);
+    const top = nTop ? nTop.v : topOf(g); const lows = (S.R.pointLabels || []).filter(l => l.id === id && l.title && sameB(l) && VL[l.title.text] !== undefined && VL[l.title.text] < top).map(l => VL[l.title.text]);
     // 同编号柱在柱平面图里（从柱底起）：本段从中间楼层开始（拼接处），下段在柱平面图里计
     const inColPlan = (S.R.pointLabels || []).some(l => l.id === id && sameB(l) && /柱/.test(l.title?.text || '') && /平面|布置/.test(l.title?.text || ''));
     const fl = floorLv.filter(v => v < top - 2);
@@ -201,8 +204,18 @@ function levelSpan(T, id, pt, nm = '') {
     //   柱编号旁没找到柱截面方框（nosym）、而下层平面没配上的同编号柱远比这些柱少：这些柱基本不可能站在下层同编号柱上，也按落地柱
     // 这根柱和刚架柱在同一位置（刚架详图里这根字母轴有通高柱、平面编号靠着这根轴线）：是同一根柱，全高按刚架柱；
     //   截面图上没写明哪个管全高：暂按两者中重的那个算全高（保守），截面冲突放红框；平面柱较轻时，平面这一段不再另算
-    const of = pt && (S.R.colOnFrame || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1] && c.title === g);
-    if (of) { const fsp = parseSpec(of.frameSpec), msp = S.R.specFor(id, null)?.spec; const heavier = msp && fsp && msp.wPerM > fsp.wPerM;
+    let of = pt && (S.R.colOnFrame || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1] && c.title === g);
+    // 本图梁顶比刚架详图这一轴最高的柱顶还高出 1 m 以上（如上层夹层 8.9 m、各榀刚架这根柱最高只到 6 m）：不可能是同一根柱，不按刚架柱去重
+    if (of) { const t1 = nTop ? nTop.v : topOf(g), b1 = baseB ?? parseFloat($('lvBase').value); if (t1 !== undefined && (t1 - (isNaN(b1) ? 0 : b1)) * 1000 > (of.frameLenMax || of.frameLen) + 1000) of = null; }
+    if (of) { const fsp = parseSpec(of.frameSpec), msp = S.R.specFor(id, null)?.spec;
+      // 刚架详图这一轴的柱分上下段（下段方管/厚板 H、上段 H 型钢）：平面柱截面和其中一段相同 → 就是刚架柱的那一段，已在刚架里算过
+      const seg = msp && (of.allSpecs || []).find(t => { const q = parseSpec(t); return q && (q.text === msp.text || (Math.abs(q.wPerM - msp.wPerM) < 0.01 * msp.wPerM && q.kind === msp.kind)); });
+      if (seg) return { len: of.frameLen, guess: true, sup: 'FD', onFrame: Object.assign({}, of, { seg }), frameDup: true, txt: `与刚架柱同一位置（${of.axis} 轴），刚架详图这根柱有一段就是 ${seg}` };
+      const heavier = msp && fsp && msp.wPerM > fsp.wPerM;
+      // 夹层平面写了这根柱到夹层梁顶的截面（和刚架详图这一轴柱的截面不同）：按图分段——柱底到本图梁顶按本图截面，以上按刚架详图的截面（刚架那根相应截短）
+      { const t0 = nTop ? nTop.v : topOf(g), b0 = baseB ?? parseFloat($('lvBase').value), bb = isNaN(b0) ? 0 : b0;
+        if (msp && t0 !== undefined && t0 > bb + 1 && (t0 - bb) * 1000 < of.frameLen - 1000) { const Lp = Math.round((t0 - bb) * 1000);
+          return { len: Lp, guess: true, sup: 'F', onFrame: Object.assign({}, of, { part: Lp }), frameDup: false, txt: `与刚架柱同一位置（${of.axis} 轴）、截面和刚架详图（${of.frameSpec}）不同：按图分段，柱底(${bb})~${nTop ? '本图说明的梁顶' : '本图梁顶'}(${t0}) 按本图截面，以上按刚架详图` }; } }
       return { len: of.frameLen, guess: true, sup: heavier ? 'F' : 'FD', onFrame: of, frameDup: !heavier, txt: `与刚架柱同一位置（${of.axis} 轴，刚架详图柱 ${of.frameSpec} 全高 ${of.frameLen}mm）` }; }
     const cf = pt && (S.R.colFree || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1]);
     const loCnt = cf ? (S.R.pointLabels || []).filter(l => l.id === id && sameB(l) && cf.los.includes(l.title?.text)).length : 0;
@@ -211,7 +224,7 @@ function levelSpan(T, id, pt, nm = '') {
     const free0 = !!cf && !inColPlan && (cf.why === 'free' || (cf.why === 'nosym' && loCnt - stCnt <= 0.2 * nsCnt)); // 下层没配上的同编号柱远少于这些柱：绝大多数只能是落地柱
     const bot = stk ? stk.lv : lows.length && !free0 ? Math.max(...lows) : (inColPlan && fl.length && /屋面/.test(g) ? Math.max(...fl) : (isNaN(base) ? 0 : base));
     const fr = !stk && !lows.length && !(inColPlan && fl.length && /屋面/.test(g)) && pt && (S.R.colFree || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1]);
-    if (top > bot) return { len: Math.round((top - bot) * 1000), guess: true, sup: stk ? (stk.onBeam ? 'B' : 'C') : '', txt: `${stk ? (stk.onBeam ? `梁上起柱（「${stk.below}」同一位置没有柱、有梁 ${stk.belowId}）` : `下层柱顶（「${stk.below}」同一位置有 ${stk.belowId}）`) : lows.length && !free0 ? '下层平面梁顶' : bot > 1 ? '楼层梁顶（下段在柱平面图计）' : '柱底'}(${bot})~${VL[g] !== undefined ? '本图梁顶' : (RL?.list?.length > 1 ? `屋面平均标高（剖面 ${RL.list.join('/')}）` : '屋面标高')}(${+(+top).toFixed(3)})${fr ? (fr.why === 'nosym' ? '；柱编号旁没找到柱截面方框，没法判断下层同一位置有没有柱，暂按落地' : `；下层平面「${fr.los.join('、')}」同一位置没找到柱，也没有梁穿过，暂按落地`) : ''}` , free: !!fr };
+    if (top > bot) return { len: Math.round((top - bot) * 1000), guess: true, sup: stk ? (stk.onBeam ? 'B' : 'C') : '', txt: `${stk ? (stk.onBeam ? `梁上起柱（「${stk.below}」同一位置没有柱、有梁 ${stk.belowId}）` : `下层柱顶（「${stk.below}」同一位置有 ${stk.belowId}）`) : lows.length && !free0 ? '下层平面梁顶' : bot > 1 ? '楼层梁顶（下段在柱平面图计）' : '柱底'}(${bot})~${nTop ? '本图说明的梁顶' : VL[g] !== undefined ? '本图梁顶' : (RL?.list?.length > 1 ? `屋面平均标高（剖面 ${RL.list.join('/')}）` : '屋面标高')}(${+(+top).toFixed(3)})${fr ? (fr.why === 'nosym' ? '；柱编号旁没找到柱截面方框，没法判断下层同一位置有没有柱，暂按落地' : `；下层平面「${fr.los.join('、')}」同一位置没找到柱，也没有梁穿过，暂按落地`) : ''}` , free: !!fr };
   }
   const m = g && g.match(/([^\s~～至]+?)\s*[~～至]\s*([^\s~～至]+?)柱/);
   if (!m) { // 柱平面图没写标高范围：按 柱底标高 → 柱顶/屋面标高
@@ -835,13 +848,18 @@ function build() {
   // 楼层平面柱和刚架柱同一位置：平面柱较轻的这一段不另算；平面柱较重的按它的截面算全高，刚架详图里同一根柱相应减掉（按刚架详图同截面、同长度的柱行依次扣）
   { const cut = new Map();
     for (const r of S.rows) { if (!r.onFrame || !r.inc) continue; const o = r.onFrame;
+      if (r.frameDup && o.seg) { r.inc = false; r.st = 'dup'; r.remark = `和刚架柱同一位置（${o.axis} 轴），刚架详图里这根柱有一段就是 ${o.seg}（和本图截面相同），是同一根柱的那一段，已在刚架里算过，这里不再另算`; continue; }
       if (r.frameDup) { r.inc = false; r.st = 'dup'; r.remark = `和刚架柱同一位置（${o.axis} 轴），是同一根柱，已按刚架详图的柱（${o.frameSpec}，全高 ${o.frameLen}mm）计，这里不再另算；注意截面不一致：本图 ${r.spec?.text || ''}，刚架详图 ${o.frameSpec}，请核对`; continue; }
       r.st = 'q'; r.tbd = true; r.tbdUnit = '根'; r.tbdOff = '';
+      if (o.part) { r.remark = `和刚架柱同一位置（${o.axis} 轴），截面不同（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}）：按图分段，柱底到夹层梁顶 ${o.part}mm 按本图截面计；刚架详图这根柱扣掉这一段，只计以上 ${o.frameLen - o.part}mm，请核对`;
+        const k = o.frameSpec + '|' + o.frameLen + '|' + o.part; cut.set(k, (cut.get(k) || 0) + r.n); continue; }
       r.remark = `和刚架柱同一位置（${o.axis} 轴），是同一根柱：按全高 ${o.frameLen}mm（刚架详图）计一根；截面冲突（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}），图上没写哪个管全高，暂按重的 ${r.spec?.text || ''} 算（偏保守），刚架详图里的这 ${r.n} 根已扣掉，请核对`;
       const k = o.frameSpec + '|' + o.frameLen; cut.set(k, (cut.get(k) || 0) + r.n); }
-    for (const [k, n0] of cut) { const [sp, L] = k.split('|'); let n = n0;
-      const fr = S.rows.filter(r => r.inc && r.n > 0 && (r.spec?.text || '') === sp && Math.abs((r.len || 0) - +L) <= 300 && /详图/.test(r.grp) && !r.onFrame).sort((a, b) => b.n - a.n);
-      for (const r of fr) { if (n <= 0) break; const d = Math.min(n, r.n); r.n -= d; n -= d; r.remark = (r.remark ? r.remark + '；' : '') + `其中 ${d} 根所在位置楼层平面标的是别的柱编号、截面更重，已按那个编号全高计，这里扣掉`; if (r.n <= 0) { r.n = d; r.inc = false; r.st = 'dup'; } }
+    for (const [k, n0] of cut) { const [sp, L, part] = k.split('|'); let n = n0;
+      const fr = S.rows.filter(r => r.inc && r.n > 0 && (r.spec?.text || '') === sp && Math.abs((r.len || 0) - +L) <= 300 && (/详图/.test(r.grp) || /刚架柱/.test(r.cat || '')) && !r.onFrame).sort((a, b) => b.n - a.n);
+      for (const r of fr) { if (n <= 0) break; const d = Math.min(n, r.n); r.n -= d; n -= d;
+        if (part) { const up = Object.assign({}, r, { key: r.key + '|上段' + part, n: d, len: +L - +part, inc: true, st: 'q', remark: `${d} 根所在位置夹层平面写的是别的截面：柱底到夹层梁顶 ${part}mm 按夹层平面的柱计，这里只计以上 ${+L - +part}mm（按图分段，请核对）` }); S.rows.push(up); }
+        r.remark = (r.remark ? r.remark + '；' : '') + (part ? `其中 ${d} 根按图分段，见“上段”行` : `其中 ${d} 根所在位置楼层平面标的是别的柱编号、截面更重，已按那个编号全高计，这里扣掉`); if (r.n <= 0) { r.n = d; r.inc = false; r.st = 'dup'; } }
       if (n > 0) for (const r of S.rows) if (r.onFrame && !r.frameDup && r.onFrame.frameSpec === sp) r.remark += `（刚架详图里同截面同长度的柱只找到 ${n0 - n} 根可扣，少 ${n} 根，请核对）`; } }
   markDuplicates();
   // 推算出来的行（柱高按推算标高、分区/相邻推断、余同、双线、范围标注等）：计入总量，标“推算”，依据列在结果前面的“提醒”里
@@ -854,7 +872,11 @@ function build() {
       const rs = S.rows.filter(r => r.grp === g && r.inc && r.n > 0 && (r.pieces || []).length);
       const yOf = p => p.p0 && p.p1 && Math.abs(p.p1[1] - p.p0[1]) < 0.05 * Math.abs(p.p1[0] - p.p0[0]) ? (p.p0[1] + p.p1[1]) / 2 : null;
       const allY = rs.flatMap(r => r.pieces.map(yOf)).filter(y => y != null); if (!allY.length) continue;
-      const top = Math.max(...allY), tol = 500;
+      const tol = 500;
+      // 顶排按“局部最高”判断：一张立面图可能分两段画（左半段、右半段上下错开），整张图的最高处只代表其中一段
+      const hzP = rs.flatMap(r => r.pieces).filter(p => yOf(p) != null);
+      const isTop = p => { const y = yOf(p); if (y == null) return false; const x0 = Math.min(p.p0[0], p.p1[0]), x1 = Math.max(p.p0[0], p.p1[0]);
+        return !hzP.some(q => yOf(q) - y > tol && Math.min(q.p0[0], q.p1[0]) < x1 - 1 && Math.max(q.p0[0], q.p1[0]) > x0 + 1); };
       // 屋面平面里同编号系杆按“一条线”分组（同走向、同一垂直坐标）：立面顶排的根数、总跨度要和屋面某条线对得上（相差 20% 以内）才算同一批
       const roofLines = id => { const m = new Map(); for (const r of S.rows) { if (r.id !== id || !r.inc || !/屋面/.test(r.grp) || !/平面|布置/.test(r.grp)) continue;
           for (const p of r.pieces || []) { if (!p.p0 || !p.p1) continue; const h = Math.abs(p.p1[0] - p.p0[0]) >= Math.abs(p.p1[1] - p.p0[1]); const c = h ? (p.p0[1] + p.p1[1]) / 2 : (p.p0[0] + p.p1[0]) / 2, k = (h ? 'H' : 'V') + Math.round(c / 1000);
@@ -862,10 +884,10 @@ function build() {
         return [...m.values()]; };
       const kAx = (/^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g) || [, 'A'])[1].split(/\s*[\/、,，]\s*/).length;
       for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id)) continue;
-        const topP = rs.filter(q => q.id === r.id).flatMap(q => q.pieces).filter(p => { const y = yOf(p); return y != null && top - y <= tol; });
+        const topP = rs.filter(q => q.id === r.id).flatMap(q => q.pieces).filter(isTop);
         const tn = topP.length, tspan = tn ? Math.max(...topP.flatMap(p => [p.p0[0], p.p1[0]])) - Math.min(...topP.flatMap(p => [p.p0[0], p.p1[0]])) : 0;
         const okLines = roofLines(r.id).filter(o => Math.abs(o.n - tn) <= 0.2 * tn && Math.abs((o.hi - o.lo) - tspan) <= 0.2 * tspan).length;
-        const k = r.pieces.filter(p => { const y = yOf(p); return y != null && top - y <= tol; }).length; if (!k) continue;
+        const k = r.pieces.filter(isTop).length; if (!k) continue;
         if (okLines < kAx) { if (!r.elevOwn) { if (!S._tieSusp) S._tieSusp = new Set(); S._tieSusp.add(`${g}：顶排 ${r.id}`); } continue; } // elevOwn：已查到屋面同编号系杆不在这根轴线上，根数又对不上，是另外一批，不再提示
         const k2 = Math.min(k, r.n); r.n -= k2; r.remark = (r.remark ? r.remark + '；' : '') + `其中 ${k2} 根在立面最上面一排（柱顶），屋面结构平面沿这根轴线已画了同编号系杆，不重复计`;
         if (r.n <= 0) { r.n = k2; r.inc = false; r.st = 'dup'; } } } }
@@ -913,7 +935,7 @@ function markDuplicates() {
   for (const d of S.dups) for (const r of S.rows) if (r.grp === d.b) { r.inc = false; r.st = 'dup'; r.remark = `与「${d.a}」内容重复（相似度 ${(d.sim * 100).toFixed(0)}%），默认不计`; }
   // 立面/剖面里的梁，和平面图里同编号的梁是同一批构件：按平面图计，立面不再重复计
   const isPlan = g => /平面|布置图/.test(g) && !/立面|剖面|详图|大样|示意/.test(g);
-  const isElev = g => (/立面|剖面/.test(g) && !/墙面檩条|檩条布置/.test(g)) || /(钢架|刚架|框架).*(详图|图)/.test(g);
+  const isElev = g => (/立面|剖面/.test(g) && !/墙面檩条|檩条布置/.test(g)) || (/(钢架|刚架|框架).*(详图|图)/.test(g) && !/平面/.test(g)); // “刚架及屋面支撑结构平面布置图”是平面图
   const planIds = new Map(); for (const r of S.rows.filter(r => r.inc && r.id !== '未注明' && isPlan(r.grp))) { const k = r.id + '|' + (r.spec?.text || ''); (planIds.get(k) || planIds.set(k, []).get(k)).push(r.len || 0); }
   // 同编号同规格、且长度在平面图里也有（差 10% 以内）才算重复；剖面里的长斜梁（如楼梯斜梁）与平面里的短梁不是同一根
   const sameLen0 = (k, L) => (planIds.get(k) || []).some(x => Math.abs(x - L) <= Math.max(300, 0.1 * L));
