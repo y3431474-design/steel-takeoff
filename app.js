@@ -1,8 +1,9 @@
-const RULES_VERSION = 'v41（2026-12-16）';
+const RULES_VERSION = 'v42（2026-12-16）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v42', '2026-12-16', '图纸全覆盖核对（通用）：DWG 里每张图（布局 → 图框 → 图名）逐张列出归类、被哪个算量模块用了、算进多少（网页“图纸清单”、Excel“图纸清单”页）。图面上有构件截面/编号/刚架编号、但没有任何模块用到的图，没认出图名却有构件内容的图框，图上出现但清单里没有的刚架编号，都放在网页结果最前面的红框和 Excel“提醒”页第一段，不再静默漏掉。归类不只看图名关键词，也看图面内容：图名带刚架编号、图面有 3 处以上 H/箱形截面的，按刚架立面读（如“GJ-1 构件图”）。已算进去的图上还有清单里一根都没有的截面，提醒核对。'],
   ['v41', '2026-12-16', '53号确认项按“有图依据的都计入、重复的按图去重”做成通用规则：①构件表里写“t=2.0mm(见大样)”的冷弯异形檩条（G型檩条等），按“G型檩条1大样”上各段尺寸相加得展开宽度，按钢板展开计重（推算）；②夹层/楼层平面的柱和刚架柱在同一位置、截面不同：按图分段，柱底到本图梁顶按本图截面，以上按刚架详图（刚架那根相应截短）；③山墙/端榀刚架这种在数字轴线上的刚架（如 1 轴 GJ-12）：楼层平面上落在这根轴线上、截面和这榀刚架某段柱相同的柱，就是那段刚架柱，不再重复算（每种截面最多认刚架里有的根数）；柱编号用引线指到柱上的，按引线末端的柱位定轴线；④图名没写标高、只写“未注明梁顶标高均为 x”的上下两层夹层图，也比上下层：上层柱下面是梁的，从下层梁顶起算（之前按落地算）。'],
   ['v40', '2026-12-16', '53号对照：①刚架立面图名写“GJ-01布置图/立面布置图”也认（之前只认“详图/立面图”，41 榀刚架整套没算）；②截面文字排成一行写在刚架上方时，离构件可放宽到 16 m（雨篷外挑梁比屋面梁低很多）；③同一根柱上下两段写两个截面、图面按一个宽度通长画的，下段也配上并在两字之间分段；④“夹层结构施工图(一)”这类图名也认，夹层平面里的柱按点算，柱顶按离柱最近的“该夹层范围内未注明梁顶标高均为 x”（图名下方副标题里的也认），和刚架柱同一位置且截面等于刚架柱某一段的不重复计；⑤“刚架及屋面支撑结构平面布置图”是平面图，不再当刚架立面去重（屋面水平支撑、屋面系杆之前被整张扣掉）；⑥柱间支撑立面顶排系杆去重按局部最高判断（立面分两段上下错开画时也能认）。'],
   ['v39', '2026-12-16', '连接板/加劲肋比例按构件类型分开（用户确认，参考GPT核查的区间）：门式刚架柱 20%、刚架梁 8%，新增吊车柱 40%（默认 20/15/8/3/15/40）。吊车柱自动认：刚架立面里柱身中段一侧伸出牛腿（两条贴柱外皮的水平短线，上下距 150~1500），或柱旁画了吊车梁截面（图层名带“吊车/DCL”）；全套图要有吊车参数（轨顶标高、Gn=、工作制级别）或“吊车梁”标注才认，只在总说明里顺带提到起重机的不算；上下分段画的吊车柱两段都按吊车柱。吊车牛腿已单独估的那行按吊车柱重量分摊从 40% 里扣掉，不重复算。'],
@@ -37,7 +38,8 @@ const CHANGELOG = [
   ['v10', '2026-12-08', '推算出来的量单列“推算待确认”，默认不计入，勾选后才计入'],
 ];
 import { Dwg_File_Type, LibreDwg } from './lib/dist/libredwg-web.js';
-import { analyze, flatten, parseSpec, canopyOutlines, KIND_NAME, RHO, PI } from './takeoff-core.js';
+import { analyze, flatten, parseSpec, isIdText, canopyOutlines, KIND_NAME, RHO, PI } from './takeoff-core.js';
+import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
 
 const $ = id => document.getElementById(id);
@@ -1206,6 +1208,16 @@ function templateCheck() {
 function deletedIds(R) { const out = new Set(); for (const t of R.textList || []) { if (/不删|取消删除|暂不|如果|若|恢复|保留/.test(t)) continue; // 否定、假设、恢复的说法不算
     const re = /(?:删除|取消|删去|去掉)\s*([A-Z]{1,5}-?\d{1,4}[a-zA-Z]?)(?![\dA-Za-z])|(?<![A-Za-z\d])([A-Z]{1,5}-?\d{1,4}[a-zA-Z]?)\s*(?:已)?(?:删除|取消)(?!.*(?:增加|改为))/g; let m; while ((m = re.exec(t))) out.add(m[1] || m[2]); } return out; }
 // ---------- 完整性账本：每个编号、每个视图都要有去向 ----------
+// 图纸全覆盖核对（规则见 coverage.js）：布局用 DWG 的块记录数每个布局里的图元
+function coverage() {
+  const P = rules(), wOf = r => { const c = calc(r); return isNaN(c.W) ? 0 : c.W + partsKg(partsFor(r, P)); };
+  const gname = t => t ? (t.bldg ? `${t.text}（${t.bldg}）` : t.text) : '（未归属图名）';
+  const layouts = []; try { const br = S.db?.tables?.BLOCK_RECORD?.entries || [], H = new Map(br.map(b => [String(b.handle), b])), cnt = new Map();
+    for (const e of S.db?.entities || []) { const b = H.get(String(e.ownerBlockRecordSoftId)); if (b) cnt.set(b, (cnt.get(b) || 0) + 1); }
+    const LO = new Map((S.db?.objects?.LAYOUT || []).map(l => [String(l.paperSpaceTableId), l.layoutName]));
+    for (const b of br) { if (!/^\*(model|paper)_space/i.test(b.name || '')) continue; const model = /model/i.test(b.name); layouts.push({ name: LO.get(String(b.handle)) || (model ? 'Model' : b.name), model, n: cnt.get(b) || 0 }); } } catch (e) { }
+  return drawingCoverage(S.R, S.rows, wOf, { parseSpec, isIdText, gname, layouts });
+}
 function ledger() {
   const R = S.R, P = rules(), wOf = r => { const c = calc(r); return isNaN(c.W) ? 0 : c.W + partsKg(partsFor(r, P)); };
   const ids = new Map();
@@ -1400,6 +1412,8 @@ function renderSide() {
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
   S.ledger = ledger();
   S.checks = selfCheck();
+  // 图纸全覆盖：每张图（布局、图框、小图名）都过一遍，有构件内容却没被任何算量模块用到的图、清单里没有的刚架编号，放在结果最前面红框里
+  try { S.cov = coverage(); } catch (e) { S.cov = null; console.error('coverage', e); }
   const notIn = S.rows.filter(r => !r.inc && (r.st === 'x' || r.alertX || (!r.spec && r.st !== 'dup' && r.st !== 'info' && r.id !== '未注明')));
   S.notIn = notIn;
   const bad = S.checks.filter(([lv]) => lv === 'bad');
@@ -1413,6 +1427,10 @@ function renderSide() {
   $('pend').innerHTML = pendHtml + missHtml;
   // 结果上方：出结果前请先看（红灯、推算量最大的几项、没算进去的）
   const al = [];
+  if (S.cov) { const c = S.cov, sm = c.summary;
+    al.push(c.bad.length ? `<div class="covbox bad"><h2>✗ 有 ${c.bad.length} 处图纸可能没读到</h2><p>网站把 DWG 里的 ${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍。下面这些图上有构件截面、编号或刚架编号，但清单里一根都没有，可能漏读，请先看这里（每张图的归类和去向见“图纸清单”）：</p>${c.bad.slice(0, 30).map(t => `<p>✗ ${esc(t)}</p>`).join('')}${c.bad.length > 30 ? `<p>…另有 ${c.bad.length - 30} 处，见 Excel“提醒”页。</p>` : ''}</div>`
+      : `<div class="covbox"><p>✓ 每张图都过了一遍：${sm.nSheets} 张图框、${sm.nViews} 个图名，${sm.used} 个算进了清单，其余是说明、节点、荷载这类不含要算构件的图（逐张去向见“图纸清单”）。</p></div>`);
+    for (const t of c.mid.slice(0, 12)) al.push(`<p class="mid">! ${esc(t)}</p>`); }
   for (const [, t] of bad) al.push(`<p class="bad">✗ ${esc(t)}</p>`);
   if (missHtml) al.push(missHtml);
   if (notIn.length) al.push(`<p class="bad">✗ 没有计入的：${notIn.slice(0, 8).map(r => `${esc(r.grp)} · ${esc(r.id)}${r.n ? ' ×' + r.n : ''}（${esc(!r.spec ? '缺规格' : r.st === 'x' ? '图上没量到长度' : '判断为混入的线')}）`).join('；')}${notIn.length > 8 ? ` 等 ${notIn.length} 项` : ''}。</p>`);
@@ -1453,6 +1471,13 @@ function renderSide() {
   $('alerts').innerHTML = al.length ? al.join('') : '<p class="ok">✓ 没有需要特别核对的地方。</p>';
   const arr = [...cats].sort((a, b) => sumRank(a[0]) - sumRank(b[0]) || b[1].W - a[1].W), mx = Math.max(1, ...arr.map(a => a[1].W));
   $('bars').innerHTML = arr.map(([k, v]) => `<div><span>${esc(k)}</span><i style="width:${(v.W / mx * 100).toFixed(1)}%"></i><span class="n">${fmt(v.W, 0)}</span></div>`).join('') + `<p class="note">栓钉 ${studs.toLocaleString()} 个，地脚螺栓 ${bolts.toLocaleString()} 根</p>`;
+  if (S.cov) { const c = S.cov, LV = { ok: '✓', mid: '!', bad: '✗', info: '—' }, kg = w => w > 0.5 ? fmt(w / 1000, 2) + ' t' : '';
+    const tr = (lv, a) => `<tr class="${lv}">${a.map(x => `<td>${esc(String(x ?? ''))}</td>`).join('')}</tr>`;
+    $('covlist').innerHTML = `<p class="note">${c.summary.nSheets} 张图框、${c.summary.nViews} 个图名；✗ = 有构件内容但没读到，! = 请核对，— = 不含要算的构件。</p><table><tr><th>图框</th><th>图名</th><th>归类</th><th>计入</th><th>用在哪 / 说明</th></tr>` +
+      c.layouts.filter(l => l.lv === 'bad').map(l => tr('bad', ['布局', l.name, '', '', l.st])).join('') +
+      c.sheets.map(sh => sh.titles.length ? sh.titles.map(e => tr(e.lv, [`${LV[e.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, e.grp, e.kind + (e.by !== '图名' ? '（按图面内容）' : ''), kg(e.incW), e.lv === 'ok' ? e.cats.slice(0, 3).join('；') : e.st + (e.content && e.lv !== 'info' ? '。图面：' + e.content : '')])).join('')
+        : tr(sh.lv, [`${LV[sh.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, sh.name ? `（图签：${sh.name}）` : '（没有认出图名）', '', '', sh.st])).join('') +
+      c.missFrames.map(f => tr('bad', ['✗', f.id, '刚架编号', '', `图上出现在 ${[...f.views].slice(0, 3).join('、')}，清单里没有这榀刚架`])).join('') + '</table>'; }
   $('chk').innerHTML = S.checks.map(([lv, t]) => `<p class="${lv}">${lv === 'ok' ? '✓' : lv === 'bad' ? '✗' : '!'} ${esc(t)}</p>`).join('');
   $('warns').innerHTML = '<p class="note">“已识别”= 编号和构件线直接对应；“推算”= 按规则推导（柱高、分区檩条、相邻推断、余同等），已计入总重，依据列在“推算项”里；“没量到长度”= 图上找到编号但量不到，未计入。类别和手算稿汇总表同名，节点板、加劲肋并入所属构件。可信度 = 已识别构件重量 ÷ 总重。</p>';
   $('specs').innerHTML = [...S.R.specMap].map(([k, v]) => `${esc(k)}：${esc(v[0].spec.text)}${v[0].mat ? ' ' + esc(v[0].mat) : ''}`).join('<br>');
@@ -1570,6 +1595,10 @@ $('xlsx').onclick = async () => {
   const ws2 = X.utils.aoa_to_sheet(s2); ws2['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 26 }, { wch: 12 }, { wch: 14 }, { wch: 16 }];
   // 提醒：出结果前请先看
   const s0 = [['出结果前请先看：下面是需要核对的地方。总重已经把推算的量全部计入；有不对的地方请告诉我改。'], []];
+  if (S.cov) { const c = S.cov, sm = c.summary;
+    if (c.bad.length) { s0.push([`✗✗ 图纸全覆盖核对：有 ${c.bad.length} 处图纸可能没读到（${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍；每张图的去向见“图纸清单”页）`]); for (const t of c.bad) s0.push(['✗ ' + t]); }
+    else s0.push([`✓ 图纸全覆盖核对：${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍，没有发现有构件却没读到的图（每张图的去向见“图纸清单”页）`]);
+    for (const t of c.mid) s0.push(['! ' + t]); s0.push([]); }
   if (S.bench) { s0.push([(S.bench.lv === 'bad' ? '✗ ' : S.bench.lv === 'mid' ? '! ' : '★ ') + '平米用钢量：' + benchText(S.bench)]); s0.push([]); }
   if (S.tbd && (S.tbd.yes.length || S.tbd.no.length)) { s0.push([`★ 待确定项（图上没画，按规则估）：共 ${fmt(S.tbd.tw / 1000, 2)} t，已计入总重`]);
     for (const [id, q, w, why] of S.tbd.yes) s0.push(['【待确定·已计入】' + id, q, Math.round(w) + ' kg', why]);
@@ -1587,6 +1616,18 @@ $('xlsx').onclick = async () => {
   if (midC.length) { s0.push(['四、其他提示']); for (const [, t] of midC) s0.push(['! ' + t]); }
   const ws0 = X.utils.aoa_to_sheet(s0); ws0['!cols'] = [36, 14, 14, 20, 8, 10, 16, 80].map(w => ({ wch: w }));
   X.utils.book_append_sheet(wb, ws0, '提醒');
+  if (S.cov) { const c = S.cov, LV = { ok: '✓ 已计入', mid: '! 请核对', bad: '✗ 可能漏读', info: '— 不用算' };
+    const s7 = [['图纸清单：DWG 里每一张图都列在这里（布局 → 图框 → 图名），写明归类、被哪个算量模块用了、算进多少；“✗ 可能漏读”的同时列在“提醒”页最前面'], []];
+    if (c.layouts.length) { s7.push(['布局', '图元数', '状态']); for (const l of c.layouts) s7.push([l.name, l.n, l.st]); s7.push([]); }
+    s7.push(['图框', '图号', '图名', '归类', '归类依据', '状态', '计入重量(kg，含节点件)', '计入件数', '判为重复根数', '用在哪（类别 重量）', '图面内容', '说明']);
+    for (const sh of c.sheets) { if (!sh.titles.length) { s7.push([`第 ${sh.si + 1} 张`, sh.no, '（没有认出图名）', '', '', LV[sh.lv], '', '', '', '', '', sh.st]); continue; }
+      for (const e of sh.titles) s7.push([`第 ${sh.si + 1} 张`, sh.no, e.grp, e.kind, e.by, LV[e.lv], Math.round(e.incW), e.n, e.dup, e.cats.join('；'), e.content, e.st]);
+      if (sh.lv === 'mid' && /另有/.test(sh.st)) s7.push([`第 ${sh.si + 1} 张`, sh.no, '（没归到任何图名的部分）', '', '', LV.mid, '', '', '', '', '', sh.st.replace(/^.*?；/, '')]); }
+    for (const e of c.views.filter(e => e.sheet < 0)) s7.push(['图框外', '', e.grp, e.kind, e.by, LV[e.lv], Math.round(e.incW), e.n, e.dup, e.cats.join('；'), e.content, e.st]);
+    if (c.missFrames.length || c.missIds.length) { s7.push([]); s7.push(['图上出现、清单里一根都没有的编号']); s7.push(['编号', '图上次数', '构件表规格', '出现在']);
+      for (const f of c.missFrames) s7.push([f.id, '', '（刚架编号）', [...f.views].join('；')]);
+      for (const m of c.missIds) s7.push([m.id, m.n, m.spec, m.views.join('；')]); }
+    const ws7 = X.utils.aoa_to_sheet(s7); ws7['!cols'] = [9, 10, 30, 14, 22, 12, 14, 9, 10, 36, 50, 60].map(w => ({ wch: w })); X.utils.book_append_sheet(wb, ws7, '图纸清单'); }
   X.utils.book_append_sheet(wb, ws2, '汇总');
   X.utils.book_append_sheet(wb, ws, '明细');
   const s3 = [['编号', '规格', '截面类型', '材质', '名称', '备注', '每米单重(kg/m)', '每米展开面积(m²/m)', '图上出现次数']];
