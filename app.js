@@ -1,8 +1,9 @@
-const RULES_VERSION = 'v40（2026-12-16）';
+const RULES_VERSION = 'v41（2026-12-16）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v41', '2026-12-16', '53号确认项按“有图依据的都计入、重复的按图去重”做成通用规则：①构件表里写“t=2.0mm(见大样)”的冷弯异形檩条（G型檩条等），按“G型檩条1大样”上各段尺寸相加得展开宽度，按钢板展开计重（推算）；②夹层/楼层平面的柱和刚架柱在同一位置、截面不同：按图分段，柱底到本图梁顶按本图截面，以上按刚架详图（刚架那根相应截短）；③山墙/端榀刚架这种在数字轴线上的刚架（如 1 轴 GJ-12）：楼层平面上落在这根轴线上、截面和这榀刚架某段柱相同的柱，就是那段刚架柱，不再重复算（每种截面最多认刚架里有的根数）；柱编号用引线指到柱上的，按引线末端的柱位定轴线；④图名没写标高、只写“未注明梁顶标高均为 x”的上下两层夹层图，也比上下层：上层柱下面是梁的，从下层梁顶起算（之前按落地算）。'],
   ['v40', '2026-12-16', '53号对照：①刚架立面图名写“GJ-01布置图/立面布置图”也认（之前只认“详图/立面图”，41 榀刚架整套没算）；②截面文字排成一行写在刚架上方时，离构件可放宽到 16 m（雨篷外挑梁比屋面梁低很多）；③同一根柱上下两段写两个截面、图面按一个宽度通长画的，下段也配上并在两字之间分段；④“夹层结构施工图(一)”这类图名也认，夹层平面里的柱按点算，柱顶按离柱最近的“该夹层范围内未注明梁顶标高均为 x”（图名下方副标题里的也认），和刚架柱同一位置且截面等于刚架柱某一段的不重复计；⑤“刚架及屋面支撑结构平面布置图”是平面图，不再当刚架立面去重（屋面水平支撑、屋面系杆之前被整张扣掉）；⑥柱间支撑立面顶排系杆去重按局部最高判断（立面分两段上下错开画时也能认）。'],
   ['v39', '2026-12-16', '连接板/加劲肋比例按构件类型分开（用户确认，参考GPT核查的区间）：门式刚架柱 20%、刚架梁 8%，新增吊车柱 40%（默认 20/15/8/3/15/40）。吊车柱自动认：刚架立面里柱身中段一侧伸出牛腿（两条贴柱外皮的水平短线，上下距 150~1500），或柱旁画了吊车梁截面（图层名带“吊车/DCL”）；全套图要有吊车参数（轨顶标高、Gn=、工作制级别）或“吊车梁”标注才认，只在总说明里顺带提到起重机的不算；上下分段画的吊车柱两段都按吊车柱。吊车牛腿已单独估的那行按吊车柱重量分摊从 40% 里扣掉，不重复算。'],
   ['v38', '2026-12-16', '十字形组合柱下段写成“十字柱 H600x300x8x16”（中间是空格、没有冒号）时也认作主截面，配旁边的“+H…”一起算；以前只认“十字柱：H…”。'],
@@ -203,12 +204,18 @@ function levelSpan(T, id, pt, nm = '') {
     //   柱编号旁没找到柱截面方框（nosym）、而下层平面没配上的同编号柱远比这些柱少：这些柱基本不可能站在下层同编号柱上，也按落地柱
     // 这根柱和刚架柱在同一位置（刚架详图里这根字母轴有通高柱、平面编号靠着这根轴线）：是同一根柱，全高按刚架柱；
     //   截面图上没写明哪个管全高：暂按两者中重的那个算全高（保守），截面冲突放红框；平面柱较轻时，平面这一段不再另算
-    const of = pt && (S.R.colOnFrame || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1] && c.title === g);
+    let of = pt && (S.R.colOnFrame || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1] && c.title === g);
+    // 本图梁顶比刚架详图这一轴最高的柱顶还高出 1 m 以上（如上层夹层 8.9 m、各榀刚架这根柱最高只到 6 m）：不可能是同一根柱，不按刚架柱去重
+    if (of) { const t1 = nTop ? nTop.v : topOf(g), b1 = baseB ?? parseFloat($('lvBase').value); if (t1 !== undefined && (t1 - (isNaN(b1) ? 0 : b1)) * 1000 > (of.frameLenMax || of.frameLen) + 1000) of = null; }
     if (of) { const fsp = parseSpec(of.frameSpec), msp = S.R.specFor(id, null)?.spec;
       // 刚架详图这一轴的柱分上下段（下段方管/厚板 H、上段 H 型钢）：平面柱截面和其中一段相同 → 就是刚架柱的那一段，已在刚架里算过
       const seg = msp && (of.allSpecs || []).find(t => { const q = parseSpec(t); return q && (q.text === msp.text || (Math.abs(q.wPerM - msp.wPerM) < 0.01 * msp.wPerM && q.kind === msp.kind)); });
       if (seg) return { len: of.frameLen, guess: true, sup: 'FD', onFrame: Object.assign({}, of, { seg }), frameDup: true, txt: `与刚架柱同一位置（${of.axis} 轴），刚架详图这根柱有一段就是 ${seg}` };
       const heavier = msp && fsp && msp.wPerM > fsp.wPerM;
+      // 夹层平面写了这根柱到夹层梁顶的截面（和刚架详图这一轴柱的截面不同）：按图分段——柱底到本图梁顶按本图截面，以上按刚架详图的截面（刚架那根相应截短）
+      { const t0 = nTop ? nTop.v : topOf(g), b0 = baseB ?? parseFloat($('lvBase').value), bb = isNaN(b0) ? 0 : b0;
+        if (msp && t0 !== undefined && t0 > bb + 1 && (t0 - bb) * 1000 < of.frameLen - 1000) { const Lp = Math.round((t0 - bb) * 1000);
+          return { len: Lp, guess: true, sup: 'F', onFrame: Object.assign({}, of, { part: Lp }), frameDup: false, txt: `与刚架柱同一位置（${of.axis} 轴）、截面和刚架详图（${of.frameSpec}）不同：按图分段，柱底(${bb})~${nTop ? '本图说明的梁顶' : '本图梁顶'}(${t0}) 按本图截面，以上按刚架详图` }; } }
       return { len: of.frameLen, guess: true, sup: heavier ? 'F' : 'FD', onFrame: of, frameDup: !heavier, txt: `与刚架柱同一位置（${of.axis} 轴，刚架详图柱 ${of.frameSpec} 全高 ${of.frameLen}mm）` }; }
     const cf = pt && (S.R.colFree || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1]);
     const loCnt = cf ? (S.R.pointLabels || []).filter(l => l.id === id && sameB(l) && cf.los.includes(l.title?.text)).length : 0;
@@ -844,11 +851,15 @@ function build() {
       if (r.frameDup && o.seg) { r.inc = false; r.st = 'dup'; r.remark = `和刚架柱同一位置（${o.axis} 轴），刚架详图里这根柱有一段就是 ${o.seg}（和本图截面相同），是同一根柱的那一段，已在刚架里算过，这里不再另算`; continue; }
       if (r.frameDup) { r.inc = false; r.st = 'dup'; r.remark = `和刚架柱同一位置（${o.axis} 轴），是同一根柱，已按刚架详图的柱（${o.frameSpec}，全高 ${o.frameLen}mm）计，这里不再另算；注意截面不一致：本图 ${r.spec?.text || ''}，刚架详图 ${o.frameSpec}，请核对`; continue; }
       r.st = 'q'; r.tbd = true; r.tbdUnit = '根'; r.tbdOff = '';
+      if (o.part) { r.remark = `和刚架柱同一位置（${o.axis} 轴），截面不同（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}）：按图分段，柱底到夹层梁顶 ${o.part}mm 按本图截面计；刚架详图这根柱扣掉这一段，只计以上 ${o.frameLen - o.part}mm，请核对`;
+        const k = o.frameSpec + '|' + o.frameLen + '|' + o.part; cut.set(k, (cut.get(k) || 0) + r.n); continue; }
       r.remark = `和刚架柱同一位置（${o.axis} 轴），是同一根柱：按全高 ${o.frameLen}mm（刚架详图）计一根；截面冲突（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}），图上没写哪个管全高，暂按重的 ${r.spec?.text || ''} 算（偏保守），刚架详图里的这 ${r.n} 根已扣掉，请核对`;
       const k = o.frameSpec + '|' + o.frameLen; cut.set(k, (cut.get(k) || 0) + r.n); }
-    for (const [k, n0] of cut) { const [sp, L] = k.split('|'); let n = n0;
+    for (const [k, n0] of cut) { const [sp, L, part] = k.split('|'); let n = n0;
       const fr = S.rows.filter(r => r.inc && r.n > 0 && (r.spec?.text || '') === sp && Math.abs((r.len || 0) - +L) <= 300 && (/详图/.test(r.grp) || /刚架柱/.test(r.cat || '')) && !r.onFrame).sort((a, b) => b.n - a.n);
-      for (const r of fr) { if (n <= 0) break; const d = Math.min(n, r.n); r.n -= d; n -= d; r.remark = (r.remark ? r.remark + '；' : '') + `其中 ${d} 根所在位置楼层平面标的是别的柱编号、截面更重，已按那个编号全高计，这里扣掉`; if (r.n <= 0) { r.n = d; r.inc = false; r.st = 'dup'; } }
+      for (const r of fr) { if (n <= 0) break; const d = Math.min(n, r.n); r.n -= d; n -= d;
+        if (part) { const up = Object.assign({}, r, { key: r.key + '|上段' + part, n: d, len: +L - +part, inc: true, st: 'q', remark: `${d} 根所在位置夹层平面写的是别的截面：柱底到夹层梁顶 ${part}mm 按夹层平面的柱计，这里只计以上 ${+L - +part}mm（按图分段，请核对）` }); S.rows.push(up); }
+        r.remark = (r.remark ? r.remark + '；' : '') + (part ? `其中 ${d} 根按图分段，见“上段”行` : `其中 ${d} 根所在位置楼层平面标的是别的柱编号、截面更重，已按那个编号全高计，这里扣掉`); if (r.n <= 0) { r.n = d; r.inc = false; r.st = 'dup'; } }
       if (n > 0) for (const r of S.rows) if (r.onFrame && !r.frameDup && r.onFrame.frameSpec === sp) r.remark += `（刚架详图里同截面同长度的柱只找到 ${n0 - n} 根可扣，少 ${n} 根，请核对）`; } }
   markDuplicates();
   // 推算出来的行（柱高按推算标高、分区/相邻推断、余同、双线、范围标注等）：计入总量，标“推算”，依据列在结果前面的“提醒”里
