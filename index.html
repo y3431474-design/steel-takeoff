@@ -34,7 +34,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .rules{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.rules summary{cursor:pointer;font-weight:600;min-height:32px}
 .benchbox{border:2px solid #2e7d32;background:#f1f8f1;border-radius:6px;padding:10px 16px;margin:12px 0;font-size:14px}.benchbox.mid{border-color:#f9a825;background:#fffbe6}.benchbox.bad{border:3px solid #d32f2f;background:#fff4f2}.benchbox.bad b{color:#c62828}.tbdbox{border:3px solid #d32f2f;background:#fff4f2;color:#1a1a1a;border-radius:6px;padding:12px 16px;margin:12px 0}.tbdbox h2{margin:0 0 8px;color:#c62828;font-size:20px}.tbdbox table{border-collapse:collapse;font-size:14px;margin:6px 0}.tbdbox td{padding:3px 10px 3px 0;vertical-align:top}.tbdbox td:nth-child(-n+4){white-space:nowrap}.tbdbox .tag{display:inline-block;background:#d32f2f;color:#fff;font-size:12px;font-weight:700;padding:1px 6px;border-radius:3px}.tbdbox .tag.no{background:#555}.tbdbox p{margin:6px 0;font-size:14px}
 .alertbox{border-top:2px solid var(--ink);max-height:300px;overflow:auto}.alertbox h2{margin:0 0 6px}
-.chk p{margin:6px 0;font-size:13px}.chk .ok{color:var(--em)}.chk .bad{color:var(--warn)}.chk .mid{color:#b26a00}
+.covlist table{border-collapse:collapse;font-size:12px;width:100%}.covlist td,.covlist th{border-bottom:1px solid #eee;padding:2px 6px;text-align:left;vertical-align:top}.covlist tr.bad td{background:#fff4f2;color:#c62828}.covlist tr.mid td{color:#b26a00}.covlist tr.info td{color:#888}.covbox{border:2px solid #2e7d32;background:#f1f8f1;border-radius:6px;padding:8px 14px;margin:8px 0}.covbox.bad{border:3px solid #d32f2f;background:#fff4f2}.covbox.bad h2{margin:0 0 6px;color:#c62828;font-size:18px}.covbox.bad p{color:#1a1a1a}.chk p{margin:6px 0;font-size:13px}.chk .ok{color:var(--em)}.chk .bad{color:var(--warn)}.chk .mid{color:#b26a00}
 .layers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{font-size:13px;border:1px solid var(--line);padding:4px 10px;border-radius:99px;cursor:pointer;user-select:none}
 .chip.on{background:var(--em);border-color:var(--em);color:#fff}
@@ -134,6 +134,7 @@ td input.len{width:90px}td input.qty{width:64px}td input.spec{min-width:150px}td
     <div class="side">
       <h2>汇总与提示</h2>
       <h3>推算项（已计入总重，下面是依据）</h3><div id="pend" class="chk"><p class="note">上传后列出按规则推算的量和依据。</p></div>
+      <h3>图纸清单（每张图都过一遍：归类、用在哪、算了多少）</h3><div id="covlist" class="chk covlist"><p class="note">上传后逐张列出 DWG 里的图框和图名。</p></div>
       <h3>自动自检</h3><div id="chk" class="chk"><p class="note">上传后自动检查漏算、重算、长度异常、规格异常。</p></div>
       <h3>按类别（和手算汇总同名，总重 kg，含节点小件）</h3><div class="bars" id="bars"><p class="note">—</p></div>
       <h3>说明</h3><div id="warns"><p class="note">—</p></div>
