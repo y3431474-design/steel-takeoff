@@ -1803,7 +1803,7 @@ export function analyze(db, opt = {}) {
     const cz = strips.filter(st => /雨[蓬篷棚]/.test(st.title?.text || '')).flatMap(st => st.zones).filter(z => specMap.has(z.id)).sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0];
     canopyBundleId = cz ? cz.id : null;
     if (tieBundle.size) { const tt = [...new Set([...tieBundle].map(r => r.viewTitle?.text).filter(Boolean))];
-      warnings.push(`「${tt.join('、')}」系杆图层上有 ${tieBundle.size} 段没编号、间距不到 2.5 m 成束平行的线：系杆是一跨一根沿柱列布置的，这种成束的线是平面里画出的雨篷檩条，不按系杆算；${canopyBundleId ? `按雨篷檩条布置图的标准檩条 ${canopyBundleId} 计入（推算）。如果雨篷檩条布置图画的就是这几处雨篷，会重复，请核对` : '图上没找到雨篷檩条编号，没计入，请补规格'}`); } }
+      warnings.push(`「${tt.join('、')}」系杆图层上有 ${tieBundle.size} 段没编号、间距不到 2.5 m 成束平行的线：系杆是一跨一根沿柱列布置的，这种成束的线是平面里画出的雨篷檩条，不按系杆算；${canopyBundleId ? `按雨篷檩条布置图的标准檩条 ${canopyBundleId} 计入（推算）。平面图上画了就按平面算；和雨篷檩条布置图是否同一处拿不准时按量多的计（两处都算）` : '图上没找到雨篷檩条编号，没计入，请补规格'}`); } }
   const unlabeled = zoneBack.concat(runs.filter(r => !r.labels.length && !notMemberLy(r.layer) && tieOk(r) && (r.len >= 1000 || (r.sty && r.len >= 300 && legendSty.has(r.layer + '|' + r.sty))) && !(r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)))?.detail && !dupOfLabeled(r)).flatMap(r => {
     const zs = zoneSplit(r);
     let zExtra = [], zCov = 0;
