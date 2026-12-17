@@ -1,8 +1,9 @@
-const RULES_VERSION = 'v46（2026-12-17）';
+const RULES_VERSION = 'v47（2026-12-17）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v47', '2026-12-17', '编号引线（GPT-6.3 复核意见）：编号画了引线、引线终点却没落在同类构件线上（落在拉条/轴线上，或伸进一片平行檩条中间）时，不再退回去按“离字最近的线”配，也不再按同类构件长度另加一根；按图上构件原规格计，提醒里写明引线终点落在什么上、图上没有适用范围，并给出“如果按这个编号算会差多少吨”供核对。'],
   ['v46', '2026-12-17', '64号对照：①图注里带序号的“2.GZ2:箱型柱200x200x8x8”“4.GKZ1为H450x350x12x20”也当作构件规格读（以前只认“GZ1:…”开头的一行）；②“未注明的梁顶面标高为 x”（多个“面”字）也认作本图梁顶标高；③几张同名的“夹层钢梁布置图”各管一块夹层时，柱底不再拿同一张视图里自己的标高当“下层平面”（以前 GKZ1 被算成 0.45 m，现在按柱底到本图梁顶 5.85 m）；④参数式构件表（表头分栏 h、b1、b2、c1、c2、t，如檐口檩条 EP1/EP2）按展开宽×厚度算单重；⑤“2.未注明钢梁均为GL3015”：去掉图注序号，编号允许 4 位数字，“钢梁/次梁”说明管主梁、次梁图层；⑥写在视图图名正下方的“未注明…均为…”图注只管这个视图，且只管到这个视图已标编号构件范围的 2 倍以内（别处节点详图里的梁翼缘线不再按它计）；⑦刚架梁连接板/加劲肋比例 8% → 15%（用户确认：43、44、46、54、64号详图清单里刚架梁零件占主材 14.6%~20.9%，中位数约 15%；默认改为 20/15/15/3/15/40）。'],
   ['v45', '2026-12-17', '拿54号详图结构汇总（手算）复核：①屋面檩条分区表的表头写在表格右端（平面镜像布置，表格往左延伸）也能认；表格竖线只认表格线，不再被标注图层的引出线切成一跨一区；搭接长度行也按表格方向读。②分区表格子是轴线穿过表格分开的（表格自己只有外框）：按轴线分格，写了编号的格归该编号，空格归最近的有编号格，表格最两头那一格的编号（端跨单独定义）只管自己那一格。③系杆图层上成束平行（间距 ≤2.5 m、≥4 根）又没编号的线，是平面里画出的雨篷檩条，不再按系杆推断编号；有雨篷檩条布置图时按它的标准檩条计入（推算；平面图上画了就按平面算，拿不准是否和详图同一处时按量多的计）。④梁编号后面括号里写梁顶标高/上下梁（“GL2(梁顶标高5.850)”）也认作编号。⑤柱间支撑立面图名写了几根轴线（“B、F轴柱间支撑结构布置图”）也按立面处理：门式支撑横梁等直接写截面的构件能算到，根数按轴线数乘。⑥柱脚详图没写锚栓直径、只写了“垫板孔d=35”时按孔径推直径；柱脚编号旁边的抗剪键“-120X30”被误读成这个编号的规格时，仍按柱脚数锚栓。'],
   ['v44', '2026-12-17', '54号对照：①导出 Excel 时 T 型、十字形截面（柱旁“+T400x330x8x20”等附加柱）的主材行漏写，明细合计比页面总重少（54号少约 50 t、53号少约 36 t），已补上，没有专门写法的截面也按每米单重写一行，保证 Excel 合计和页面一致；②构件表的材质栏离编号较远、读不到材质时，以前会被当成“碰巧排在一条线上的标注”丢掉，导致这张图的柱/梁配到别的图的同名编号（如办公区 GKZ1~6 配成附房的截面）；现在编号正上方有“构件编号/编号”表头的行一律当表格行保留；③规格认“十字 H600x350x16x20+H500x300x16x20”（按两个 H 相加）和“矩形钢管200x10”；柱平面里写成十字的柱按主 H 和刚架柱比对去重；④“14、19轴墙面檩条布置图”这种数字轴用顿号的图名能认，按两处计；⑤楼板说明（“楼板说明”“此范围板厚100mm”）只写在同一区域某一张平面上时，同区域各层梁平面（含写了板厚的“重载屋面…梁平面”）都算栓钉；栓钉间距认“栓钉Φ16x115@305”写法；⑥门口典型雨篷（轴线没画轴号圈、两边轴线上写“雨篷梁”，常画在檩条布置图旁）也按“只画一跨”认，雨篷梁方向按“雨篷梁”字的方向定，一起上传建筑图时处数、宽度取建筑平面里贴墙、大小相当的雨篷投影；同一个典型雨篷在几张图上各画一遍的只算一次。'],
@@ -315,20 +316,23 @@ function build() {
     const nmL = tb?.name || defaultCat(l.id, tb, tb?.spec);
     const sp = levelSpan(l.title, l.id, l.p, nmL);
     let st = 'x', remark = '图上没找到这个编号对应的构件线，请输入长度', len = null, inc = false;
+    // 编号带引线、引线终点却没落在同类构件上：说明它指的是已经画出的某根（某几根）构件，只是指不准是哪根——不另加根数，也不按别的构件推长度
+    if (l.leadMiss) remark = `编号带引线，但引线终点落在${l.leadMiss.layer ? `「${l.leadMiss.layer}」图层的线上` : '空白处'}，没指到同类构件线；图上也没画这个编号的适用范围，没法确定是哪几根，按图上画的构件原规格计，这个编号没有另加根数，请核对`;
     if (base) { st = 'info'; inc = true; remark = '柱脚平面：用于计算柱脚底板、锚栓等小件，柱身长度按各层柱平面计'; }
     else if (sp) { st = sp.guess ? 'q' : 'ok'; len = sp.len; inc = true; remark = `柱长按标高 ${sp.txt} 计算${sp.guess ? '（标高为推算值，请核对）' : ''}`; }
     else if (l.brk && !isColId(l.id) && !/柱/.test(nmL) && tb?.spec?.wPerM) { st = 'q'; len = l.brk.len; inc = true; remark = `编号写在轴线上、旁边没画单独的构件线：长度按文字两侧最近、和它垂直的构件（${l.brk.a} 到 ${l.brk.b}）之间的距离推算，请核对`; }
     else if (/支撑|系杆|拉条|撑杆/.test(nmL) && R.pieces.some(p => p.id === l.id)) { st = 'dup'; remark = '平面图里只画了支撑符号、没画构件线：这个编号按立面图里画的构件计，这里不重复计'; }
     const r = add(`P|${grp}|${l.id}|${tb?.spec?.text || ''}|${len}|${sp?.sup || ''}`, { grp, id: l.id, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark, len, st, inc, colBase: base, detail: !!l.title?.detail, bldg: l.title?.bldg || '', colPlan: /柱/.test(l.title?.text || '') && /平面|布置/.test(l.title?.text || ''), flPlan: !/柱/.test(l.title?.text || '') && !/屋面/.test(l.title?.text || '') && (S.R.viewLevels || {})[l.title?.text] !== undefined });
     if (sp?.onFrame) { r.onFrame = sp.onFrame; r.frameDup = !!sp.frameDup; }
+    if (l.leadMiss && st === 'x') r.leadMiss = true;
     r.n++; r.pts.push(l.p); if (sp?.free) r.colFree = true;
   }
   // 同一张图里同编号的其余几处量不到两侧构件（如雨篷只在支撑那几跨画了边系杆）：长度按同图同编号已推算出来的中位数
-  for (const r of map.values()) { if (r.st !== 'x' || !r.tb?.spec?.wPerM || isColId(r.id)) continue;
+  for (const r of map.values()) { if (r.st !== 'x' || r.leadMiss || !r.tb?.spec?.wPerM || isColId(r.id)) continue;
     const ls = [...map.values()].filter(o => o !== r && o.id === r.id && o.grp === r.grp && o.st === 'q' && o.len && /编号写在轴线上/.test(o.remark || '')).flatMap(o => Array(o.n).fill(o.len)).sort((a, b) => a - b); if (!ls.length) continue;
     r.len = ls[Math.floor(ls.length / 2)]; r.st = 'q'; r.inc = true; r.remark = `编号写在轴线上、旁边没画构件线，两侧也没有可量的构件：长度按同图同编号已推算的 ${ls.length} 根的中位数 ${r.len} mm 估，请核对`; }
   // 还量不到长度的（如图边上只写了编号的檩条 ZLT4）：长度按同一张图里同字母前缀、已量到长度的构件（ZLT1、ZLT1a…）的中位数估，推算
-  for (const r of map.values()) { if (r.st !== 'x' || !r.tb?.spec?.wPerM || isColId(r.id)) continue; const pre = (/^[A-Z]+/.exec(r.id) || [''])[0]; if (pre.length < 2) continue;
+  for (const r of map.values()) { if (r.st !== 'x' || r.leadMiss || !r.tb?.spec?.wPerM || isColId(r.id)) continue; const pre = (/^[A-Z]+/.exec(r.id) || [''])[0]; if (pre.length < 2) continue;
     const src = [...map.values()].filter(o => o !== r && o.grp === r.grp && o.id !== r.id && (/^[A-Z]+/.exec(o.id) || [''])[0] === pre && (o.st === 'ok' || o.st === 'q') && o.len > 0 && o.n > 0);
     const ls = src.flatMap(o => Array(Math.min(o.n, 500)).fill(o.len)).sort((a, b) => a - b); if (ls.length < 3) continue;
     r.len = ls[Math.floor(ls.length / 2)]; r.st = 'q'; r.inc = true; r.remark = `图上量不到这根构件的线：长度按同图同类构件（${[...new Set(src.map(o => o.id))].slice(0, 4).join('、')}）长度的中位数 ${r.len} mm 估，请核对`; }
@@ -1323,8 +1327,17 @@ function selfCheck() {
   // 图上标了很多处、构件表里没有规格的编号（如连廊雨篷梁 YPL2）：没法算，出结果前提醒
   { const ns = (R.noSpecIds || []).filter(x => !S.rows.some(r => r.id === x.id && r.inc));
     if (ns.length) out.push(['bad', `图上有编号、构件表里没有规格、也找不到可参照规格的构件（详图里没写截面、构件表里没有同名或同类编号，或编号旁量不到构件线），没法估重量，没算进总量：${ns.slice(0, 6).map(x => `${x.id}（${x.titles.slice(0, 2).map(t => `「${t.t}」${t.n} 处`).join('、')}）`).join('；')}。请按详图或深化图补上规格。`]); }
-  const noLine = S.rows.filter(r => r.st === 'x');
+  const noLine = S.rows.filter(r => r.st === 'x' && !r.leadMiss);
   if (noLine.length) out.push(['bad', `${noLine.length} 行写了编号但没找到构件线：${[...new Set(noLine.map(r => r.id))].join('、')}，需输入长度才会计入。`]);
+  // 编号的引线没指到同类构件：不自动改规格（图上没有适用范围），给出“如果按这个编号算”大概差多少，供核对
+  { const lm = S.rows.filter(r => r.st === 'x' && r.leadMiss && r.spec?.wPerM), msg = [];
+    for (const r of lm) { const cat = sumCat(r), nb = S.rows.filter(q => q !== r && q.inc && q.grp === r.grp && q.spec?.wPerM && q.len > 0 && sumCat(q) === cat);
+      if (!nb.length) { msg.push(`${r.grp} ${r.id}（${r.specText}）×${r.n} 处：同图没有同类构件可比`); continue; }
+      const byS = new Map(); for (const q of nb) byS.set(q.spec.wPerM, (byS.get(q.spec.wPerM) || 0) + q.n * q.len);
+      const w0 = [...byS].sort((a, b) => b[1] - a[1])[0][0], ls = nb.flatMap(q => Array(Math.min(q.n, 200)).fill(q.len)).sort((a, b) => a - b), L = ls[Math.floor(ls.length / 2)];
+      const dkg = (r.spec.wPerM - w0) * L / 1000 * r.n; if (Math.abs(dkg) < 5) continue; // 和图上构件原规格一样重：算法上没差别，不提醒
+      msg.push(`${r.grp} ${r.id}（${r.specText}，${fmt(r.spec.wPerM, 1)} kg/m）×${r.n} 处：引线没指到同类构件，图上也没画适用范围，按图上构件原规格（${fmt(w0, 1)} kg/m）计了；如果每处指的是一根、长约 ${fmt(L / 1000, 1)} m，按 ${r.id} 计会${dkg >= 0 ? '多' : '少'} ${fmt(Math.abs(dkg) / 1000, 2)} t；如果指的是一片（如檩距加密区），差得更${dkg >= 0 ? '多' : '多（往少的方向）'}`); }
+    if (msg.length) out.push(['bad', `编号写了、引线也画了，但没法确定指的是哪根：${msg.join('；')}。请按图核对这些编号的适用范围。`]); }
   const noSpec = S.rows.filter(r => r.inc && !r.spec);
   if (noSpec.length) out.push(['bad', `${noSpec.length} 行计入了但没有规格，重量无法计算。`]);
   // 屋面次檩：要看屋面做法（内板上置/下置）
