@@ -1,8 +1,9 @@
-const RULES_VERSION = 'v42（2026-12-16）';
+const RULES_VERSION = 'v43（2026-12-16）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v43', '2026-12-16', '53号手算稿对照：①通用楼梯（“楼梯通用 一层结构平面图”这种只画一部、图名没写几部）按柱脚/柱平面里标“梯柱”的柱脚编号（如 ZJ-13，及“未注明梯柱余同”的同样大小柱）数出全楼梯柱根数 ÷ 每部梯柱数，得出部数，楼梯图上量到的梯梁、梯柱、花纹钢板、栏杆都乘部数（推算，请核对）；以前只算 1 部；②同一部楼梯已按楼梯尺寸整根推算了梯斜梁的，平面/剖面里量到的同编号线只是投影或其中一段，不再另算；整套只有一部楼梯时，剖面里量到、平面里也量过的同编号梁按平面计一次；③上层夹层柱立在下层梁上时，下层图里有几条“未注明梁顶标高均为 x”说明、离这个位置远近差不多（第二近的不到最近的 2 倍远）又写的不一样：分不清归哪条，取低的（柱更长，偏保守）并在备注里提示（53号：(二)层 GKZ3520 立柱全部按 4.33 起算，和建筑图 5.5 m 楼层、手算 4.62 m 一致）；④楼层平面上用引线指到柱上的柱编号，判断是不是和刚架柱同一位置时，按引线末端的柱位定字母轴（之前按文字位置，偏出 3 m 会错配到 A/B 轴刚架柱）。'],
   ['v42', '2026-12-16', '图纸全覆盖核对（通用）：DWG 里每张图（布局 → 图框 → 图名）逐张列出归类、被哪个算量模块用了、算进多少（网页“图纸清单”、Excel“图纸清单”页）。图面上有构件截面/编号/刚架编号、但没有任何模块用到的图，没认出图名却有构件内容的图框，图上出现但清单里没有的刚架编号，都放在网页结果最前面的红框和 Excel“提醒”页第一段，不再静默漏掉。归类不只看图名关键词，也看图面内容：图名带刚架编号、图面有 3 处以上 H/箱形截面的，按刚架立面读（如“GJ-1 构件图”）。已算进去的图上还有清单里一根都没有的截面，提醒核对。'],
   ['v41', '2026-12-16', '53号确认项按“有图依据的都计入、重复的按图去重”做成通用规则：①构件表里写“t=2.0mm(见大样)”的冷弯异形檩条（G型檩条等），按“G型檩条1大样”上各段尺寸相加得展开宽度，按钢板展开计重（推算）；②夹层/楼层平面的柱和刚架柱在同一位置、截面不同：按图分段，柱底到本图梁顶按本图截面，以上按刚架详图（刚架那根相应截短）；③山墙/端榀刚架这种在数字轴线上的刚架（如 1 轴 GJ-12）：楼层平面上落在这根轴线上、截面和这榀刚架某段柱相同的柱，就是那段刚架柱，不再重复算（每种截面最多认刚架里有的根数）；柱编号用引线指到柱上的，按引线末端的柱位定轴线；④图名没写标高、只写“未注明梁顶标高均为 x”的上下两层夹层图，也比上下层：上层柱下面是梁的，从下层梁顶起算（之前按落地算）。'],
   ['v40', '2026-12-16', '53号对照：①刚架立面图名写“GJ-01布置图/立面布置图”也认（之前只认“详图/立面图”，41 榀刚架整套没算）；②截面文字排成一行写在刚架上方时，离构件可放宽到 16 m（雨篷外挑梁比屋面梁低很多）；③同一根柱上下两段写两个截面、图面按一个宽度通长画的，下段也配上并在两字之间分段；④“夹层结构施工图(一)”这类图名也认，夹层平面里的柱按点算，柱顶按离柱最近的“该夹层范围内未注明梁顶标高均为 x”（图名下方副标题里的也认），和刚架柱同一位置且截面等于刚架柱某一段的不重复计；⑤“刚架及屋面支撑结构平面布置图”是平面图，不再当刚架立面去重（屋面水平支撑、屋面系杆之前被整张扣掉）；⑥柱间支撑立面顶排系杆去重按局部最高判断（立面分两段上下错开画时也能认）。'],
@@ -226,7 +227,7 @@ function levelSpan(T, id, pt, nm = '') {
     const free0 = !!cf && !inColPlan && (cf.why === 'free' || (cf.why === 'nosym' && loCnt - stCnt <= 0.2 * nsCnt)); // 下层没配上的同编号柱远少于这些柱：绝大多数只能是落地柱
     const bot = stk ? stk.lv : lows.length && !free0 ? Math.max(...lows) : (inColPlan && fl.length && /屋面/.test(g) ? Math.max(...fl) : (isNaN(base) ? 0 : base));
     const fr = !stk && !lows.length && !(inColPlan && fl.length && /屋面/.test(g)) && pt && (S.R.colFree || []).find(c => c.p[0] === pt[0] && c.p[1] === pt[1]);
-    if (top > bot) return { len: Math.round((top - bot) * 1000), guess: true, sup: stk ? (stk.onBeam ? 'B' : 'C') : '', txt: `${stk ? (stk.onBeam ? `梁上起柱（「${stk.below}」同一位置没有柱、有梁 ${stk.belowId}）` : `下层柱顶（「${stk.below}」同一位置有 ${stk.belowId}）`) : lows.length && !free0 ? '下层平面梁顶' : bot > 1 ? '楼层梁顶（下段在柱平面图计）' : '柱底'}(${bot})~${nTop ? '本图说明的梁顶' : VL[g] !== undefined ? '本图梁顶' : (RL?.list?.length > 1 ? `屋面平均标高（剖面 ${RL.list.join('/')}）` : '屋面标高')}(${+(+top).toFixed(3)})${fr ? (fr.why === 'nosym' ? '；柱编号旁没找到柱截面方框，没法判断下层同一位置有没有柱，暂按落地' : `；下层平面「${fr.los.join('、')}」同一位置没找到柱，也没有梁穿过，暂按落地`) : ''}` , free: !!fr };
+    if (top > bot) return { len: Math.round((top - bot) * 1000), guess: true, sup: stk ? (stk.onBeam ? 'B' : 'C') : '', txt: `${stk ? (stk.onBeam ? `梁上起柱（「${stk.below}」同一位置没有柱、有梁 ${stk.belowId}${stk.amb ? `；这个位置附近写了 ${stk.amb.join('、')} 几种梁顶标高，分不清归哪条，取低的 ${stk.lv}（柱更长、偏保守），请核对` : ''}）` : `下层柱顶（「${stk.below}」同一位置有 ${stk.belowId}）`) : lows.length && !free0 ? '下层平面梁顶' : bot > 1 ? '楼层梁顶（下段在柱平面图计）' : '柱底'}(${bot})~${nTop ? '本图说明的梁顶' : VL[g] !== undefined ? '本图梁顶' : (RL?.list?.length > 1 ? `屋面平均标高（剖面 ${RL.list.join('/')}）` : '屋面标高')}(${+(+top).toFixed(3)})${fr ? (fr.why === 'nosym' ? '；柱编号旁没找到柱截面方框，没法判断下层同一位置有没有柱，暂按落地' : `；下层平面「${fr.los.join('、')}」同一位置没找到柱，也没有梁穿过，暂按落地`) : ''}` , free: !!fr };
   }
   const m = g && g.match(/([^\s~～至]+?)\s*[~～至]\s*([^\s~～至]+?)柱/);
   if (!m) { // 柱平面图没写标高范围：按 柱底标高 → 柱顶/屋面标高
@@ -777,8 +778,15 @@ function build() {
     { const base = t => String(t || '').replace(/\s*[±+\-]?\d+\.\d{3}\s*m?\s*标高.*$/, '').replace(/\s*平面.*$/, '').trim();
       const multOf = k => Math.max(1, (k.match(/LT\s*\d+/gi) || []).length);
       const G = new Map(); for (const st of R.stairPlates || []) { const k = base(st.titles?.[0] || st.name); (G.get(k) || G.set(k, []).get(k)).push(st); }
-      for (const [k, sts] of G) { const m = multOf(k); const tset = new Set(sts.flatMap(st => st.titles || []));
-        if (m > 1) for (const r of S.rows) if (r.proposal && /楼梯花纹钢板/.test(r.grp) && sts.some(st => r.id.startsWith(st.name + ' '))) { if (!r._m) { r._m = m; r.n *= m; r.remark += `；图名写了 ${m} 部楼梯（${k}），按 ${m} 部计`; } }
+      for (const [k, sts] of G) { let m = multOf(k), mWhy = `图名写了 ${m} 部楼梯（${k}）`;
+        // 图名没写几部、整套图只有这一部（“楼梯通用”）：按柱脚/柱平面里标“梯柱”的柱脚编号（及“余同”的同样大小柱）数出全楼梯柱根数 ÷ 每部楼梯的梯柱数
+        const SC = R.stairCols; if (m === 1 && G.size === 1 && SC && SC.n >= 2) { const per = sts.find(st => st.cols?.n)?.cols.n || 1, m2 = Math.round(SC.n / per);
+          if (m2 >= 2 && Math.abs(m2 * per - SC.n) < 0.5) { m = m2; mWhy = `「${SC.title}」里梯柱柱脚 ${SC.id} 共 ${SC.n} 处、每部楼梯 ${per} 根梯柱，按 ${m} 部楼梯计（推算，请核对）`; } }
+        const tset = new Set(sts.flatMap(st => st.titles || []));
+        if (m > 1) for (const r of S.rows) if (r.proposal && /楼梯花纹钢板/.test(r.grp) && sts.some(st => r.id.startsWith(st.name + ' '))) { if (!r._m) { r._m = m; r.n *= m; r.remark += `；${mWhy}，按 ${m} 部计`; } }
+        // 按梯柱数推出的部数：楼梯图上已经量到的构件（梯梁、梯柱等）也按部数乘
+        if (m > 1 && /梯柱柱脚/.test(mWhy)) { const shS = new Set(sts.flatMap(st => st.titles || []).map(t => (R.titleInfo || []).find(x => x.text === t)?.sheet));
+          for (const r of S.rows) { if (r._m || !r.inc || !(tset.has(r.grp) || (/剖面/.test(r.grp) && shS.has((R.titleInfo || []).find(x => x.text === r.grp)?.sheet)))) continue; r._m = m; r.n *= m; r.remark = (r.remark ? r.remark + '；' : '') + `${mWhy}，按 ${m} 部计`; } }
         const nF = sts.reduce((a, st) => a + (st.nF || 0), 0), run = Math.max(...sts.map(st => st.run || 0)), rise = Math.max(...sts.map(st => st.rise || 0)), wTot = Math.max(...sts.map(st => st.wTot || 0));
         if (!nF || !run || !rise) continue;
         const fls = sts.find(st => st.flights)?.flights, slope = Math.round(Math.hypot(run, rise) / 5) * 5;
@@ -800,6 +808,13 @@ function build() {
           if (shared) how += `；${id} 只在同一张图的楼梯剖面里标了一次，这部楼梯平面尺寸、跑数和剖面一致，按同样配置计`;
           S.rows.push({ key: `STM|${k}|${id}`, grp: `${k} 楼梯构件（按楼梯平面尺寸推算）`, id, tb: o.tb, spec: o.tb.spec, specText: o.tb.spec.text, mat: o.tb.mat || '', len, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true, tbd: true, tbdOff: '',
             remark: `楼梯平面上只写了 ${id}（${o.tb.name || ''}）编号、没画能量的线：${how}（推算，请按楼梯详图核对）` }); }
+        // 同一部楼梯的各层平面、剖面画的是同一批梯梁：①已按楼梯尺寸推算了全部梯斜梁的编号（如 TL1），平面/剖面里量到的这根线只是它的投影或其中一段，不再另算；
+        //   ②整套图只有这一部楼梯时，剖面里量到的梁、平面里同编号已经量过的，是同一根梁的另一个视图，不再另算（几部楼梯共用一张剖面图时分不清是哪部的，不动）
+        { const stm = new Set(S.rows.filter(r => r.key && r.key.startsWith(`STM|${k}|`) && r.inc && /^L/.test(by.get(r.id)?.kind || '')).map(r => r.id));
+          const inPlan = new Set(S.rows.filter(r => r.inc && tset.has(r.grp) && r.st !== 'dup').map(r => r.id));
+          for (const r of S.rows) { if (!r.inc || r.st === 'dup' || !(tset.has(r.grp) || inSec(r)) || (r.key || '').startsWith('STM|')) continue;
+            if (stm.has(r.id)) { r.inc = false; r.st = 'dup'; r.remark = (r.remark ? r.remark + '；' : '') + `楼梯${inSec(r) ? '剖面' : '平面'}里量到的 ${r.id} 是梯斜梁的投影/其中一段，梯斜梁已按楼梯尺寸整根推算（见同编号推算行），这里不再另算`; continue; }
+            if (G.size === 1 && inSec(r) && inPlan.has(r.id)) { r.inc = false; r.st = 'dup'; r.remark = (r.remark ? r.remark + '；' : '') + `楼梯剖面里的 ${r.id} 和楼梯平面里量到的是同一根梁（另一个视图），按平面计，这里不再另算`; } } }
         // 楼梯栏杆：按米数算，长度跟梯段斜长走（和梯斜梁一样逐跑算斜长）：
         //   两跑并排（楼梯总宽 ≥ 2 × 梯段宽）的，每跑靠梯井一侧一道（靠墙一侧一般是墙或主体围护，不算）；单跑（总宽 < 2 × 梯段宽）的两侧各一道；
         //   最上一层楼梯井口边加一道水平护栏，长 = 楼梯总宽 − 梯段宽；单重同平台栏杆
