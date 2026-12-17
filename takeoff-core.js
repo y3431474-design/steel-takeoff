@@ -895,16 +895,21 @@ export function analyze(db, opt = {}) {
     if (m) { const sp = parseSpec(m[2]); if (sp) defaults.push({ what: m[1], spec: sp, p: t.p, sheet: sheetOf(t.p), text: t.text }); continue; }
     // “表示屋面檩条，未注明均为WL1”：未注明的线按构件表里的这个编号
     // “表示墙面檩条，未注明均为QL1”“未注明檩条为CQL1”“未注明的檩条均为 WLT1”：构件类型写在“未注明”前面或后面都认
-    const m2x = t.text.match(/(?:表示)?(.{0,8}?)[，,]?\s*[未为]注明(?:的)?(.{0,6}?)(?:均为|均是|都为|都是|为|是)\s*([A-Z]{1,4}-?\d{1,3}[a-z]?)\b/);
-    const m2 = m2x && [m2x[0], m2x[1] || m2x[2], m2x[3]];
+    const m2x = t.text.match(/(?:表示)?(.{0,8}?)[，,]?\s*[未为]注明(?:的)?(.{0,6}?)(?:均为|均是|都为|都是|为|是)\s*([A-Z]{1,4}-?\d{1,4}[a-z]?)\b/);
+    // 图注序号“2.未注明钢梁均为GL3015”的“2.”不是构件类型；编号允许 4 位数字（GL3015 = 300 高 150 宽的梁）
+    const m2w = m2x && (m2x[1] || '').replace(/^\s*\d{1,2}\s*[.、．]\s*/, '');
+    const m2 = m2x && [m2x[0], m2w || m2x[2], m2x[3]];
     // 图例“表示拉条LT”“表示隅撑YC”：这一类线（同名图层）都是该编号
     const m3 = !m2 && /^\s*表示(.{1,6}?)\s*([A-Z]{1,4}\d{0,3}[a-z]?)\s*$/.exec(t.text);
     if (m3 && specMap.has(m3[2])) { const sh = sheetOf(t.p); const a = specFor(m3[2], sh); defaults.push({ what: m3[1], id: m3[2], spec: a.spec, p: t.p, h: t.h, sheet: sh, text: t.text, legend: true }); continue; }
-    if (m2 && specMap.has(m2[2])) { const sh = sheetOf(t.p); const a = specFor(m2[2], sh); defaults.push({ what: m2[1], id: m2[2], spec: a.spec, p: t.p, h: t.h, sheet: sh, text: t.text, leg: /^\s*表示/.test(t.text) }); }
+    // 写在某个视图图名正下方的图注（“注：1.未注明的梁顶面标高…  2.未注明钢梁均为GL3015”）只管这个视图，同一张图纸上别的视图不用它
+    const under = m2 && !/^\s*表示/.test(t.text) ? titles.filter(u => !u.detail && u.p[1] > t.p[1] && u.p[1] - t.p[1] < 6 * u.h && Math.abs(u.p[0] - t.p[0]) < 15 * u.h).sort((a, b) => Math.hypot(a.p[0] - t.p[0], a.p[1] - t.p[1]) - Math.hypot(b.p[0] - t.p[0], b.p[1] - t.p[1]))[0] : null;
+    if (m2 && specMap.has(m2[2])) { const sh = sheetOf(t.p); const a = specFor(m2[2], sh); defaults.push({ what: m2[1], id: m2[2], spec: a.spec, p: t.p, h: t.h, sheet: sh, text: t.text, leg: /^\s*表示/.test(t.text), under }); }
   }
   // 说明/图例里的构件类型与图层名是否一致（“屋面檩条”↔檩条层，“拉条”↔拉条系杆层）
   const dfMatch = (df, layer) => { const w = (df.what || '').replace(/表示|[，,]/g, ''); const kw = w.replace(/屋面|墙面/, '').slice(0, 2) || '檩';
-    return layer.includes(kw) || (w && layer.includes(w)) || (/檩/.test(w) && /檩|PURLIN/i.test(layer) && !/撑|拉|BRAC|ROD|TIE|SAG/i.test(layer)); };
+    return layer.includes(kw) || (w && layer.includes(w)) || (/梁$/.test(w) && !/檩|墙梁/.test(w) && /梁|BEAM/i.test(layer) && !/檩|墙梁|PURLIN/i.test(layer)) || // “未注明钢梁均为GL3015”：钢梁/次梁说明管梁图层（主梁、次梁层）
+       (/檩/.test(w) && /檩|PURLIN/i.test(layer) && !/撑|拉|BRAC|ROD|TIE|SAG/i.test(layer)); };
   // 图例样线：“表示拉条LT”“表示撑杆CG”左边画的那一小段线。同一图层上不同图例的样线线型/颜色不同（如虚线=拉条、实线=撑杆）时，
   //   图上的线按线型/颜色归到对应图例（只认图例里真的画了样线、而且样线能区分的图层）
   const LAYT = new Map((db.tables?.LAYER?.entries || []).map(l => [l.name, l]));
@@ -1803,6 +1808,10 @@ export function analyze(db, opt = {}) {
   const tieOk = r => !tieSet.has(r.layer) || hitsPur(r);
   // 洞口图层（HOLE_PM 这类，墙面开洞/门窗洞的轮廓线）、图名下划线图层上没编号的线不是构件，不按“未注明”规格计（窗柱、窗梁另有自己的线）
   const notMemberLy = l => /HOLE|洞口|图名/i.test(l || '');
+  const viewExtM = new Map(); const viewExt = t => { const k = t.p[0] + ',' + t.p[1]; if (viewExtM.has(k)) return viewExtM.get(k); let m = 0;
+    for (const q of runs) { if (!q.labels.length) continue; const vt = q.viewTitle || titleOf(q.pt((q.t0 + q.t1) / 2)); if (!vt || !vt.p || vt.p[0] !== t.p[0] || vt.p[1] !== t.p[1]) continue;
+      m = Math.max(m, dist(q.pt(q.t0), t.p), dist(q.pt(q.t1), t.p)); }
+    viewExtM.set(k, m || Infinity); return m || Infinity; };
   // 系杆层上一排排挨得很近（间距 ≤2.5 m、≥4 根、等长平行）又都没编号的线：系杆是一跨一根沿柱列布置的，这种成束的线是画在系杆层上的
   //   雨篷檩条（屋面平面里顺手画出的雨篷）；另有雨篷檩条布置图时，雨篷檩条在那张图算，这里不再按系杆推断编号，免得重复
   const canopyPurPlan = titles.some(t => /雨[蓬篷棚]/.test(t.text) && /檩条/.test(t.text));
@@ -1837,10 +1846,12 @@ export function analyze(db, opt = {}) {
     // 图例样线按线型/颜色区分同一图层上的构件（实线=撑杆CG、虚线=拉条LT）：线型对上的图例优先，线型对不上的图例不用
     const styDf = r.sty ? defaults.filter(d => d.sample && d.sheet === sh && sh >= 0 && d.sample.layer === r.layer && d.sample.sty === r.sty).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0] : null;
     const styBad = d => r.sty && d.sample && d.sample.layer === r.layer && d.sample.sty !== r.sty;
-    const df = styDf || defaults.filter(d => d.id && d.sheet === sh && sh >= 0 && dfMatch(d, r.layer) && !styBad(d)).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0]
-      || defaults.find(d => !d.legend && d.sheet === sh && (!tt || Math.abs(d.p[0] - tt.p[0]) < 30000 && d.p[1] < tt.p[1] + 1000 && d.p[1] > tt.p[1] - 5000))
+    // 图注只管自己那个视图；视图范围按这个视图里已标编号的构件线离图名最远的距离的 2 倍算，超出范围的线（如别处节点详图里的梁翼缘线）不用这条图注
+    const othView = d => !!(d.under && ((tt && tt.p && (d.under.p[0] !== tt.p[0] || d.under.p[1] !== tt.p[1])) || dist(mid, d.under.p) > 2 * viewExt(d.under)));
+    const df = styDf || defaults.filter(d => d.id && d.sheet === sh && sh >= 0 && dfMatch(d, r.layer) && !styBad(d) && !othView(d)).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0]
+      || defaults.find(d => !d.legend && d.sheet === sh && !othView(d) && (!tt || Math.abs(d.p[0] - tt.p[0]) < 30000 && d.p[1] < tt.p[1] + 1000 && d.p[1] > tt.p[1] - 5000))
       // 图例“表示墙面檩条，未注明均为QL1”常常一张图纸只写一处，管整张图纸上的几个视图：取同一图纸上离这根线最近的那条
-      || defaults.filter(d => d.id && !d.legend && d.sheet === sh && sh >= 0).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0] || null;
+      || defaults.filter(d => d.id && !d.legend && d.sheet === sh && sh >= 0 && !othView(d)).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0] || null;
     // 檩条类：同一视图、同图层、平行且最近的已标注构件线的编号（“同类只标一处”的画法）→ 推断编号
     let inferId = null;
     if (/檩|PURLIN|撑|ZC|BRAC|系杆/i.test(r.layer) && !r.isArc) {
