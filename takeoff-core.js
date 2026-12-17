@@ -1385,6 +1385,14 @@ export function analyze(db, opt = {}) {
         const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; if (Math.abs(m[0] * nx + m[1] * ny - cm) > 0.8 * h) continue;
         const a = q.a[0] * ux + q.a[1] * uy, b = q.b[0] * ux + q.b[1] * uy, lo = Math.min(a, b), hi = Math.max(a, b);
         if ((Math.abs(lo - (cu + W / 2)) < 1.2 * h && hi > cu + W / 2) || (Math.abs(hi - (cu - W / 2)) < 1.2 * h && lo < cu - W / 2)) { ul = q; break; } } }
+    // 一根直线既当下划线又当引线（从字底下一直拉出去、比字长很多）：一头在字的宽度范围内，另一头远远伸出去——远端就是引线终点
+    if (!ul) { for (const q of LEAD0) { let da = Math.abs(q.ang - (((rot % Math.PI) + Math.PI) % Math.PI)); da = Math.min(da, Math.PI - da); if (da > 0.02 || q.L <= 1.6 * W + h) continue;
+        const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], d = m[0] * nx + m[1] * ny - base; if (d < -1.0 * h || d > 0.15 * h) continue; // 长引线离字底边可以稍远（≤1 个字高）
+        const a = q.a[0] * ux + q.a[1] * uy, b = q.b[0] * ux + q.b[1] * uy, inA = a >= cu - W / 2 - h && a <= cu + W / 2 + h, inB = b >= cu - W / 2 - h && b <= cu + W / 2 + h;
+        if (inA === inB) continue; const far = inA ? q.b : q.a, nearE = inA ? q.a : q.b;
+        if (LEAD0.some(o => o !== q && (dist(o.a, nearE) < 30 || dist(o.b, nearE) < 30))) continue; // 字底下这一头还接着别的引线：是别的编号的引线经过这里，不是本编号的
+        if (LEAD0.some(o => o !== q && (dist(o.a, far) < 30 || dist(o.b, far) < 30))) { ul = q; break; } // 远端还接着折线：按普通引线往下追
+        return far; } }
     if (!ul) return null;
     let got = null;
     for (const st of [ul.a, ul.b]) { let pt = st; const path = [], seen = new Set([ul]);
@@ -1404,19 +1412,29 @@ export function analyze(db, opt = {}) {
       if (tp && !texts.some(u => NOTE_NEAR.test((u.text || '').trim()) && Math.abs(u.p[0] - lb.t.p[0]) < 3 * lb.t.h && lb.t.p[1] - u.p[1] > 0 && lb.t.p[1] - u.p[1] < 2.5 * lb.t.h)) {
         // 引线末端常落在两根线的交角处（门梁和门柱相交）：优先取末端在线中间（不是线头）的、和字平行的那根
         let lr = null, ld = Infinity; const tol = Math.max(60, 0.15 * lb.t.h), trL = ((lb.t.rot % Math.PI) + Math.PI) % Math.PI;
-        for (const r of runs) { if (r.isArc) continue; const t2 = tp[0] * r.u[0] + tp[1] * r.u[1]; if (t2 < r.t0 - 50 || t2 > r.t1 + 50) continue;
+        const lk = lb._rk ?? (lb._rk = rodKind(lb)), incompat = r => (lk === 'pur' && rodLayer(r.layer)) || (lk === 'rod' && PUR_LY.test(r.layer) && !ROD_LY.test(r.layer)); // 引线终点落在拉条上不配檩条编号（反之亦然）
+        for (const r of runs) { if (r.isArc || incompat(r)) continue; const t2 = tp[0] * r.u[0] + tp[1] * r.u[1]; if (t2 < r.t0 - 50 || t2 > r.t1 + 50) continue;
           const pp = Math.abs(-tp[0] * r.u[1] + tp[1] * r.u[0] - r.rho); if (pp > tol) continue;
           let da = Math.abs(r.ang - trL); da = Math.min(da, Math.PI - da);
           const sc = pp + (t2 < r.t0 + 100 || t2 > r.t1 - 100 ? tol : 0) + (da > o.angTol ? 0.5 * tol : 0);
           if (sc < ld) { ld = sc; lr = { r, t2 }; } }
         // 引线末端常落在双线构件（槽钢梯梁、H 型钢）两条轮廓线之间：贴线找不到时，取末端两侧都有平行线、间距像截面高的那一对里较近的一根
         if (!lr) { const tol2 = Math.max(400, 2.5 * lb.t.h), cand = [];
-          for (const r of runs) { if (r.isArc) continue; const t2 = tp[0] * r.u[0] + tp[1] * r.u[1]; if (t2 < r.t0 + 100 || t2 > r.t1 - 100) continue;
+          for (const r of runs) { if (r.isArc || incompat(r)) continue; const t2 = tp[0] * r.u[0] + tp[1] * r.u[1]; if (t2 < r.t0 + 100 || t2 > r.t1 - 100) continue;
             const sd = -tp[0] * r.u[1] + tp[1] * r.u[0] - r.rho; if (Math.abs(sd) > tol2) continue; cand.push({ r, t2, sd }); }
           for (const a of cand) for (const b of cand) { if (a === b || a.sd * b.sd >= 0 || a.r.layer !== b.r.layer) continue;
             let da = Math.abs(a.r.ang - b.r.ang); da = Math.min(da, Math.PI - da); if (da > 0.02 || Math.abs(a.sd) + Math.abs(b.sd) > 1200) continue;
             const pick = Math.abs(a.sd) <= Math.abs(b.sd) ? a : b; if (!lr || Math.abs(pick.sd) < ld) { ld = Math.abs(pick.sd); lr = pick; } } }
-        if (lr) { lr.r.labels.push(lb); lb.tt = lr.t2; lb.at = tp; continue; } } }
+        if (lr) { lr.r.labels.push(lb); lb.tt = lr.t2; lb.at = tp; continue; }
+        // 引线画出来了、终点却不在任何同类构件线上（落在拉条/轴线/空白处，或伸进一片平行构件中间）：引线就是设计人表达“指的是哪根”的证据，
+        //   它没指到构件时不再退回去按“离字最近的线”配（那样常配到另一根构件上），留作“有编号没配上”，在提醒里写明引线终点落在什么上
+        if (!braceLike(lb)) { let hitL = '', hd = Infinity; for (const g of lines) { const P = g.pts; for (let i = 0; i + 1 < P.length; i++) { const a = P[i], b = P[i + 1], dx = b[0] - a[0], dy = b[1] - a[1];
+              const t = Math.max(0, Math.min(1, ((tp[0] - a[0]) * dx + (tp[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))), d = dist(tp, [a[0] + t * dx, a[1] + t * dy]);
+              if (d < hd && !/LEAD|引线/i.test(g.layer)) { hd = d; hitL = g.layer; } } }
+          const onL = hd <= Math.max(100, 0.3 * lb.t.h) ? hitL : '';
+          // 终点其实落在构件图层的线上（只是那根线没进构件线集合，如剖面里的斜梯梁）：不算“没指到”，照旧往下按别的规则找
+          const NONMEM = /(DIM|标注|轴|AXIS|TEXT|文字|表格|TAB|TK|图框|PUB|HATCH|填充|引线|符号|DEFPOINTS|^_TCH)/i;
+          if (!onL || NONMEM.test(onL) || incompat({ layer: onL })) { lb.leadMiss = { p: tp, layer: onL }; unmatched.push(lb); continue; } } } }
     if (braceLike(lb)) { const tr0 = ((lb.t.rot % Math.PI) + Math.PI) % Math.PI;
       const para = xSegs.some(q => { let d = Math.abs(q.ang - tr0); d = Math.min(d, Math.PI - d); if (d > 0.15) return false; const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1]; const t = Math.max(0, Math.min(1, ((lb.c[0] - q.a[0]) * dx + (lb.c[1] - q.a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.a[0] + t * dx - lb.c[0], q.a[1] + t * dy - lb.c[1]) <= 1.5 * lb.t.h; });
       if (!para) { const bx0 = xCross(lb, xSegs); if (bx0) { lb._xdd = bx0.dd; xFirst.push(lb); continue; } } }
@@ -1567,7 +1585,7 @@ export function analyze(db, opt = {}) {
     const dsegs = segs.filter(q => !HARD.test(q.layer) && q.L >= 1500 && !q.closed);
     const used = new Set();
     for (let i = unmatched.length - 1; i >= 0; i--) {
-      const lb = unmatched[i]; if (lb.colPlan) continue;
+      const lb = unmatched[i]; if (lb.colPlan || lb.leadMiss) continue; // 引线已画出、却没指到同类构件的编号：不再按“离字最近”的线配
       const sp = specFor(lb.id, lb.sheet)?.spec; const D = sp?.dims?.h || sp?.dims?.D || 0; if (D < 80) continue;
       const hs = sp.dims.hs, Dmin = hs ? Math.min(...hs) : D, Dmax = hs ? Math.max(...hs) : D, angTol = 0.25, pairTol = hs ? 0.2 : 0.05; // 变截面梁两条边线不平行
       const tr = ((lb.t.rot % Math.PI) + Math.PI) % Math.PI, near = [];
@@ -2063,7 +2081,7 @@ export function analyze(db, opt = {}) {
     }
   }
   for (let i = unmatched.length - 1; i >= 0; i--) {
-    const lb = unmatched[i]; if (lb.colPlan) continue; const h = lb.t.h;
+    const lb = unmatched[i]; if (lb.colPlan || lb.leadMiss) continue; const h = lb.t.h; // 引线已画出、却没指到同类构件的编号：不再按“离字最近”的线配
     const tr = ((lb.t.rot % Math.PI) + Math.PI) % Math.PI;
     const near = allSegs.filter(q => q.L >= 800 && !usedS.has(q) && segDist(lb.c, q) <= 1.5 * h && (() => { let d = Math.abs(q.ang - tr); d = Math.min(d, Math.PI - d); return d > 0.15; })());
     const grp = [];
@@ -4083,5 +4101,5 @@ export function analyze(db, opt = {}) {
       const sp = parseSpec(c.text.replace(/\s/g, '').replace(/^\[?/, '[')); if (sp && sp.wPerM) { edge = { text: sp.text, wPerM: sp.wPerM, sPerM: sp.sPerM || 0 }; break; } }
     const ang = texts.find(t => /收边角钢/.test(t.text || '') && crView(t)); const angSp = ang && near(ang, /^L\s*\d{2,3}\s*[xX×]\s*\d/, 4); const angS = angSp && parseSpec(angSp.text.replace(/\s/g, ''));
     return { plate, edge, angle: angS && angS.wPerM ? { text: angS.text, wPerM: angS.wPerM, sPerM: angS.sPerM || 0 } : null }; })();
-  return { stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l) })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  return { stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
