@@ -3,7 +3,7 @@ const RULES_VERSION = 'v44（2026-12-17）';
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
-  ['v44', '2026-12-17', '54号对照：①导出 Excel 时 T 型、十字形截面（柱旁“+T400x330x8x20”等附加柱）的主材行漏写，明细合计比页面总重少（54号少约 50 t、53号少约 36 t），已补上，没有专门写法的截面也按每米单重写一行，保证 Excel 合计和页面一致；②构件表的材质栏离编号较远、读不到材质时，以前会被当成“碰巧排在一条线上的标注”丢掉，导致这张图的柱/梁配到别的图的同名编号（如办公区 GKZ1~6 配成附房的截面）；现在编号正上方有“构件编号/编号”表头的行一律当表格行保留；③规格认“十字 H600x350x16x20+H500x300x16x20”（按两个 H 相加）和“矩形钢管200x10”；柱平面里写成十字的柱按主 H 和刚架柱比对去重；④“14、19轴墙面檩条布置图”这种数字轴用顿号的图名能认，按两处计；⑤楼板说明（“楼板说明”“此范围板厚100mm”）只写在同一区域某一张平面上时，同区域各层梁平面（含写了板厚的“重载屋面…梁平面”）都算栓钉；栓钉间距认“栓钉Φ16x115@305”写法。'],
+  ['v44', '2026-12-17', '54号对照：①导出 Excel 时 T 型、十字形截面（柱旁“+T400x330x8x20”等附加柱）的主材行漏写，明细合计比页面总重少（54号少约 50 t、53号少约 36 t），已补上，没有专门写法的截面也按每米单重写一行，保证 Excel 合计和页面一致；②构件表的材质栏离编号较远、读不到材质时，以前会被当成“碰巧排在一条线上的标注”丢掉，导致这张图的柱/梁配到别的图的同名编号（如办公区 GKZ1~6 配成附房的截面）；现在编号正上方有“构件编号/编号”表头的行一律当表格行保留；③规格认“十字 H600x350x16x20+H500x300x16x20”（按两个 H 相加）和“矩形钢管200x10”；柱平面里写成十字的柱按主 H 和刚架柱比对去重；④“14、19轴墙面檩条布置图”这种数字轴用顿号的图名能认，按两处计；⑤楼板说明（“楼板说明”“此范围板厚100mm”）只写在同一区域某一张平面上时，同区域各层梁平面（含写了板厚的“重载屋面…梁平面”）都算栓钉；栓钉间距认“栓钉Φ16x115@305”写法；⑥门口典型雨篷（轴线没画轴号圈、两边轴线上写“雨篷梁”，常画在檩条布置图旁）也按“只画一跨”认，雨篷梁方向按“雨篷梁”字的方向定，一起上传建筑图时处数、宽度取建筑平面里贴墙、大小相当的雨篷投影；同一个典型雨篷在几张图上各画一遍的只算一次。'],
   ['v43', '2026-12-16', '53号手算稿对照：①通用楼梯（“楼梯通用 一层结构平面图”这种只画一部、图名没写几部）按柱脚/柱平面里标“梯柱”的柱脚编号（如 ZJ-13，及“未注明梯柱余同”的同样大小柱）数出全楼梯柱根数 ÷ 每部梯柱数，得出部数，楼梯图上量到的梯梁、梯柱、花纹钢板、栏杆都乘部数（推算，请核对）；以前只算 1 部；②同一部楼梯已按楼梯尺寸整根推算了梯斜梁的，平面/剖面里量到的同编号线只是投影或其中一段，不再另算；整套只有一部楼梯时，剖面里量到、平面里也量过的同编号梁按平面计一次；③上层夹层柱立在下层梁上时，下层图里有几条“未注明梁顶标高均为 x”说明、离这个位置远近差不多（第二近的不到最近的 2 倍远）又写的不一样：分不清归哪条，取低的（柱更长，偏保守）并在备注里提示（53号：(二)层 GKZ3520 立柱全部按 4.33 起算，和建筑图 5.5 m 楼层、手算 4.62 m 一致）；④楼层平面上用引线指到柱上的柱编号，判断是不是和刚架柱同一位置时，按引线末端的柱位定字母轴（之前按文字位置，偏出 3 m 会错配到 A/B 轴刚架柱）。'],
   ['v42', '2026-12-16', '图纸全覆盖核对（通用）：DWG 里每张图（布局 → 图框 → 图名）逐张列出归类、被哪个算量模块用了、算进多少（网页“图纸清单”、Excel“图纸清单”页）。图面上有构件截面/编号/刚架编号、但没有任何模块用到的图，没认出图名却有构件内容的图框，图上出现但清单里没有的刚架编号，都放在网页结果最前面的红框和 Excel“提醒”页第一段，不再静默漏掉。归类不只看图名关键词，也看图面内容：图名带刚架编号、图面有 3 处以上 H/箱形截面的，按刚架立面读（如“GJ-1 构件图”）。已算进去的图上还有清单里一根都没有的截面，提醒核对。'],
   ['v41', '2026-12-16', '53号确认项按“有图依据的都计入、重复的按图去重”做成通用规则：①构件表里写“t=2.0mm(见大样)”的冷弯异形檩条（G型檩条等），按“G型檩条1大样”上各段尺寸相加得展开宽度，按钢板展开计重（推算）；②夹层/楼层平面的柱和刚架柱在同一位置、截面不同：按图分段，柱底到本图梁顶按本图截面，以上按刚架详图（刚架那根相应截短）；③山墙/端榀刚架这种在数字轴线上的刚架（如 1 轴 GJ-12）：楼层平面上落在这根轴线上、截面和这榀刚架某段柱相同的柱，就是那段刚架柱，不再重复算（每种截面最多认刚架里有的根数）；柱编号用引线指到柱上的，按引线末端的柱位定轴线；④图名没写标高、只写“未注明梁顶标高均为 x”的上下两层夹层图，也比上下层：上层柱下面是梁的，从下层梁顶起算（之前按落地算）。'],
@@ -836,17 +836,26 @@ function build() {
         S.rows[S.rows.length - 1].sumFix = `${nm}钢梯${chk ? '-花纹钢板' : ''}`; } }
     // 典型雨篷（结构图只画一跨）：一跨的构件 × 处数；处数、每处宽度取一起上传的建筑平面里同样大小的雨篷投影（R.typCanopy、S.extraCanopy）
     S.canopyNote = [];
-    for (const tc of R.typCanopy || []) {
-      const ws = tc.widths.length ? tc.widths : [tc.Wdraw], wMin = 0.75 * Math.min(...ws), wMax = 1.25 * Math.max(...ws), D = tc.D;
-      const fit = it => it.attached !== false && it.d >= 0.7 * D && it.d <= 1.3 * D && it.w >= wMin && it.w <= wMax; // 贴着外墙、挑出深度和宽度都和典型跨对得上
+    const tcSeen = new Set();
+    for (const tc0 of R.typCanopy || []) {
+      // 同一个典型雨篷在几张图上各画了一遍（如两张屋面檩条布置图旁都画了“雨蓬一结构布置图”）：只算一次
+      const sig = [tc0.title, tc0.beams.spec, tc0.purlins.map(p => p.spec).join('/'), tc0.beams.n].join('|'); if (tcSeen.has(sig)) continue; tcSeen.add(sig);
+      let tc = tc0;
+      const ws = tc.widths.length ? tc.widths : [tc.Wdraw], wMin = 0.75 * Math.min(...ws), wMax = 1.25 * Math.max(...ws);
+      // 没有尺寸标注（不按比例画）：宽、挑出都量不准，取建筑图里贴墙、宽 3~15 m（占一个柱跨）、挑出不超过 3 m 的雨篷投影；挑出取这些投影的中位数，图上长度按它换算
+      const fit = tc.noScale ? it => it.attached !== false && it.w >= 3000 && it.w <= 15000 && it.d >= 600 && it.d <= 3000
+        : it => it.attached !== false && it.d >= 0.7 * tc.D && it.d <= 1.3 * tc.D && it.w >= wMin && it.w <= wMax; // 贴着外墙、挑出深度和宽度都和典型跨对得上
       let best = null; for (const g of S.extraCanopy || []) { const its = g.items.filter(fit); if (!its.length) continue; const pref = /一层|首层|底层/.test(g.title) ? 1 : 0;
         if (!best || its.length > best.its.length || (its.length === best.its.length && pref > best.pref)) best = { g, its, pref }; }
+      if (tc.noScale && best) { const dl = best.its.map(it => it.d).sort((a, b) => a - b), Dm = dl[Math.floor(dl.length / 2)], kk = tc.Lb / Dm;
+        tc = Object.assign({}, tc, { D: Dm, k: kk, beams: Object.assign({}, tc.beams, { len: Dm }), struts: Object.assign({}, tc.struts, { len: Math.round(tc.struts.len / kk) }), ties: Object.assign({}, tc.ties, { list: tc.ties.list.map(t => ({ dx: t.dx, dy: t.dy / kk })) }) }); }
+      const D = tc.D;
       const items = best ? best.its : [{ w: ws[0], where: '' }], N = items.length;
       const byW = new Map(); for (const it of items) { const w = Math.round(it.w / 100) * 100; byW.set(w, (byW.get(w) || 0) + 1); }
       const wTxt = [...byW].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${n} 处宽 ${fmt(w / 1000, 1)} m`).join('、');
       // 图上比例量出来的尺寸明显不像雨篷（挑出不到 0.6 m 或宽不到 1.5 m）：多半是标注比例不对，提醒
       const odd = D < 600 || ws[0] < 1500 ? `；按图上比例量出来挑出 ${fmt(D / 1000, 2)} m、宽 ${fmt(ws[0] / 1000, 1)} m，不像实际尺寸（可能这张图没按比例画），这处的重量不可靠` : '';
-      const src = best ? `建筑图「${best.g.title}」（${best.g.src || ''}）里挑出 ${fmt(D / 1000, 2)} m 左右、宽和典型跨相当的雨篷投影共 ${N} 处（${items.map(it => it.where).filter(Boolean).join('、')}），${wTxt}` : `图上只画了一跨，没写有几处，也没有一起上传建筑平面，暂按 1 处（宽 ${fmt(ws[0] / 1000, 1)} m）计${odd}`;
+      const src = best ? `建筑图「${best.g.title}」（${best.g.src || ''}）里挑出 ${fmt(D / 1000, 2)} m 左右、宽和典型跨相当的雨篷投影共 ${N} 处（${items.map(it => it.where).filter(Boolean).join('、')}），${wTxt}` : `图上只画了一跨，没写有几处，也没有一起上传建筑平面，暂按 1 处（宽 ${fmt(ws[0] / 1000, 1)} m）计${tc.noScale ? '；图上没有尺寸标注，挑出按图上长度估，不可靠，请把建筑平面一起上传' : odd}`;
       const why = `「${tc.title}」只画了一跨（${tc.why}）；${src}`;
       const bSp = parseSpec(tc.beams.spec || ''), bF = bSp?.dims?.b || 0, g0 = tc.title;
       if (tc.beams.spec && tc.beams.n) mk(`T|梁|${g0}`, g0, '雨篷梁', tc.beams.spec, tc.beams.n * N, tc.beams.len, '雨棚梁', `${why}；每处 ${tc.beams.n} 根，长按挑出 ${tc.beams.len} mm，截面取「${tc.sect || g0}」`);

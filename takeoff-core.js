@@ -3441,13 +3441,17 @@ export function analyze(db, opt = {}) {
       const bub = circ.filter(c => axes.some(s => Math.min(dist(s.a, c.c), dist(s.b, c.c)) < 1.6 * c.r));
       const labeled = bub.filter(c => texts.some(t => /^\s*[0-9A-Z\/]{1,4}\s*$/.test(t.text || '') && dist(textCenter(t), c.c) < 0.9 * c.r));
       const wTxt = dimsK.filter(q => inV(q.p) && /^\s*\d{3,5}(\s*[,，、\/或]\s*\d{3,5})+\s*$/.test(q.txt || ''));
-      const why = wTxt.length ? `跨度标注写的是“${wTxt[0].txt.trim()}”` : (bub.length >= 2 && !labeled.length) ? '轴号圈里没写轴号' : '';
+      // 轴线两头连轴号圈都没画、两边轴线上写着“雨篷梁”的（门口雨篷典型做法，常画在檩条布置图旁边）：也是只画一跨的典型雨篷
+      const bareAx = !bub.length && axes.length >= 2 && texts.filter(t => inV(t.p) && /雨[篷蓬棚]梁/.test(t.text || '')).length >= 2;
+      const why = wTxt.length ? `跨度标注写的是“${wTxt[0].txt.trim()}”` : (bub.length >= 2 && !labeled.length) ? '轴号圈里没写轴号' : bareAx ? '轴线没画轴号圈，两边轴线上写“雨篷梁”' : '';
       if (!why) continue;
-      const ba = axes.filter(s => bub.some(c => Math.min(dist(s.a, c.c), dist(s.b, c.c)) < 1.6 * c.r));
+      const ba = bareAx ? axes : axes.filter(s => bub.some(c => Math.min(dist(s.a, c.c), dist(s.b, c.c)) < 1.6 * c.r));
       if (ba.length < 2) continue;
       // 跨两边的两根轴线：带轴号圈、互相平行的那一组（墙边常还有一根横轴线，只有一根，不算）
       const dirs = []; for (const s of ba) { const d = dirs.find(d => Math.abs(Math.sin(s.ang - d.ang)) < 0.05); if (d) d.m.push(s); else dirs.push({ ang: s.ang, m: [s] }); }
-      const dg = dirs.filter(d => d.m.length >= 2).sort((a, b) => b.m.length - a.m.length || b.m.reduce((t, s) => t + s.L, 0) - a.m.reduce((t, s) => t + s.L, 0))[0]; if (!dg) continue;
+      // 没画轴号圈时，雨篷梁沿哪个方向看“雨篷梁”字的方向（字顺着梁写）
+      const lbT = bareAx ? texts.find(t => inV(t.p) && /雨[篷蓬棚]梁/.test(t.text || '')) : null;
+      const dg = dirs.filter(d => d.m.length >= 2 && (!lbT || Math.abs(Math.sin(d.ang - (lbT.rot || 0))) < 0.15)).sort((a, b) => b.m.length - a.m.length || b.m.reduce((t, s) => t + s.L, 0) - a.m.reduce((t, s) => t + s.L, 0))[0]; if (!dg) continue;
       const A0 = dg.m.slice().sort((a, b) => b.L - a.L)[0]; const par = s => Math.abs(Math.sin(s.ang - A0.ang)) < 0.05, perp = s => Math.abs(Math.cos(s.ang - A0.ang)) < 0.05;
       const pa = dg.m;
       const u = [Math.cos(A0.ang), Math.sin(A0.ang)], nv = [-u[1], u[0]], pr = (p, v) => p[0] * v[0] + p[1] * v[1];
@@ -3463,7 +3467,7 @@ export function analyze(db, opt = {}) {
       const pPos = []; for (const s of purl) { const y = pr(s.c, u); if (!pPos.some(p => Math.abs(p.y - y) < 0.03 * Lb)) pPos.push({ y, s }); }
       // 图上比例（沿轴线方向）：沿轴线方向的标注 measured 和图上长度之比
       const dU = dimsK.filter(q => inV(q.p) && q.a && q.b && Math.abs(pr([q.b[0] - q.a[0], q.b[1] - q.a[1]], nv)) < 0.2 * Math.abs(pr([q.b[0] - q.a[0], q.b[1] - q.a[1]], u)) + 1);
-      const ks = dU.map(q => q.k).filter(k => k > 0).sort((a, b) => a - b); const k = ks.length ? ks[Math.floor(ks.length / 2)] : 1;
+      const ks = dU.map(q => q.k).filter(k => k > 0).sort((a, b) => a - b); const k = ks.length ? ks[Math.floor(ks.length / 2)] : 1, noScale = !ks.length; // noScale：没有标注，量不出实际挑出，挑出取建筑图
       const D = Math.round(Lb / k);
       const specNear = (s, kinds) => { let best = null, bd = Infinity; const L = s.L;
         for (const t of texts) { if (!inV(t.p)) continue; const sp = parseSpec(t.text || ''); if (!sp || !sp.wPerM || !kinds.test(sp.kind)) continue; const c = textCenter(t), h = t.h || 300;
@@ -3493,7 +3497,7 @@ export function analyze(db, opt = {}) {
         const pick = hs.sort((a, b) => Math.min(...lb.map(l => dist(l.p, a.p)), 1e12) - Math.min(...lb.map(l => dist(l.p, b.p)), 1e12))[0];
         if (pick) beamSpec = parseSpec(pick.text); }
       const wList = wTxt.length ? wTxt[0].txt.split(/[,，、\/或]/).map(s => +s.trim()).filter(v => v > 0) : [];
-      out.push({ title: tt.text, sect: secT?.text || '', why, k: +k.toFixed(3), D, W0: Math.round(W0), Wdraw: Math.round(W0 / k), widths: wList, beams: { n: bPos.length, spec: beamSpec?.text || '', len: D },
+      out.push({ title: tt.text, sect: secT?.text || '', why, k: +k.toFixed(3), noScale, Lb: Math.round(Lb), D, W0: Math.round(W0), Wdraw: Math.round(W0 / k), widths: wList, beams: { n: bPos.length, spec: beamSpec?.text || '', len: D },
         purlins: purlins.map(p => ({ spec: p.spec?.text || '' })), struts: { n: stC.length, spec: stSpec?.text || '', len: Ls }, ties: { n: ties.length, d: tieD, layers: tieLay, list: ties },
         notes: [stN, tieN].filter(Boolean) });
     }
