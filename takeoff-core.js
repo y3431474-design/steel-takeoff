@@ -1154,7 +1154,9 @@ export function analyze(db, opt = {}) {
   // 不带数字的编号（LT、XG…）在楼层平面里常是别的意思（LT=楼梯），只在屋面、立面、檩条、支撑、雨篷等图里认
   const bareOk = t => !BARE_ID.test(t.text) || !/[一二三四五六七八九十\d]层|夹层|平台|楼梯/.test(titleOf(t.p)?.text || '');
   // 同一构件有的图写“XG-1”、构件表写“XG1”：中间的短横不影响编号（表里本身没有带横线的写法时才这样认）
-  const canonId = s0 => { if (specMap.has(s0)) return s0; const m = /^([A-Z]{1,4})-(\d+[a-z]?)$/.exec(s0 || ''); return m && specMap.has(m[1] + m[2]) ? m[1] + m[2] : s0; };
+  // 编号后面括号里带着梁顶标高/上下梁说明（“GL2(梁顶标高5.850)”“GKL5(下梁，梁顶标高3.900)”）：编号就是括号前面那段
+  const canonId = s0 => { if (specMap.has(s0)) return s0; const e = /^\s*([A-Z]{1,4}-?\d+[a-z]?)\s*[(（][^()（）]*(标高|上梁|下梁|顶标高|梁顶|梁底)[^()（）]*[)）]\s*$/.exec(s0 || ''); if (e) s0 = e[1]; if (specMap.has(s0)) return s0;
+    const m = /^([A-Z]{1,4})-(\d+[a-z]?)$/.exec(s0 || ''); return m && specMap.has(m[1] + m[2]) ? m[1] + m[2] : s0; };
   const labels = texts.filter(t => specMap.has(canonId(t.text)) && !tableIdKeys.has(t.p.join(',')) && bareOk(t))
     .map(t => ({ id: canonId(t.text), t, c: textCenter(t), dir: [Math.cos(t.rot), Math.sin(t.rot)], sheet: sheetOf(t.p), alias: canonId(t.text) !== t.text ? t.text : undefined }));
   // 重复图元：同一个编号在同一位置画了两遍（复制粘贴叠在一起），只留一个，否则会被当成两处标注
@@ -1595,28 +1597,52 @@ export function analyze(db, opt = {}) {
       if (cover.length) { let end = Math.max(...cover.map(q => Math.max(q.a[0], q.b[0]))), ch = true;
         while (ch) { ch = false; for (const q of rowSegs) { const a = Math.min(q.a[0], q.b[0]), b = Math.max(q.a[0], q.b[0]); if (a <= end + 3000 && b > end + 1) { end = b; ch = true; } } }
         ext = Math.max(end, t.p[0] + 20000); } }
+    // 表头也可能写在表格右端（平面图镜像布置，表格往左延伸）：右边没有编号时往左找，表格范围取 [xL, xR]
     const lead = s0 => { const m = /^\s*([A-Z]{1,5}\d{0,3}[a-z]?)\s*(?:[,，:：]\s*|\s+)(.+)$/.exec(s0 || ''); return m && specMap.has(m[1]) && parseSpec(m[2]) ? m[1] : null; };
-    const ids = texts.filter(u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > t.p[0] && u.p[0] < ext && Math.abs(Math.sin(u.rot || 0)) < 0.1 && (specMap.has(u.text) || lead(u.text)))
+    let xL = t.p[0], xR = ext;
+    { const idR = texts.some(u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > t.p[0] && u.p[0] < ext && (specMap.has(u.text) || lead(u.text)));
+      if (!idR) { const cover = rowSegs.filter(q => Math.min(q.a[0], q.b[0]) <= t.p[0] + t.h && Math.max(q.a[0], q.b[0]) >= t.p[0] - t.h);
+        let st = cover.length ? Math.min(...cover.map(q => Math.min(q.a[0], q.b[0]))) : t.p[0] - 250000, ch = cover.length > 0;
+        while (ch) { ch = false; for (const q of rowSegs) { const a = Math.min(q.a[0], q.b[0]), b = Math.max(q.a[0], q.b[0]); if (b >= st - 3000 && a < st - 1) { st = a; ch = true; } } }
+        xL = Math.min(st, t.p[0] - 20000); xR = t.p[0]; } }
+    const ids = texts.filter(u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > xL && u.p[0] < xR && u !== t && Math.abs(Math.sin(u.rot || 0)) < 0.1 && (specMap.has(u.text) || lead(u.text)))
       .map(u => ({ id: specMap.has(u.text) ? u.text : lead(u.text), x: textCenter(u)[0], inl: !specMap.has(u.text) })).sort((a, b) => a.x - b.x);
     if (!ids.length) continue;
     // 同一格上方另有一行写“云线内檩条…”+另一个编号的：云线范围内的檩条用那个（更厚的）编号，这里没法自动圈出云线范围，提醒
-    { const cl = texts.filter(u => /云线内/.test(u.text) && Math.abs(u.p[1] - t.p[1]) < 6 * t.h && u.p[0] > t.p[0] && u.p[0] < ext);
-      if (cl.length) { const alt = texts.filter(u => u.p[1] > t.p[1] + 0.8 * t.h && u.p[1] < t.p[1] + 6 * t.h && u.p[0] > t.p[0] && u.p[0] < ext && lead(u.text)).map(u => lead(u.text));
+    { const cl = texts.filter(u => /云线内/.test(u.text) && Math.abs(u.p[1] - t.p[1]) < 6 * t.h && u.p[0] > xL && u.p[0] < xR);
+      if (cl.length) { const alt = texts.filter(u => u.p[1] > t.p[1] + 0.8 * t.h && u.p[1] < t.p[1] + 6 * t.h && u.p[0] > xL && u.p[0] < xR && lead(u.text)).map(u => lead(u.text));
         warnings.push(`「${titleOf(t.p)?.text || ''}」檩条表里写了“${cl[0].text.trim()}”用 ${[...new Set(alt)].join('、')}：云线范围没法自动判，这部分檩条按普通区的 ${[...new Set(ids.map(z => z.id))].join('、')} 计了（偏轻约 20%），请按云线范围核对`); } }
-    const xmax = Math.max(ext, ids[ids.length - 1].x + 1000), y = yh;
-    const vx = [...new Set(segs.filter(q => Math.abs(Math.cos(q.ang)) < 0.02 && !/轴|AXIS|DOTE/i.test(q.layer || '') && q.L < 40 * t.h && Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > t.p[0] && q.a[0] <= xmax + 50).map(q => Math.round(q.a[0])))].sort((a, b) => a - b);
+    const xmax = Math.max(xR, ids[ids.length - 1].x + 1000), xmin = Math.min(xL, ids[0].x - 1000), y = yh;
+    const vx = [...new Set(segs.filter(q => Math.abs(Math.cos(q.ang)) < 0.02 && !/轴|AXIS|DOTE|标注|DIM/i.test(q.layer || '') && q.L < 40 * t.h && Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > xmin - 50 && q.a[0] <= xmax + 50 && Math.abs(q.a[0] - t.p[0]) > 1).map(q => Math.round(q.a[0])))].sort((a, b) => a - b);
     // 分区的边界取表格竖线；最外侧找不到竖线时以表格本身的范围为界（不能无限延伸，否则会管到表格以外的另一块屋面）
     let zones = ids.map(z => ({ id: z.id, x0: Math.max(-Infinity, ...vx.filter(v => v < z.x)), x1: Math.min(Infinity, ...vx.filter(v => v > z.x)) }));
     // 表格没画竖线（格子之间只靠轴线分开）：编号写在各自区段的正中，从最左一根轴线起，依次按“区段中点 = 文字中心”往右推出每段的右端，取最近的轴线
     if (!vx.length && ids.length >= 2) { const yP = t.p[1] + 15 * t.h; let ax = [];
-      for (const yy of [yP, t.p[1] + 40 * t.h, t.p[1] + 80 * t.h]) { const a = axisXAt(yy, t.p[0], xmax + 20000).sort((p, q) => p - q); if (a.length > ax.length) ax = a; }
+      for (const yy of [yP, t.p[1] + 40 * t.h, t.p[1] + 80 * t.h]) { const a = axisXAt(yy, xmin, xmax + 20000).sort((p, q) => p - q); if (a.length > ax.length) ax = a; }
       if (ax.length >= 3) { const zs = []; let a0 = ax.filter(x => x < ids[0].x).slice(-1)[0] ?? ax[0], ok = true;
         // 第一段的左端：文字中心左边、离中心最近、且右边能对上一根轴线的那根
         { const cands = ax.filter(x => x < ids[0].x); let best = null; for (const a of cands) { const b = 2 * ids[0].x - a; const sn = ax.reduce((p, q) => Math.abs(q - b) < Math.abs(p - b) ? q : p); const err = Math.abs(sn - b); if (!best || err < best.err - 1 || (Math.abs(err - best.err) <= 1 && a < best.a)) best = { a, err }; } if (best) a0 = best.a; }
         for (let i = 0; i < ids.length; i++) { const b0 = 2 * ids[i].x - a0, b = ax.reduce((p, q) => Math.abs(q - b0) < Math.abs(p - b0) ? q : p);
           const nx = ids[i + 1]?.x; if (b <= a0 || Math.abs(b - b0) > 0.35 * (b0 - a0) + 2000 || (nx !== undefined && b >= nx)) { ok = false; break; } zs.push({ id: ids[i].id, x0: a0, x1: b }); a0 = b; }
         if (ok) zones = zs; } }
-    for (const z of zones) { if (!isFinite(z.x1)) z.x1 = Math.max(ext, z.x + 1000); if (!isFinite(z.x0)) z.x0 = t.p[0]; }
+    // 表格自己的竖线只有外框、格子是轴线穿过表格分开的（几个编号落进同一区）：按轴线分格，写了编号的格归该编号；
+    //   空格归左右最近的有编号格，但写在表格最两头那一格的编号（端跨单独定义）只管它自己那一格
+    if (vx.length && ids.length >= 2 && zones.some((a, i) => zones.some((b, j) => j > i && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 1000))) {
+      const ax = axisXAt(y, xmin - 50, xmax + 50);
+      const bd = [...new Set([...vx, ...ax].map(v => Math.round(v / 10) * 10))].sort((a, b) => a - b);
+      const cells = []; for (let i = 0; i + 1 < bd.length; i++) if (bd[i + 1] - bd[i] > 1000) cells.push({ x0: bd[i], x1: bd[i + 1], id: null });
+      let ok = cells.length >= ids.length;
+      for (const z of ids) { const c = cells.find(c => z.x > c.x0 && z.x < c.x1); if (!c || (c.id && c.id !== z.id)) { ok = false; break; } c.id = z.id; }
+      if (ok) { const lab = cells.map((c, i) => c.id ? i : -1).filter(i => i >= 0), n = cells.length;
+        const ext = i => !(i === 0 || i === n - 1) || lab.length === 1;
+        for (let i = 0; i < n; i++) if (!cells[i].id) { let best = -1, bd2 = Infinity;
+          for (const j of lab) if (ext(j) && Math.abs(j - i) < bd2) { bd2 = Math.abs(j - i); best = j; }
+          if (best < 0) for (const j of lab) if (Math.abs(j - i) < bd2) { bd2 = Math.abs(j - i); best = j; }
+          cells[i].fill = cells[best].id; }
+        const zs = []; for (const c of cells) { const id = c.id || c.fill; const last = zs[zs.length - 1];
+          if (last && last.id === id) last.x1 = c.x1; else zs.push({ id, x0: c.x0, x1: c.x1 }); }
+        zones = zs; } }
+    for (const z of zones) { if (!isFinite(z.x1)) z.x1 = Math.max(xR, z.x + 1000); if (!isFinite(z.x0)) z.x0 = xL; }
     // 分区表编号下一格写的截面是“2Z250X75X20X2.5”（两根拼）而构件表里这个编号是单根：这一区按两根拼的截面算（另起一个编号“WLT1(2Z…)”）
     for (const z of zones) { const base = specMap.get(z.id)?.[0]; if (!base?.spec || (base.spec.mult || 1) > 1) continue;
       const u = texts.find(u => u.p[1] < t.p[1] - 0.5 * t.h && u.p[1] > t.p[1] - 4 * t.h && textCenter(u)[0] > z.x0 && textCenter(u)[0] < z.x1 && /^\s*[2-4]\s*[ZC\[]/i.test(u.text || ''));
@@ -1629,7 +1655,7 @@ export function analyze(db, opt = {}) {
     // 同一分区表中“搭接长度”行：每个分区内的数字之和 = 该区每跨檩条增加长度
     const lapHdr = texts.find(u => /搭接长度$/.test(u.text.replace(/\s/g, '')) && u.text.replace(/\s/g, '').length <= 8 && Math.abs(u.p[0] - t.p[0]) < 5 * t.h && Math.abs(u.p[1] - t.p[1]) < 12 * t.h);
     if (lapHdr) for (const u of texts) {
-      if (Math.abs(u.p[1] - lapHdr.p[1]) > lapHdr.h * 0.8 || u.p[0] <= lapHdr.p[0] || u.p[0] > xmax) continue;
+      if (Math.abs(u.p[1] - lapHdr.p[1]) > lapHdr.h * 0.8 || u === lapHdr || u.p[0] <= xmin || u.p[0] > xmax || (xR > t.p[0] ? u.p[0] <= lapHdr.p[0] : u.p[0] >= lapHdr.p[0])) continue;
       const nums = (u.text.match(/\d{2,4}/g) || []).map(Number); if (!nums.length) continue;
       const cx = textCenter(u)[0]; const z = zones.find(z => cx > z.x0 && cx < z.x1); if (!z) continue;
       const v = u.text.includes('/') ? nums.reduce((a, b) => a + b, 0) : Math.max(...nums); // “550/550”=两端各搭接
@@ -1760,6 +1786,24 @@ export function analyze(db, opt = {}) {
   const tieOk = r => !tieSet.has(r.layer) || hitsPur(r);
   // 洞口图层（HOLE_PM 这类，墙面开洞/门窗洞的轮廓线）、图名下划线图层上没编号的线不是构件，不按“未注明”规格计（窗柱、窗梁另有自己的线）
   const notMemberLy = l => /HOLE|洞口|图名/i.test(l || '');
+  // 系杆层上一排排挨得很近（间距 ≤2.5 m、≥4 根、等长平行）又都没编号的线：系杆是一跨一根沿柱列布置的，这种成束的线是画在系杆层上的
+  //   雨篷檩条（屋面平面里顺手画出的雨篷）；另有雨篷檩条布置图时，雨篷檩条在那张图算，这里不再按系杆推断编号，免得重复
+  const canopyPurPlan = titles.some(t => /雨[蓬篷棚]/.test(t.text) && /檩条/.test(t.text));
+  const tieBundle = new Set(); let canopyBundleId = null;
+  if (canopyPurPlan) { const cand = runs.filter(r => !r.labels.length && !r.isArc && /系杆|XG/i.test(r.layer) && r.len >= 3000);
+    const byK = new Map(); for (const r of cand) { const k = r.layer + '|' + (r.viewTitle?.text || '') + '|' + Math.round(((r.ang % Math.PI) + Math.PI) % Math.PI * 20); (byK.get(k) || byK.set(k, []).get(k)).push(r); }
+    const ov = (a, b) => Math.min(a.t1, b.t1) - Math.max(a.t0, b.t0) > 0.5 * Math.min(a.len, b.len);
+    for (const list of byK.values()) for (const r of list) {
+      const rs = [...new Set(list.filter(q => ov(r, q) && Math.abs(q.rho - r.rho) <= 10000).map(q => Math.round(q.rho / 50) * 50))].sort((x, y) => x - y);
+      const i0 = rs.indexOf(Math.round(r.rho / 50) * 50); if (i0 < 0) continue; let lo = i0, hi = i0;
+      while (lo > 0 && rs[lo] - rs[lo - 1] >= 300 && rs[lo] - rs[lo - 1] <= 2500) lo--;
+      while (hi + 1 < rs.length && rs[hi + 1] - rs[hi] >= 300 && rs[hi + 1] - rs[hi] <= 2500) hi++;
+      if (hi - lo + 1 >= 4) tieBundle.add(r); }
+    // 编号取雨篷檩条分区表里管得最长的那一区（一般跨的标准檩条）
+    const cz = strips.filter(st => /雨[蓬篷棚]/.test(st.title?.text || '')).flatMap(st => st.zones).filter(z => specMap.has(z.id)).sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0];
+    canopyBundleId = cz ? cz.id : null;
+    if (tieBundle.size) { const tt = [...new Set([...tieBundle].map(r => r.viewTitle?.text).filter(Boolean))];
+      warnings.push(`「${tt.join('、')}」系杆图层上有 ${tieBundle.size} 段没编号、间距不到 2.5 m 成束平行的线：系杆是一跨一根沿柱列布置的，这种成束的线是平面里画出的雨篷檩条，不按系杆算；${canopyBundleId ? `按雨篷檩条布置图的标准檩条 ${canopyBundleId} 计入（推算）。如果雨篷檩条布置图画的就是这几处雨篷，会重复，请核对` : '图上没找到雨篷檩条编号，没计入，请补规格'}`); } }
   const unlabeled = zoneBack.concat(runs.filter(r => !r.labels.length && !notMemberLy(r.layer) && tieOk(r) && (r.len >= 1000 || (r.sty && r.len >= 300 && legendSty.has(r.layer + '|' + r.sty))) && !(r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)))?.detail && !dupOfLabeled(r)).flatMap(r => {
     const zs = zoneSplit(r);
     let zExtra = [], zCov = 0;
@@ -1803,6 +1847,7 @@ export function analyze(db, opt = {}) {
     // 图中写明“××，未注明均为WL1”：图层名与说明里的构件类型一致（如屋面檩条层）时，没标编号的线按该编号，属于图上明确的说明，不是推算
     let explicit = false;
     if (df?.id && (df === styDf || dfMatch(df, r.layer))) { inferId = df.id; explicit = true; }
+    if (tieBundle.has(r)) { if (!canopyBundleId) return extra; return [...extra, { len: remLen, layer: r.layer, sheet: sh, title: tt, def: null, inferId: canopyBundleId, canopyB: true, p0: r.pt(r.t0), p1: r.pt(r.t1) }]; }
     return [...extra, { len: remLen, layer: r.layer, sheet: sh, title: tt, def: df, inferId, explicit, p0: r.pt(r.t0), p1: r.pt(r.t1) }];
   }));
 
@@ -2525,7 +2570,7 @@ export function analyze(db, opt = {}) {
   //   ③ 端轴以外的外挑梁（山墙雨篷梁）：平面图同一端画了好几根同样长短、没写截面的线 → 本立面这根照计，
   //      其余各根按本立面的截面推算（待确认）；剖面图里配的拉杆（圆管）每根外挑梁一根，也按推算列出
   function secMembers({ SEC, lvl, depthOk, fsegs, frameTitles, fLab, secLeader }) {
-    const NUMRE = /^\d{1,3}$/, LETRE = /^(\d+\/)?[A-Z]{1,2}$/, GRIDRE = /^\s*((?:\d+\/)?[A-Z]{1,2}|\d{1,3})\s*轴/;
+    const NUMRE = /^\d{1,3}$/, LETRE = /^(\d+\/)?[A-Z]{1,2}$/, GRIDRE = /^\s*((?:\d+\/)?[A-Z]{1,2}|\d{1,3})(?:\s*[、,，]\s*(?:(?:\d+\/)?[A-Z]{1,2}|\d{1,3}))*\s*轴/; // “B、F轴柱间支撑…”几根轴线合用一张立面：按第一根轴线认网格，根数倍数另按图名算
     const cands = titles.filter(t => !t.detail && /立面|剖面/.test(t.text) && GRIDRE.test(t.text) && !/檩条|墙梁|墙面|屋面|女儿墙/.test(t.text) && !frameTitles.includes(t));
     // 没有“X轴立面”也要往下走：柱上另加的截面（④）也可能写在刚架立面里
     const viewTexts = new Map(); for (const t of texts) { const tt = titleOf(t.p); if (!tt) continue; (viewTexts.get(tt) || viewTexts.set(tt, []).get(tt)).push(t); }
@@ -3157,7 +3202,9 @@ export function analyze(db, opt = {}) {
     const planCnt = new Map(), inPlan = new Set();
     const medH = (() => { const hs = texts.filter(t => BID.test((t.text || '').trim()) && isBasePlan(titleOf(t.p))).map(t => t.h || 0).sort((a, b) => a - b); return hs.length ? hs[Math.floor(hs.length / 2)] : 0; })();
     // 工字钢型号（I10、I12a，柱脚抗剪键）不是柱脚编号
-    for (const t of texts) { const s0 = (t.text || '').trim(); if (!BID.test(s0) || /^M\s*\d{2}$/i.test(s0) || /^I\s*\d{1,2}[abc]?$/i.test(s0) || specMap.has(s0) || isIdText(s0) && specMap.has(s0.replace(/\s/g, ''))) continue;
+    // 柱脚编号旁边的抗剪键“-120X30”被当成了这个编号的规格（构件表里冒出一条“ZJ13 = -120X30 钢板”）：只有钢板规格的柱脚编号仍按柱脚算
+    const plateOnly = id => { const es = specMap.get(id); return !!es && /^(ZJ|JZ|DJ|ZD)/i.test(id) && es.every(e => (e.spec?.kind || parseSpec(typeof e.spec === 'string' ? e.spec : e.spec?.text)?.kind) === 'PL'); };
+    for (const t of texts) { const s0 = (t.text || '').trim(); if (!BID.test(s0) || /^M\s*\d{2}$/i.test(s0) || /^I\s*\d{1,2}[abc]?$/i.test(s0) || specMap.has(s0) && !plateOnly(s0) || isIdText(s0) && specMap.has(s0.replace(/\s/g, '')) && !plateOnly(s0.replace(/\s/g, ''))) continue;
       let tt = titleOf(t.p);
       // 柱脚平面中间插画的小详图会抢走半排柱脚编号：同一行（或同一列）≥4 个同类编号里有归到柱脚平面的，整排都归柱脚平面
       if (!isBasePlan(tt)) { const h0 = t.h || 300, pre0 = s0.replace(/[\d\s\-－_]+[A-Za-z]?$/, '');
@@ -3168,7 +3215,7 @@ export function analyze(db, opt = {}) {
       const k = nid(s0); const v = planCnt.get(k) || planCnt.set(k, { n: 0, title: tt.text, raw: s0, h: t.h, sheet: sheetOf(t.p) }).get(k); v.n++; inPlan.add(t); }
     // 详图编号：同名、不在柱脚平面里、字最大的那个
     const caps = [];
-    for (const [k, v] of planCnt) { if (labels.some(l => nid(l.id) === k) || estNoSpec.has(v.raw)) continue;
+    for (const [k, v] of planCnt) { if (labels.some(l => nid(l.id) === k && !plateOnly(l.id)) || estNoSpec.has(v.raw)) continue;
       // 同一编号在立面/支撑图里也标了（如柱间支撑 ZC1 也画在柱脚平面上）：是构件，不是柱脚
       if (texts.filter(t => nid((t.text || '').trim()) === k && /立面|支撑/.test(titleOf(t.p)?.text || '')).length >= 2) continue; const c = texts.filter(t => nid((t.text || '').trim()) === k && !inPlan.has(t) && Math.abs(Math.sin(t.rot || 0)) < 0.1).sort((a, b) => b.h - a.h)[0]; /* 详图编号：平面里已数过的那些编号以外、字最大的那个（详图常画在柱脚平面图框里，不能按图名排除） */ if (c) caps.push({ k, v, t: c }); }
     if (caps.length) {
@@ -3231,7 +3278,12 @@ export function analyze(db, opt = {}) {
         const mt2 = mt ? null : texts.filter(t => /^\s*\d{0,2}\s*[-×xX*]?\s*M\s*\d{2}\s*$/.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h && ctxOk(t))
           .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
         const m = mt ? MTX.exec(mt.text) : mt2 ? [null, /M\s*(\d{2})/.exec(mt2.text)[1]] : null;
-        baseAnchors.push({ id: c.v.raw, k: c.k, cap: [Math.round(c.t.p[0]), Math.round(c.t.p[1]), Math.round(c.t.h)], bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2] || m[3]) : null, dText: mt?.text || mt2?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
+        // 详图里没写锚栓直径、只写了“垫板孔d=35”：按孔径反推（孔径比锚栓大 1~6mm，取最接近的常用规格 M33）
+        let mh = null; if (!m) { const ht = texts.filter(t => /垫板.{0,4}孔\s*d\s*0?\s*[=＝]\s*\d{2}/i.test(t.text || '') && sheetOf(t.p) === sheetOf(c.t.p) && Math.abs(t.p[0] - c.t.p[0]) < 18 * h && t.p[1] - c.t.p[1] > -2 * h && t.p[1] - c.t.p[1] < 30 * h)
+            .sort((a, b) => dist(a.p, [cx, cy]) - dist(b.p, [cx, cy]))[0];
+          if (ht) { const hd = +/孔\s*d\s*0?\s*[=＝]\s*(\d{2}(?:\.\d)?)/i.exec(ht.text)[1]; const ds = [20, 22, 24, 27, 30, 33, 36, 39, 42, 45, 48, 52, 56, 60, 64].filter(d0 => hd - d0 >= 1 && hd - d0 <= 6).sort((a, b) => (hd - a) - (hd - b));
+            if (ds.length) mh = { d: ds[0], text: ht.text.trim() + `（按孔径推 M${ds[0]}）` }; } }
+        baseAnchors.push({ id: c.v.raw, k: c.k, cap: [Math.round(c.t.p[0]), Math.round(c.t.p[1]), Math.round(c.t.h)], bases: c.v.n, holes: top.length, d: m ? +(m[1] || m[2] || m[3]) : mh ? mh.d : null, dText: mt?.text || mt2?.text || mh?.text || '', title: c.v.title, detail: c.t.text, layer: top[0].layer }); }
       // 详图编号下面（或后面）括号里写的另一个编号，如“ZJ18”下面一行“(ZJ19)”、“ZJ18(ZJ19)”：ZJ19 没有自己的详图，用 ZJ18 的详图（孔数、规格都一样）
       { const hasOwn = new Set(caps.map(c => c.k));
         for (const [k, v] of planCnt) { if (hasOwn.has(k) || labels.some(l => nid(l.id) === k) || estNoSpec.has(v.raw)) continue;
