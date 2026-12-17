@@ -41,7 +41,8 @@ export function parseSpec(raw) {
   let m = /^([2-4])\s*(?=[C\[LZ\u3014∠]|槽钢|角钢)(.+)$/i.exec(t0.replace(/\s+/g, ''));
   if (m) { const one = parseSpec1(m[2]); if (one) { const k = +m[1]; return Object.assign({}, one, { text: cleanText(raw).trim(), mult: k, A: one.A * k, wPerM: one.wPerM * k, sPerM: one.sPerM * k }); } }
   // “Φ32X2.5+Φ12”（撑杆=套管+拉条）等用“+”连起来的组合：各部分都能识别时，单重、面积相加
-  if (/\+/.test(t0)) { const parts = t0.split('+').map(x => parseSpec1(x)); if (parts.length > 1 && parts.every(Boolean)) {
+  //   构件表里的十字柱“十字 H600x350x16x20+H500x300x16x20”（主 H + 另一向剖开的 H）：去掉“十字”前缀后同样按两部分相加
+  if (/\+/.test(t0)) { const parts = t0.replace(/^(十字形?柱?|十字型柱)\s*[:：]?\s*(?=(?:WH|BH|H)\s*\d)/i, '').split('+').map(x => parseSpec1(x)); if (parts.length > 1 && parts.every(Boolean)) {
     const r = { kind: 'SUM', dims: { parts }, text: cleanText(raw).trim(), A: 0, wPerM: 0, sPerM: 0 }; for (const q of parts) { r.A += q.A; r.wPerM += q.wPerM; r.sPerM += q.sPerM; } return r; } }
   return parseSpec1(t0);
 }
@@ -50,13 +51,13 @@ function parseSpec1(raw) {
   let s = cleanText(raw).replace(/\s+/g, '').replace(/[×X*＊xX]/g, 'x')
     .replace(/mm/gi, '').replace(/^(普通|热轧|热扎|冷弯)(?=槽钢|角钢|工字钢|H型钢)/, '').replace(/^(焊接)?(箱型|箱形)(截面)?(钢柱|柱|钢梁|梁)?[:：]?(?=\d)/, '□').replace(/^(方管|方钢管)[:：]?B(?=\d)/, '□') // “箱型柱400x400x16x16”“方管B200x10”
     .replace(/^(十字柱|十字形柱|十字型柱|T形柱|T型柱)[:：]/i, '') // “十字柱：H400x350x8x18”：十字柱的主 H（另加的“+H…”单独算）
-    .replace(/^(矩形管|方管|方钢管|钢管|圆管|圆钢|角钢|槽钢)[:：]?/, (m, k) => k + ':')
+    .replace(/^(矩形钢管|矩形管|方管|方钢管|钢管|圆管|圆钢|角钢|槽钢)[:：]?/, (m, k) => k + ':')
     .replace(/[（(]Q\d{3}[A-Z]?[)）]/g, '').replace(/[（(][A-Za-z][A-Za-z.\s]*[)）]$/, ''); // “Φ12圆钢(Bar)”：括号里的英文名称
   // “圆钢Φ25”“钢管Φ165x3”“角钢L90x6”：名称后面又写了截面符号，去掉名称只按符号认
   s = s.replace(/^(?:圆钢|钢管|圆管):(?=[Φφ Ø])/, '').replace(/^角钢:(?=[L∠])/, '');
   const num = '(\\d+(?:\\.\\d+)?)';
   let m, r = null;
-  const prefixTube = /^(矩形管|方管|方钢管):/;
+  const prefixTube = /^(矩形钢管|矩形管|方管|方钢管):/;
   if ((m = s.match(/^(?:\[|槽钢:?[\[\u3014]?|\u3014)(\d+(?:\.\d)?[abc]?)$/i)) && CH_TAB[m[1].toLowerCase()]) {
     const [h, b, d, w] = CH_TAB[m[1].toLowerCase()];
     r = { kind: 'CH', dims: { h, b, d, w } };
@@ -774,7 +775,9 @@ export function analyze(db, opt = {}) {
   const droppedRows = []; // 被丢掉的行：若它们自己排成一整列（另一张表，如节点选用表），编号文字仍是表格内容，不能当成图上的标注
   for (const [id, arr] of specMap) {
     if (arr.length < 2 || !arr.some(a => a.name || a.mat)) continue;
-    const keep = arr.filter(a => a.name || a.mat || a.remark === '编号与规格写在同一处');
+    // 编号正上方（同一列）有“构件编号/编号”表头的，是正经表格行（材质栏离得远、没读到材质也一样），不丢
+    const inTable = a => { const h = a.spec?._h || 300; return a.p && texts.some(u => /^\s*(构件)?编号\s*$/.test(u.text || '') && Math.abs(u.p[0] - a.p[0]) < 3 * h && u.p[1] > a.p[1] && u.p[1] - a.p[1] < 30 * h); };
+    const keep = arr.filter(a => a.name || a.mat || a.remark === '编号与规格写在同一处' || inTable(a));
     for (const a of arr) if (!keep.includes(a)) droppedRows.push(a);
     specMap.set(id, keep);
   }
@@ -842,7 +845,7 @@ export function analyze(db, opt = {}) {
   };
   // 改版说明（“20250507修正立面定位，和柱脚平面布置图匹配”，常写在修改图层、字很大）不是图名
   const REVNOTE = t => /^\s*(19|20)\d{6}/.test(t.text) || /修改|修订|REV|版次/i.test(t.layer || '') || /修正|更改|修改|调整|增加|删除|匹配|相符/.test(t.text);
-  const titles = texts.filter(t => TITLE_RE.test(t.text) && t.h >= 300 && t.text.length <= 30 && !REVNOTE(t) && !/说明|详见|见|按|未注明|均为|应/.test(t.text) && !/^\s*[\d一二三四五六七八九十]+\s*([、．,，)）]|\.(?!\d))/.test(t.text))
+  const titles = texts.filter(t => TITLE_RE.test(t.text) && t.h >= 300 && t.text.length <= 30 && !REVNOTE(t) && !/说明|详见|见|按|未注明|均为|应/.test(t.text) && (!/^\s*[\d一二三四五六七八九十]+\s*([、．,，)）]|\.(?!\d))/.test(t.text) || /^\s*[\dA-Z\/]+(\s*[、,，]\s*[\dA-Z\/]+)+\s*轴/.test(t.text))) // “14、19轴墙面檩条布置图”是几根轴线合用一张图，不是编号说明
     .map(t => mergeTitle(t));
   // 节点/示意/详图的图名：它们下方的线是节点大样，不当作无编号构件
   const DETAIL_RE = /(示意图|.{2,}节点图?|构件图|详图|大样图?)[一二三四五六七八九十\d]*(\(.{1,4}\)|（.{1,4}）)?$/; // “梯梁与钢梁连接节点”“柱间支撑节点一”这类节点名也算
@@ -3739,10 +3742,19 @@ export function analyze(db, opt = {}) {
       if (par.length) secParent[tt.text] = [...new Set(par)]; } }
   // 7.996) 楼板说明：平面图图名正下方（或图内）写了“楼板厚度150mm / 组合楼板 / 楼承板 / 压型钢板”的，这张图的梁上有混凝土楼板，梁上要算栓钉
   const slabViews = [];
-  { const SLAB = /楼板厚|板厚\s*[:：]?\s*\d|组合楼板|楼承板|压型钢板|现浇(钢筋)?混凝土(楼)?板|混凝土楼板/;
-    for (const t of titles) { if (t.detail || !/平面|布置/.test(t.text) || /屋面|立面|剖面|檩条|支撑|柱脚|锚栓|地脚螺栓|预埋螺栓|基础|荷载/.test(t.text)) continue; const h = t.h || 500;
-      const hit = texts.find(x => SLAB.test(x.text || '') && ((x.p[1] < t.p[1] - 0.2 * h && x.p[1] > t.p[1] - 6 * h && x.p[0] > t.p[0] - 3 * h && x.p[0] < t.p[0] + 25 * h) || titleOf(x.p) === t));
-      if (hit) slabViews.push({ text: t.text, bldg: t.bldg || '', note: (hit.text || '').trim().slice(0, 30) }); } }
+  //   “XX梁平面布置图”下方单独一块“楼板说明: / 板厚100mm”（离图名稍远，常在图名右下）也算；“重载屋面…梁平面布置图”写了板厚的是混凝土屋面板，同样算
+  { const SLAB = /楼板厚|板厚\s*[:：]?\s*\d|组合楼板|楼承板|压型钢板|现浇(钢筋)?混凝土(楼)?板|混凝土楼板|楼板说明/;
+    const planT = titles.filter(t => !t.detail && /平面|布置/.test(t.text));
+    const nearestPlan = x => { let b = null, bd = Infinity; for (const u of planT) { const dy = u.p[1] - x.p[1], dx = x.p[0] - u.p[0]; if (dy < -80 * (u.h || 500) || dy > 20 * (u.h || 500) || Math.abs(dx) > 300 * (u.h || 500)) continue; /* 平面图画在图名上方（说明常写在图内），或说明在图名右下 */ const d = Math.hypot(dx, dy); if (d < bd) { bd = d; b = u; } } return b; };
+    for (const t of titles) { if (t.detail || !/平面|布置/.test(t.text) || /立面|剖面|檩条|支撑|柱脚|锚栓|地脚螺栓|预埋螺栓|基础|荷载/.test(t.text) || (/屋面/.test(t.text) && !/梁平面/.test(t.text))) continue; const h = t.h || 500;
+      const hit = texts.find(x => SLAB.test(x.text || '') && ((x.p[1] < t.p[1] - 0.2 * h && x.p[1] > t.p[1] - 6 * h && x.p[0] > t.p[0] - 3 * h && x.p[0] < t.p[0] + 25 * h) || titleOf(x.p) === t || (/梁平面/.test(t.text) && nearestPlan(x) === t)));
+      if (hit) slabViews.push({ text: t.text, bldg: t.bldg || '', note: (hit.text || '').trim().slice(0, 30) }); }
+    // 楼板说明只写在同一区域的某一张平面上（如“办公区域12.900m标高梁平面”“重载屋面一底层柱平面”里写“此范围板厚100mm”）：
+    //   同一区域（图名去掉“底层/二层/4.330m标高/柱/梁平面布置图”后相同）的各层梁平面都有楼板
+    const zoneOf = x => (x || '').replace(/\s+/g, '').replace(/(底层|首层|[一二三四五六七八九十\d]+层)?([\d.]+m?标高)?(柱|梁|结构)?平面(布置)?图.*$/, '');
+    const zones = new Set(); for (const x of texts) { if (!SLAB.test(x.text || '')) continue; const u = nearestPlan(x); if (u) { const z = zoneOf(u.text); if (z.length >= 2) zones.add(z + '|' + (u.bldg || '')); } }
+    for (const t of titles) { if (t.detail || !/梁平面/.test(t.text) || slabViews.some(v => v.text === t.text && v.bldg === (t.bldg || '')) || !zones.has(zoneOf(t.text) + '|' + (t.bldg || ''))) continue;
+      slabViews.push({ text: t.text, bldg: t.bldg || '', note: `同区域（${zoneOf(t.text)}）平面里写了楼板说明/板厚` }); } }
   // 栓钉规则从图上读：直径（“栓钉Φ19”“M16栓钉”，或“剪力钉规格”表头下面那格“M16*100”“Φ19, h=90”）、间距（“2排@200”“剪力钉@250”）、
   //   排数（“2排@200”；栓钉详图只画“一排”→1 排；“一排”“二排”都画了又没写几排 → 按梁翼缘宽分）
   const stud = { d: null, s: null, rows: null, byWidth: false, src: [] };
@@ -3752,7 +3764,7 @@ export function analyze(db, opt = {}) {
       const below = texts.filter(x => x !== hd && Math.abs(x.p[0] - hd.p[0]) < 5 * h && x.p[1] < hd.p[1] && x.p[1] > hd.p[1] - 6 * h).sort((a, b) => b.p[1] - a.p[1]);
       const hit = below.find(x => /^\s*(?:Φ|φ|ф|%%c|M)\s*(1[0-9]|2[0-5])(?!\d)/i.test(x.text || '')); if (hit) { stud.d = +/(1[0-9]|2[0-5])/.exec(hit.text)[1]; stud.src.push(`${hd.text.trim()} ${hit.text.trim()}`.slice(0, 30)); break; } }
     for (const x of texts) { const s0 = x.text || ''; let m = /(\d)\s*排\s*@\s*(\d{2,3})(?!\d)/.exec(s0); if (m && stud.rows == null) { stud.rows = +m[1]; stud.s = +m[2]; stud.src.push(s0.trim().slice(0, 20)); }
-      m = /(?:栓钉|焊钉|剪力钉)\s*@\s*(\d{2,3})(?!\d)/.exec(s0); if (m && stud.s == null) { stud.s = +m[1]; stud.src.push(s0.trim().slice(0, 20)); } }
+      m = /(?:栓钉|焊钉|剪力钉)[^@\n]{0,16}@\s*(\d{2,3})(?!\d)/.exec(s0); /* “剪力钉@250”“栓钉Φ16x115@305” */ if (m && stud.s == null) { stud.s = +m[1]; stud.src.push(s0.trim().slice(0, 20)); } }
     const det = texts.filter(x => /(栓钉|焊钉|剪力钉).{0,6}(详图|大样|节点)/.test(x.text || '')), nb = det.flatMap(dt => texts.filter(x => dist(x.p, dt.p) < 15000));
     const has1 = nb.some(x => /^\s*(一排|单排)\s*$/.test(x.text || '')), has2 = nb.some(x => /^\s*(二排|两排|双排)\s*$/.test(x.text || ''));
     if (stud.rows == null) { if (has1 && has2) stud.byWidth = true; else if (has1) stud.rows = 1; else if (has2) stud.rows = 2; }
