@@ -3110,7 +3110,7 @@ export function analyze(db, opt = {}) {
         got.set(key, { L, k, len: f.len, spec: f.text, all: new Set([f.text]) }); }
       for (const o of got.values()) { const e = per.get(o.L) || per.set(o.L, { w: 0, specs: new Map(), lens: [], all: new Set() }).get(o.L); for (const x of o.all) e.all.add(x); const w = frameCnt[o.k] || 0; e.w += w; e.specs.set(o.spec, (e.specs.get(o.spec) || 0) + w); for (let i = 0; i < w; i++) e.lens.push(o.len); }
       if (wAll > 0) for (const l of pointLabels) { const tt = titleOf(l.t.p); if (!tt || tt.detail || !/平面|布置|结构(施工)?图/.test(tt.text) || /柱脚|锚栓|螺栓|基础|屋面/.test(tt.text) || !/(Z|柱)/.test(l.id)) continue;
-        const bs = (axPos.get(tt) || []); if (!bs.length) continue; const c0 = l.t.p, tol = Math.max(1500, 3 * (l.t.h || 300));
+        const bs = (axPos.get(tt) || []); if (!bs.length) continue; const c0 = leaderTip(l) || l.t.p, tol = Math.max(1500, 3 * (l.t.h || 300)); // 有引线的按引线指到的柱位
         let best = null; for (const v of new Set(bs.filter(b => /^[A-Z]{1,2}$/.test(b.v)).map(b => b.v))) { const ln = axLine(tt, v); if (!ln) continue; const d = Math.abs((ln.hz ? c0[1] : c0[0]) - ln.at); if (d < tol && (!best || d < best.d)) best = { v, d, hz: ln.hz }; }
         if (!best) continue; const e = per.get(best.v); if (!e || e.w < 0.9 * wAll) continue;
         // 编号一般写在柱旁边、用引线指过去：离数字轴线的容许距离取四分之一柱距（至少 1500）
@@ -3778,7 +3778,10 @@ export function analyze(db, opt = {}) {
     // 图名没写标高、只在图里写“未注明梁顶标高均为 x”的夹层/楼层图（“夹层结构施工图(一)(二)”）：按说明的标高排上下层，梁上起柱的起点取下层图里离那个位置最近的说明标高
     const noteLv = tt => { const vs = colNotes.filter(n => n.tt === tt).map(n => n.v); return vs.length ? Math.max(...vs) : undefined; };
     const lvT = tt => viewLevels[tt.text] !== undefined ? viewLevels[tt.text] : noteLv(tt);
-    const lvAt = (tt, q) => { if (viewLevels[tt.text] !== undefined) return viewLevels[tt.text]; const ns = colNotes.filter(n => n.tt === tt).sort((a, b) => dist(a.p, q) - dist(b.p, q)); return ns.length ? ns[0].v : undefined; };
+    // 离这个位置最近的两条说明写的标高不同、远近又差不多（第二近的不到最近的 2 倍远；狭长的区域说明常写在中段，离端部反而远）：分不清归哪条，取低的（柱更长，偏保守），并标出来
+    let lvAmb = null; const lvAt = (tt, q) => { lvAmb = null; if (viewLevels[tt.text] !== undefined) return viewLevels[tt.text]; const ns = colNotes.filter(n => n.tt === tt).sort((a, b) => dist(a.p, q) - dist(b.p, q)); if (!ns.length) return undefined;
+      const d0 = dist(ns[0].p, q), alt = ns.filter(n => n.v !== ns[0].v && dist(n.p, q) < 2 * d0); if (!alt.length) return ns[0].v;
+      const lo = Math.min(ns[0].v, ...alt.map(n => n.v)); lvAmb = [...new Set([ns[0].v, ...alt.map(n => n.v)])].sort((a, b) => a - b); return lo; };
     const plansL = titles.filter(t => !t.detail && /平面|布置|结构施工图/.test(t.text) && !/立面|剖面|详图|大样|节点|示意|柱脚|锚栓|基础|屋面/.test(t.text) && lvT(t) !== undefined);
     const byV = new Map(); for (const l of pointLabels) { if (!COLID.test(l.id)) continue; const tt = titleOf(l.t.p); if (tt && plansL.includes(tt)) (byV.get(tt) || byV.set(tt, []).get(tt)).push(l); }
     if (byV.size >= 2) {
@@ -3816,7 +3819,7 @@ export function analyze(db, opt = {}) {
         let onB = 0;
         for (const u of Lu) { if (uU.has(u)) continue; const su = sym.get(u), q = [su.c[0] - dx, su.c[1] - dy], tol = Math.max(100, 0.5 * su.w);
           let bb = null; for (const p of bms) { const d = segDist(q, { a: p.p0, b: p.p1 }); if (d <= tol && (!bb || d < bb.d)) bb = { p, d }; }
-          if (!bb) continue; const lvLo = lvAt(lo, bb.p.p0); if (lvLo === undefined || lvLo >= lvT(up) - 1) continue; onB++; const prev = best.get(u); if (!prev || lvLo > prev.lv) best.set(u, { lv: lvLo, below: lo.text, belowId: bb.p.id, onBeam: true }); }
+          if (!bb) continue; const lvLo = lvAt(lo, q), amb = lvAmb; if (lvLo === undefined || lvLo >= lvT(up) - 1) continue; onB++; const prev = best.get(u); if (!prev || lvLo > prev.lv) best.set(u, { lv: lvLo, below: lo.text, belowId: bb.p.id, onBeam: true, amb }); }
         colStackDbg.push({ up: up.text, lo: lo.text, dx, dy, paired: uU.size, onBeam: onB, upN: Lu.length, loN: Ll.length, upFree: Lu.filter(u => !uU.has(u)).map(u => ({ id: u.id, c: sym.get(u).c, w: sym.get(u).w })) });
       }
       for (const [u, b] of best) colStack.push({ id: u.id, p: u.t.p, title: titleOf(u.t.p)?.text, ...b });
