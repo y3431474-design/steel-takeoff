@@ -732,6 +732,22 @@ export function analyze(db, opt = {}) {
             spec = { kind: 'PL', dims: { w: W, t: th }, text: `${nmT}(展开${W}x${th})`, A, wPerM: A * RHO / 1e6, sPerM: 2 * W / 1000, est: true };
             remark = `截面见「${tt.text.trim()}」：大样上各段尺寸 ${ds.map(g => Math.round(g.val)).join('+')}=${W}mm 为展开宽，厚 ${th}mm，单重 ${(A * RHO / 1e6).toFixed(2)} kg/m（按大样推算，请核对）`;
             if (!name) name = /檩/.test(nmT) ? '屋面檩条' : nmT; } } } }
+    // 参数式构件表（表头分栏写 h、b1、b2、c1、c2、t，各行只填数字，如“EP* 构件表”的檐口檩条）：按表头对上每格数字，
+    //   展开宽 = h + 各翼缘宽 + 各卷边宽（只写 b、c 的按两侧相同），单重 = 展开宽 × t × 7.85（不扣弯角，按表计）
+    if (!spec) { const H0 = t.h || 500;
+      const hdr = texts.filter(u => u.p[1] > t.p[1] && u.p[1] - t.p[1] < 12 * H0 && u.p[0] > t.p[0] - 2 * H0 && u.p[0] - t.p[0] < 40 * H0 && /^\s*[hHbBcCtT]\d?\s*$/.test(u.text || ''));
+      const keys = new Map(); for (const u of hdr) { const k = u.text.trim().toLowerCase(); const o = keys.get(k); if (!o || u.p[1] < o.p[1]) keys.set(k, u); }
+      if (keys.has('h') && keys.has('t') && [...keys.keys()].some(k => /^b/.test(k)) && keys.size >= 4) {
+        const cx = u => textCenter(u)[0], val = {};
+        const nums = texts.filter(u => Math.abs(textCenter(u)[1] - tc) < 0.75 * Math.max(t.h, u.h) && u.p[0] > t.p[0] && u.p[0] - t.p[0] < 40 * H0 && /^\s*\d+(\.\d+)?\s*$/.test(u.text || ''));
+        for (const u of nums) { let bk = null, bd = Infinity; for (const [k, hu] of keys) { const d = Math.abs(cx(hu) - cx(u)); if (d < bd) { bd = d; bk = k; } } if (bk && bd < 2.5 * H0 && val[bk] === undefined) val[bk] = +u.text.trim(); }
+        const bs = Object.keys(val).filter(k => /^b/.test(k)).map(k => val[k]), cs = Object.keys(val).filter(k => /^c/.test(k)).map(k => val[k]);
+        const th = val.t, hh = val.h;
+        if (th > 0 && th < 30 && hh > 50 && bs.length) { const B2 = bs.length === 1 ? [bs[0], bs[0]] : bs, C2 = cs.length === 1 ? [cs[0], cs[0]] : cs;
+          const W = hh + B2.reduce((a, b) => a + b, 0) + C2.reduce((a, b) => a + b, 0), A = W * th;
+          const isZ = B2.length === 2 && B2[0] !== B2[1] || /Z|斜卷边/.test(name + row.map(u => u.text).join(''));
+          spec = { kind: 'PL', dims: { w: W, t: th }, text: `${isZ ? 'Z' : 'C'}${hh}x${B2.join('/')}x${C2.join('/') || 0}x${th}`, A, wPerM: A * RHO / 1e6, sPerM: 2 * W / 1000 };
+          remark = (remark ? remark + '；' : '') + `参数式构件表：h${hh}、b ${B2.join('/')}、c ${C2.join('/') || '无'}、t${th}，展开宽 ${W}mm，单重 ${(A * RHO / 1e6).toFixed(2)} kg/m`; } } }
     if (!spec) continue;
     if (bare && !BARE_NM.test(name)) continue;
     // “M27”“M33”这类螺栓/锚栓直径（标准直径系列）不是构件编号；同一行写明了构件名称（埋件、门、梁、柱、支撑……）时才当编号
@@ -766,8 +782,9 @@ export function analyze(db, opt = {}) {
     } }
   // 图上直接写在一起的“XG  Φ140x5.0”“ZC L75x5”：编号+规格写在同一段文字里，也作为构件表条目（系杆、支撑、撑杆、隅撑常这样标）
   const PRE = { XG: '系杆', ZC: '支撑', SC: '水平支撑', CG: '撑杆', YC: '隅撑', LG: '系杆', GC: '支撑' };
-  //   也认“GZ1:箱型柱400x400x16x16(Q355B)”这种“编号：名称+规格”的说明写法（平台柱、楼梯柱常这样注在平面图下方）
-  for (const t of texts) { const m = /^\s*([A-Z]{1,3}\d{0,2}[a-z]?)(?:\s*[:：]\s*|\s{1,})(.+?)\s*$/.exec(t.text || ''); if (!m) continue; const sp = parseSpec(m[2]); if (!sp) continue;
+  //   也认“GZ1:箱型柱400x400x16x16(Q355B)”这种“编号：名称+规格”的说明写法（平台柱、楼梯柱常这样注在平面图下方），
+  //   以及图注里带序号的“2.GZ2:箱型柱200x200x8x8(Q355B)”“4.GKZ1为H450x350x12x20”
+  for (const t of texts) { const m = /^\s*(?:\d{1,2}\s*[.、．]\s*)?([A-Z]{1,3}\d{0,2}[a-z]?)(?:\s*[:：]\s*|\s*(?:均为|采用|为)\s*|\s{1,})(.+?)\s*$/.exec(t.text || ''); if (!m) continue; const sp = parseSpec(m[2]); if (!sp) continue;
     const id = m[1]; if (specMap.has(id) && specMap.get(id).length) continue; const nm = PRE[id.replace(/\d.*$/, '')] || ((/^\s*((?:焊接)?[一-龥]{1,6}?(?:柱|梁))/.exec(m[2]) || [])[1] || '');
     specMap.set(id, [{ spec: sp, mat: '', name: nm, remark: '编号与规格写在同一处', sheet: sheetOf(t.p), p: t.p }]); }
   // 同一编号既有“编号|名称|规格|材质”完整的表格行，又有只是“编号 … 规格”碰巧排在一条水平线上的（平面图上相邻两个标注）：
@@ -878,16 +895,21 @@ export function analyze(db, opt = {}) {
     if (m) { const sp = parseSpec(m[2]); if (sp) defaults.push({ what: m[1], spec: sp, p: t.p, sheet: sheetOf(t.p), text: t.text }); continue; }
     // “表示屋面檩条，未注明均为WL1”：未注明的线按构件表里的这个编号
     // “表示墙面檩条，未注明均为QL1”“未注明檩条为CQL1”“未注明的檩条均为 WLT1”：构件类型写在“未注明”前面或后面都认
-    const m2x = t.text.match(/(?:表示)?(.{0,8}?)[，,]?\s*[未为]注明(?:的)?(.{0,6}?)(?:均为|均是|都为|都是|为|是)\s*([A-Z]{1,4}-?\d{1,3}[a-z]?)\b/);
-    const m2 = m2x && [m2x[0], m2x[1] || m2x[2], m2x[3]];
+    const m2x = t.text.match(/(?:表示)?(.{0,8}?)[，,]?\s*[未为]注明(?:的)?(.{0,6}?)(?:均为|均是|都为|都是|为|是)\s*([A-Z]{1,4}-?\d{1,4}[a-z]?)\b/);
+    // 图注序号“2.未注明钢梁均为GL3015”的“2.”不是构件类型；编号允许 4 位数字（GL3015 = 300 高 150 宽的梁）
+    const m2w = m2x && (m2x[1] || '').replace(/^\s*\d{1,2}\s*[.、．]\s*/, '');
+    const m2 = m2x && [m2x[0], m2w || m2x[2], m2x[3]];
     // 图例“表示拉条LT”“表示隅撑YC”：这一类线（同名图层）都是该编号
     const m3 = !m2 && /^\s*表示(.{1,6}?)\s*([A-Z]{1,4}\d{0,3}[a-z]?)\s*$/.exec(t.text);
     if (m3 && specMap.has(m3[2])) { const sh = sheetOf(t.p); const a = specFor(m3[2], sh); defaults.push({ what: m3[1], id: m3[2], spec: a.spec, p: t.p, h: t.h, sheet: sh, text: t.text, legend: true }); continue; }
-    if (m2 && specMap.has(m2[2])) { const sh = sheetOf(t.p); const a = specFor(m2[2], sh); defaults.push({ what: m2[1], id: m2[2], spec: a.spec, p: t.p, h: t.h, sheet: sh, text: t.text, leg: /^\s*表示/.test(t.text) }); }
+    // 写在某个视图图名正下方的图注（“注：1.未注明的梁顶面标高…  2.未注明钢梁均为GL3015”）只管这个视图，同一张图纸上别的视图不用它
+    const under = m2 && !/^\s*表示/.test(t.text) ? titles.filter(u => !u.detail && u.p[1] > t.p[1] && u.p[1] - t.p[1] < 6 * u.h && Math.abs(u.p[0] - t.p[0]) < 15 * u.h).sort((a, b) => Math.hypot(a.p[0] - t.p[0], a.p[1] - t.p[1]) - Math.hypot(b.p[0] - t.p[0], b.p[1] - t.p[1]))[0] : null;
+    if (m2 && specMap.has(m2[2])) { const sh = sheetOf(t.p); const a = specFor(m2[2], sh); defaults.push({ what: m2[1], id: m2[2], spec: a.spec, p: t.p, h: t.h, sheet: sh, text: t.text, leg: /^\s*表示/.test(t.text), under }); }
   }
   // 说明/图例里的构件类型与图层名是否一致（“屋面檩条”↔檩条层，“拉条”↔拉条系杆层）
   const dfMatch = (df, layer) => { const w = (df.what || '').replace(/表示|[，,]/g, ''); const kw = w.replace(/屋面|墙面/, '').slice(0, 2) || '檩';
-    return layer.includes(kw) || (w && layer.includes(w)) || (/檩/.test(w) && /檩|PURLIN/i.test(layer) && !/撑|拉|BRAC|ROD|TIE|SAG/i.test(layer)); };
+    return layer.includes(kw) || (w && layer.includes(w)) || (/梁$/.test(w) && !/檩|墙梁/.test(w) && /梁|BEAM/i.test(layer) && !/檩|墙梁|PURLIN/i.test(layer)) || // “未注明钢梁均为GL3015”：钢梁/次梁说明管梁图层（主梁、次梁层）
+       (/檩/.test(w) && /檩|PURLIN/i.test(layer) && !/撑|拉|BRAC|ROD|TIE|SAG/i.test(layer)); };
   // 图例样线：“表示拉条LT”“表示撑杆CG”左边画的那一小段线。同一图层上不同图例的样线线型/颜色不同（如虚线=拉条、实线=撑杆）时，
   //   图上的线按线型/颜色归到对应图例（只认图例里真的画了样线、而且样线能区分的图层）
   const LAYT = new Map((db.tables?.LAYER?.entries || []).map(l => [l.name, l]));
@@ -1786,6 +1808,10 @@ export function analyze(db, opt = {}) {
   const tieOk = r => !tieSet.has(r.layer) || hitsPur(r);
   // 洞口图层（HOLE_PM 这类，墙面开洞/门窗洞的轮廓线）、图名下划线图层上没编号的线不是构件，不按“未注明”规格计（窗柱、窗梁另有自己的线）
   const notMemberLy = l => /HOLE|洞口|图名/i.test(l || '');
+  const viewExtM = new Map(); const viewExt = t => { const k = t.p[0] + ',' + t.p[1]; if (viewExtM.has(k)) return viewExtM.get(k); let m = 0;
+    for (const q of runs) { if (!q.labels.length) continue; const vt = q.viewTitle || titleOf(q.pt((q.t0 + q.t1) / 2)); if (!vt || !vt.p || vt.p[0] !== t.p[0] || vt.p[1] !== t.p[1]) continue;
+      m = Math.max(m, dist(q.pt(q.t0), t.p), dist(q.pt(q.t1), t.p)); }
+    viewExtM.set(k, m || Infinity); return m || Infinity; };
   // 系杆层上一排排挨得很近（间距 ≤2.5 m、≥4 根、等长平行）又都没编号的线：系杆是一跨一根沿柱列布置的，这种成束的线是画在系杆层上的
   //   雨篷檩条（屋面平面里顺手画出的雨篷）；另有雨篷檩条布置图时，雨篷檩条在那张图算，这里不再按系杆推断编号，免得重复
   const canopyPurPlan = titles.some(t => /雨[蓬篷棚]/.test(t.text) && /檩条/.test(t.text));
@@ -1820,10 +1846,12 @@ export function analyze(db, opt = {}) {
     // 图例样线按线型/颜色区分同一图层上的构件（实线=撑杆CG、虚线=拉条LT）：线型对上的图例优先，线型对不上的图例不用
     const styDf = r.sty ? defaults.filter(d => d.sample && d.sheet === sh && sh >= 0 && d.sample.layer === r.layer && d.sample.sty === r.sty).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0] : null;
     const styBad = d => r.sty && d.sample && d.sample.layer === r.layer && d.sample.sty !== r.sty;
-    const df = styDf || defaults.filter(d => d.id && d.sheet === sh && sh >= 0 && dfMatch(d, r.layer) && !styBad(d)).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0]
-      || defaults.find(d => !d.legend && d.sheet === sh && (!tt || Math.abs(d.p[0] - tt.p[0]) < 30000 && d.p[1] < tt.p[1] + 1000 && d.p[1] > tt.p[1] - 5000))
+    // 图注只管自己那个视图；视图范围按这个视图里已标编号的构件线离图名最远的距离的 2 倍算，超出范围的线（如别处节点详图里的梁翼缘线）不用这条图注
+    const othView = d => !!(d.under && ((tt && tt.p && (d.under.p[0] !== tt.p[0] || d.under.p[1] !== tt.p[1])) || dist(mid, d.under.p) > 2 * viewExt(d.under)));
+    const df = styDf || defaults.filter(d => d.id && d.sheet === sh && sh >= 0 && dfMatch(d, r.layer) && !styBad(d) && !othView(d)).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0]
+      || defaults.find(d => !d.legend && d.sheet === sh && !othView(d) && (!tt || Math.abs(d.p[0] - tt.p[0]) < 30000 && d.p[1] < tt.p[1] + 1000 && d.p[1] > tt.p[1] - 5000))
       // 图例“表示墙面檩条，未注明均为QL1”常常一张图纸只写一处，管整张图纸上的几个视图：取同一图纸上离这根线最近的那条
-      || defaults.filter(d => d.id && !d.legend && d.sheet === sh && sh >= 0).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0] || null;
+      || defaults.filter(d => d.id && !d.legend && d.sheet === sh && sh >= 0 && !othView(d)).sort((a, b) => dist(a.p, mid) - dist(b.p, mid))[0] || null;
     // 檩条类：同一视图、同图层、平行且最近的已标注构件线的编号（“同类只标一处”的画法）→ 推断编号
     let inferId = null;
     if (/檩|PURLIN|撑|ZC|BRAC|系杆/i.test(r.layer) && !r.isArc) {
@@ -3710,11 +3738,11 @@ export function analyze(db, opt = {}) {
   const textList = [...new Set(texts.map(t => (t.text || '').trim()).filter(Boolean))];
   const weakRigid = texts.some(t => /弱向.{0,6}刚接/.test(t.text || '')) && titles.some(t => /夹层/.test(t.text));
   // 各平面视图的梁顶标高（“未注明钢梁顶标高均为6.800m”）：平面图里的柱，按上下两层平面的标高差算柱长
-  const viewLevels = {}; for (const t of texts) { const m = /未注明.{0,4}梁顶标高均?为\s*(-?\d+\.\d{1,3})/.exec(t.text || ''); if (!m) continue; const sh = sheetOf(t.p); const tt = titles.filter(u => !u.detail && sheetOf(u.p) === sh && /平面|布置/.test(u.text)).sort((a, b) => Math.hypot(a.p[0] - t.p[0], a.p[1] - t.p[1]) - Math.hypot(b.p[0] - t.p[0], b.p[1] - t.p[1]))[0]; if (tt && Math.hypot(tt.p[0] - t.p[0], tt.p[1] - t.p[1]) < 40000) { const v = parseFloat(m[1]); if (viewLevels[tt.text] === undefined) viewLevels[tt.text] = v; if (tt.bldg && viewLevels[tt.text + '@' + tt.bldg] === undefined) viewLevels[tt.text + '@' + tt.bldg] = v; } }
+  const viewLevels = {}; for (const t of texts) { const m = /未注明.{0,4}梁顶面?标高均?为\s*(-?\d+\.\d{1,3})/.exec(t.text || ''); if (!m) continue; const sh = sheetOf(t.p); const tt = titles.filter(u => !u.detail && sheetOf(u.p) === sh && /平面|布置/.test(u.text)).sort((a, b) => Math.hypot(a.p[0] - t.p[0], a.p[1] - t.p[1]) - Math.hypot(b.p[0] - t.p[0], b.p[1] - t.p[1]))[0]; if (tt && Math.hypot(tt.p[0] - t.p[0], tt.p[1] - t.p[1]) < 40000) { const v = parseFloat(m[1]); if (viewLevels[tt.text] === undefined) viewLevels[tt.text] = v; if (tt.bldg && viewLevels[tt.text + '@' + tt.bldg] === undefined) viewLevels[tt.text + '@' + tt.bldg] = v; } }
   // 同一张平面里分几块夹层、各写“该夹层范围内：未注明梁顶标高均为 x”（图名没写标高）：平面上的柱（点）按离它最近的那条说明定柱顶，
   //   说明要和柱在同一张图（同一图名）里；整张图只有一条说明的同样适用。刚架柱位置的柱仍按刚架去重（app 里先查 colOnFrame）
   const colNoteTop = {}, colNotes = [];
-  { const notes = colNotes; for (const t of texts) { const m = /未注明.{0,4}梁顶标高均?为\s*(-?\d+\.\d{1,3})/.exec(t.text || ''); if (!m) continue; // 写在图名正下方的副标题（“夹层结构施工图(二) 1:250 / 未注明梁顶标高为 8.900”）归这张图
+  { const notes = colNotes; for (const t of texts) { const m = /未注明.{0,4}梁顶面?标高均?为\s*(-?\d+\.\d{1,3})/.exec(t.text || ''); if (!m) continue; // 写在图名正下方的副标题（“夹层结构施工图(二) 1:250 / 未注明梁顶标高为 8.900”）归这张图
       const sub = titles.filter(u => !u.detail && sheetOf(u.p) === sheetOf(t.p) && u.p[1] - t.p[1] > 0 && u.p[1] - t.p[1] < 4 * (u.h || 500) && Math.abs(u.p[0] - t.p[0]) < 15 * (u.h || 500)).sort((a, b) => dist(a.p, t.p) - dist(b.p, t.p))[0];
       const tt = sub || titleOf(t.p); if (!tt || tt.detail) continue; notes.push({ v: parseFloat(m[1]), p: t.p, tt }); }
     if (notes.length) for (const l of pointLabels) { if (!COLID.test(l.id || '')) continue; const tt = titleOf(l.t.p); if (!tt || tt.detail || !/平面|布置|结构施工图/.test(tt.text) || /柱脚|锚栓|基础|屋面|立面|剖面/.test(tt.text)) continue;
