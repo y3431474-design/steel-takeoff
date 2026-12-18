@@ -2440,13 +2440,13 @@ export function analyze(db, opt = {}) {
                 if (!best || e > best.e) best = { e, y: A.y, face, side }; }
               if (best && !got.some(g => g.side === best.side && Math.abs(g.face - best.face) < 200 * k && Math.abs(g.y - best.y) < 0.5 * hh)) got.push(best); } }
           if (!got.length) continue;
-          /* 先定牛腿行，再删被误量成梁的那段；删掉的记录挂到本文字对应的那一根牛腿上（新建的或几何相同已存在的），一根都没定就不删 */
+          /* 先定牛腿行，再标出被误量成梁的那段（f.brkDrop，不在这里删：app.js 真的按立面出牛腿行时才不计它，用单独牛腿详图时照算）；删掉的记录挂到本文字对应的那一根牛腿上（新建的或几何相同已存在的），一根都没定就不删 */
           let mine = null;
           for (const g of got) { const sd = g.side < 0 ? 'L' : 'R'; const ex = frameBrk.find(b => b.frame === (fid || ft.text) && b.side === sd && Math.abs(b.face - g.face) < 200 * k && Math.abs(b.y - g.y) < 0.5 * hh);
             if (ex) { mine = mine || ex; continue; }
             const nb = { frame: fid || ft.text, title, sheet: shF, spec: sp.text, wPerM: sp.wPerM, L: Math.round(g.e / k / 5) * 5, k, side: sd, p: t.p, y: Math.round(g.y), face: g.face }; frameBrk.push(nb); if (!mine || mine.p !== t.p) mine = nb; }
           if (!mine) continue;
-          for (let i = frameParts.length - 1; i >= 0; i--) { const f = frameParts[i]; if (f.frame === (fid || ft.text) && f.p === t.p && !f.vert && f.text === t.text.trim()) { mine.dropped = (mine.dropped || []).concat(`${f.spec?.text} 长 ${f.len}`); frameParts.splice(i, 1); } } } }
+          for (let i = frameParts.length - 1; i >= 0; i--) { const f = frameParts[i]; if (f.frame === (fid || ft.text) && f.p === t.p && !f.vert && f.text === t.text.trim()) { mine.dropped = (mine.dropped || []).concat(`${f.spec?.text} 长 ${f.len}`); f.brkDrop = mine; } } } }
       const crossDone = new Set();
       for (let ui = res.unmatched.length - 1; ui >= 0; ui--) { const u = res.unmatched[ui], ut = u.t || u, h = ut.h || 300, uc = u.c || textCenter(ut);
         const plus = tx.find(t => /^\s*\+\s*H/i.test(t.text || '') && Math.abs((t.rot || 0) - (ut.rot || 0)) < 0.05 && dist(textCenter(t), uc) < 3 * h && !crossDone.has(t));
@@ -4465,24 +4465,29 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
   const ALL = [...byNS.values()];
   // 同一个详图号在几张图上都有详图标题：按索引下半圈的图号找那张图（图框里写的图号，如“钢施-14”“14”）；“-”指本张图；找不到或不唯一的不计（不把不同图上的同号节点混成一个）
   const shNo = new Map(); for (const g of F) { if (g.kind !== 'text' || !/图框|图签|TK|TITLE|BORDER|FRAME/i.test(g.layer || '')) continue; const m = /(?:^|[-－_—\s])0*(\d{1,3})\s*$/.exec((g.text || '').trim()); if (!m) continue; const sh = SH(g.p); (shNo.get(sh) || shNo.set(sh, new Set()).get(sh)).add(m[1]); }
-  /* 图框里每张图都有的数（版次、“第 1 张”之类）不是图号；一张图上读出一大串数的（模型空间里挤着很多图框）也不靠它判图号 */
+  /* 图框里大半张图都有的数（版次、“第 1 张”之类）多半不是图号：只在这张图还有别的数时才去掉它（不会把一张图唯一的号删掉）；一张图上读出一大串数的（模型空间挤着很多图框）不靠它判图号 */
   { const nS = shNo.size, fq = new Map(); for (const v of shNo.values()) for (const x of v) fq.set(x, (fq.get(x) || 0) + 1);
-    for (const [sh, v] of [...shNo]) { if (nS >= 4) for (const x of [...v]) if (fq.get(x) > nS / 2) v.delete(x); if (!v.size || v.size > 3) shNo.delete(sh); } }
-  /* 整套图的索引图号和图框图号差一个固定数（如目录算不算一张），绝大多数索引都差同一个数时按这个差对图号，不算冲突 */
+    for (const [sh, v] of [...shNo]) { if (nS >= 4) for (const x of [...v]) if (fq.get(x) > nS / 2 && v.size > 1) v.delete(x); if (!v.size || v.size > 3) shNo.delete(sh); } }
+  /* 整套图的索引图号和图框图号差一个固定数（如目录算不算一张）：每张目标图（图框里只读出一个号）一票、每个不同的索引图号一票，
+     至少 3 张不同的目标图都差同一个数、没有并列、没有一票是 0 才认这个差；按这个差对上的索引仍列推算（提醒核对），只是不再当“对不上” */
   let shOff = 0;
-  { const num = r => r.sh === '-' ? null : (+r.sh.replace(/[^\d]/g, '') || null), vote = new Map(); let nv = 0;
-    for (const r of refs) { if (!per.has(r.n)) continue; const ts = ALL.filter(t => t.n === r.n), v = num(r); if (ts.length !== 1 || v == null || !shNo.get(ts[0].sheet)) continue; nv++; for (const x of shNo.get(ts[0].sheet)) { const d = +x - v; if (Math.abs(d) <= 3) vote.set(d, (vote.get(d) || 0) + 1); } }
-    const best = [...vote].sort((a, b) => b[1] - a[1])[0];
-    if (best && best[0] !== 0 && nv >= 3 && best[1] >= 0.9 * nv && !(vote.get(0) > 0.1 * nv)) { shOff = best[0]; out.notes.push(`索引里写的图号和图框图号整体差 ${shOff > 0 ? '+' : ''}${shOff}（${best[1]}/${nv} 处一致），按这个差对图号`); } }
+  { const num = r => r.sh === '-' ? null : (+r.sh.replace(/[^\d]/g, '') || null), pairs = new Map();
+    for (const r of refs) { if (!per.has(r.n)) continue; const ts = ALL.filter(t => t.n === r.n), v = num(r), ns = ts.length === 1 && shNo.get(ts[0].sheet); if (v == null || !ns || ns.size !== 1) continue; pairs.set(ts[0].sheet, (pairs.get(ts[0].sheet) || new Set()).add(+[...ns][0] - v)); }
+    const vote = new Map(); let bad = false; for (const ds of pairs.values()) { if (ds.size !== 1) { bad = true; continue; } const d = [...ds][0]; vote.set(d, (vote.get(d) || 0) + 1); }
+    const vs = [...vote].sort((x, y) => y[1] - x[1]);
+    if (!bad && vs.length === 1 && vs[0][0] !== 0 && Math.abs(vs[0][0]) <= 3 && vs[0][1] >= 3) { shOff = vs[0][0]; out.notes.push(`索引里写的图号和图框图号整体差 ${shOff > 0 ? '+' : ''}${shOff}（${vs[0][1]} 张详图图纸都这样），按这个差找详图，这些节点仍列推算请核对`); } }
   if (globalThis.DBGN) globalThis.SHNO = [...shNo].map(([a, b]) => a + ':' + [...b].join(',')).concat('off' + shOff);
-  const perT = new Map(), lost = new Map(), denseN = new Set(), estT = new Map();
-  for (const r of refs) { if (!per.has(r.n)) continue; const id = frameOf(r.c); if (!id || !(frameCnt[id] > 0)) continue; const ts = ALL.filter(t => t.n === r.n); let t = null;
-    if (ts.length === 1) { t = ts[0]; const sh = r.sh === '-' ? null : String((+r.sh.replace(/[^\d]/g, '') || 0) + shOff); if (sh && shNo.get(t.sheet)?.size && !shNo.get(t.sheet).has(sh)) estT.set(t, `索引写详图在第 ${r.sh} 号图，但这个详图所在图的图框图号对不上，按唯一的同号详图取（推算，请核对）`); }
-    else if (ts.length > 1) { const sh = r.sh === '-' ? null : String((+r.sh.replace(/[^\d]/g, '') || 0) + shOff); const hit = sh === null ? ts.filter(u => u.sheet === SH(r.c)) : ts.filter(u => shNo.get(u.sheet)?.has(sh)); if (hit.length === 1) t = hit[0];
+  const perT = new Map(), perTQ = new Map(), lost = new Map(), denseN = new Set(), estT = new Map(); /* estT：标题 → 推算原因；perTQ：按“这一处索引”记的推算个数（一处索引冲突不连累同标题下其他对得上的索引） */
+  for (const r of refs) { if (!per.has(r.n)) continue; const id = frameOf(r.c); if (!id || !(frameCnt[id] > 0)) continue; const ts = ALL.filter(t => t.n === r.n); let t = null, rq = false;
+    if (ts.length === 1) { t = ts[0]; const sh = r.sh === '-' ? null : String(+r.sh.replace(/[^\d]/g, '') || 0); if (sh && shNo.get(t.sheet)?.size && !shNo.get(t.sheet).has(sh)) { rq = true; estT.set(t, shOff && shNo.get(t.sheet).has(String(+sh + shOff)) ? `索引写详图在第 ${r.sh} 号图，详图所在图的图框号是 ${+sh + shOff}（整套图号整体差 ${shOff}），按这张取（推算，请核对）` : `索引写详图在第 ${r.sh} 号图，但这个详图所在图的图框图号对不上，按唯一的同号详图取（推算，请核对）`); } }
+    else if (ts.length > 1) { const sh = r.sh === '-' ? null : String(+r.sh.replace(/[^\d]/g, '') || 0); let hit = sh === null ? ts.filter(u => u.sheet === SH(r.c)) : ts.filter(u => shNo.get(u.sheet)?.has(sh));
+      if (!hit.length && sh !== null && shOff) { hit = ts.filter(u => shNo.get(u.sheet)?.has(String(+sh + shOff))); if (hit.length === 1) { rq = true; estT.set(hit[0], `索引写详图在第 ${r.sh} 号图，按整套图号整体差 ${shOff} 找到第 ${+sh + shOff} 号图上的详图（推算，请核对）`); } }
+      if (hit.length === 1) t = hit[0];
       // 图号对不上时：节点详图一般集中画在一张图上，取同一张图上详图标题（不同详图号）最多的那张，且比第二多的多一倍以上
-      else { const cnt = u => new Set(ALL.filter(v => v.sheet === u.sheet).map(v => v.n)).size, sc = ts.map(u => ({ u, c: cnt(u) })).sort((x, y) => y.c - x.c); if (sc[0].c >= 4 && sc[0].c >= 2 * sc[1].c) { t = sc[0].u; denseN.add(r.n); estT.set(t, `几张图上都有同号圆圈、索引图号（${r.sh}）对不上图框，按节点详图集中的那张图取（推算，请核对）`); } } }
+      else { const cnt = u => new Set(ALL.filter(v => v.sheet === u.sheet).map(v => v.n)).size, sc = ts.map(u => ({ u, c: cnt(u) })).sort((x, y) => y.c - x.c); if (sc[0].c >= 4 && sc[0].c >= 2 * sc[1].c) { t = sc[0].u; denseN.add(r.n); rq = true; estT.set(t, `几张图上都有同号圆圈、索引图号（${r.sh}）对不上图框，按节点详图集中的那张图取（推算，请核对）`); } } }
     if (!t) { const k = r.n + '|' + r.sh; lost.set(k, (lost.get(k) || 0) + 1); continue; }
-    const m = perT.get(t) || perT.set(t, new Map()).get(t); m.set(id, (m.get(id) || 0) + 1); }
+    const m = perT.get(t) || perT.set(t, new Map()).get(t); m.set(id, (m.get(id) || 0) + 1);
+    if (rq) { const mq = perTQ.get(t) || perTQ.set(t, new Map()).get(t); mq.set(id, (mq.get(id) || 0) + 1); } }
   for (const [k, c] of lost) { const [n, sh] = k.split('|'); if (ALL.some(t => t.n === n)) out.miss.push(`详图号 ${n} 在几张图上都有节点详图，索引（图号 ${sh}）指的是哪一张分不清，这 ${c} 处没计`); }
   if (denseN.size) out.notes.push(`详图号 ${[...denseN].join('、')} 在几张图上都有同号圆圈，索引写的图号对不上图框，按节点详图集中的那张图取`);
   const multiN = new Set(ALL.filter(t => ALL.some(u => u !== t && u.n === t.n)).map(t => t.n));
@@ -4500,6 +4505,7 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
   const PLT = /^\s*(?:PL)?\s*[-－—]\s*(\d{2,4})\s*[xX×*]\s*(\d{2,4})\s*[xX×*]\s*(\d{1,2})\s*$/i, RIB = /[-－—]\s*(\d{1,2})\s*[xX×*]\s*(\d{2,4})\s*[xX×*]\s*(\d{2,4})(?!\d)/;
   for (const t of TT) { const E = R.get(t), node = { n: multiN.has(t.n) ? `${t.n}（第 ${t.sheet + 1} 张图）` : t.n, c: t.c.map(Math.round), plates: [], miss: [], notes: [], kg: 0, kgQ: 0, uses: 0, byFrame: {} };
     for (const [id, m] of perT.get(t)) { node.uses += m * frameCnt[id]; node.byFrame[id] = m; }
+    node.usesQ = 0; for (const [id, m] of perTQ.get(t) || []) node.usesQ += m * frameCnt[id];
     // 比例：尺寸标注聚类（1%），最多的一簇 ≥2 处、比第二簇多
     const ks = DM.get(t), cl = [...new Set(ks.map(v => +v.toFixed(3)))].map(v => ({ v, n: ks.filter(u => Math.abs(u - v) <= 0.01 * v).length })).sort((a, b) => b.n - a.n);
     const c2 = cl[0] && cl.find(c => Math.abs(c.v - cl[0].v) > 0.02 * cl[0].v); /* 和最多那簇比例不同的另一簇 */
@@ -4527,10 +4533,11 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
       const tc0 = [...new Set(el0.map(o => Math.round(o.s)))].map(v => ({ v, m: el0.filter(o => Math.abs(o.s - v) <= 1.5) })).sort((a, b) => b.m.length - a.m.length || b.v - a.v)[0];
       const el = tc0 ? tc0.m : [];
       const tEl = el.length ? Math.round(el.map(o => o.s).sort((a, b) => a - b)[el.length >> 1]) : 0;
-      let th = lt ? +lt.m[3] : tEl, W = lt ? +lt.m[1] : f.W, H = lt ? +lt.m[2] : f.H, q = el.length >= 1 && el.length <= 4 ? el.length : 1, est = '';
+      const shN = el.length ? Math.max(...el.map(o => share.get(o) || 1)) : 1; /* 几块正视图共用同一批侧面：侧面按竞争的正视图数平分，总块数不超过侧面数 */
+      let th = lt ? +lt.m[3] : tEl, W = lt ? +lt.m[1] : f.W, H = lt ? +lt.m[2] : f.H, q = el.length >= 1 && el.length <= 4 ? Math.max(1, Math.floor(el.length / shN)) : 1, est = '';
       if (!el.length) est = '立面里没找到这块板的侧面，按 1 块计（推算）';
       else if (el.length > 4) est = `立面里同长同厚的板有 ${el.length} 块，分不清哪些是这块端板，按 1 块计（推算，请核对块数）`;
-      else if (shared) est = `立面里的侧面同时对得上几块正视图（端板），块数按立面同厚的 ${q} 块计（推算，配对不唯一，请核对）`;
+      else if (shared) est = `立面里的侧面同时对得上几块正视图（端板），立面同厚的 ${el.length} 块由 ${shN} 块正视图平分，按 ${q} 块计（推算，配对不唯一，请核对）`;
       for (const o of el) usedEl.add(o);
       if (lt && tEl && Math.abs(tEl - th) > 1.5) node.notes.push(`端板 ${lt.s}：文字厚 ${th}、立面量约 ${tEl}，按文字`);
       if (!lt && th && th < 8) th = 0; // 立面量出不到 8mm 的多半是腹板、加劲肋，不当端板厚
@@ -4539,7 +4546,7 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
       node.plates.push({ name: '端板', col: /柱|COL/i.test(lyr) && !/梁|BEAM/i.test(lyr), t: th, W: Math.max(W, H), L: Math.min(W, H), q, est, why: `${lt ? `文字“${lt.s}”` : `正视图量 ${f.W}x${f.H}（${f.nb} 个螺栓）`}${lt ? '' : `，板厚按立面量 ${tEl}`}${el.length ? `，立面画了 ${el.length} 块` : ''}` }); }
     // 没画正视图、只写了“-800x460x30”的板（柱顶板、端板）：按文字，块数按立面里同长的细长板数
     if (!top.length) for (const o of plTxt) { if (node.plates.some(p => p.why.includes(o.s))) continue; const W = +o.m[1], H = +o.m[2], th = +o.m[3], longS = Math.max(W, H); if (Math.min(W, H) < 250) continue; // 小方板（垫板、盖板）不当端板
-      const el = thin.filter(e => !usedEl.has(e) && e.l >= 0.85 * longS && e.l <= 1.1 * longS); const q = el.length >= 1 && el.length <= 4 ? el.length : 1;
+      const el = thin.filter(e => !usedEl.has(e) && e.l >= 0.85 * longS && e.l <= 1.1 * longS); const q = el.length >= 1 && el.length <= 4 ? el.length : 1; if (el.length <= 4) for (const e of el) usedEl.add(e); /* 用过的侧面不再给下一段文字 */
       node.plates.push({ name: '端板', t: th, W: Math.max(W, H), L: Math.min(W, H), q, est: !el.length ? '立面里没找到这块板的侧面，按 1 块计（推算）' : el.length > 4 ? `立面里同长的板有 ${el.length} 块，分不清，按 1 块计（推算，请核对块数）` : '', why: `文字“${o.s}”${el.length ? `，立面画了 ${el.length} 块` : ''}` }); }
     if (!node.plates.some(p => p.name === '端板')) node.miss.push('节点详图里没认出带螺栓的端板');
     // 加劲肋：“-10x105x170”这类规格（同一行或旁边有“加劲”二字）；块数按图上画的：端板加劲肋（三角形）按端板块数×2（上下各一），写“双面”的再 ×2
@@ -4549,7 +4556,7 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
       const end = /端板/.test(lab), q = end ? 2 * nP : 2 * nP * (two ? 2 : 1);
       if (node.plates.some(p => p.ribKey === o.s + '|' + lab)) continue;
       node.plates.push({ ribKey: o.s + '|' + lab, name: end ? '端板加劲肋' : '加劲肋', t: +m[1], W: +m[2], L: +m[3], q, tri: end, est: '块数按常用构造推算（' + (end ? '每块端板上下各 1' : `每块端板两侧各 1${two ? '、双面' : ''}`) + '）', why: `文字“${o.s}”${lab !== o.s ? `（${lab}）` : ''}` }); }
-    if (estT.has(t)) { const why = estT.get(t); node.notes.push(why); for (const p of node.plates) if (!p.est) p.est = why; }
+    if (estT.has(t)) { const why = estT.get(t); node.notes.push(why); if (node.usesQ >= node.uses) { for (const p of node.plates) if (!p.est) p.est = why; node.usesQ = 0; } else node.qWhy = why; } /* 全部索引都冲突：整个节点推算；只有部分冲突：那部分个数另起推算行（app.js） */
     const kgOf = p => p.t * p.W * p.L * 7.85e-6 * (p.tri ? 0.5 : 1) * p.q;
     node.kg = node.plates.filter(p => !p.est).reduce((a, p) => a + kgOf(p), 0); node.kgQ = node.plates.filter(p => p.est).reduce((a, p) => a + kgOf(p), 0);
     node.k = k; out.nodes.push(node); }
