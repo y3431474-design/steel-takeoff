@@ -5005,13 +5005,16 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
       const lt = plTxt.find(o => { const a = [+o.m[1], +o.m[2]].sort((p, q) => p - q), b = [f.W, f.H].sort((p, q) => p - q); return Math.abs(a[0] - b[0]) <= 0.05 * b[0] && Math.abs(a[1] - b[1]) <= 0.05 * b[1]; });
       const longS = Math.max(f.W, f.H), shortS = Math.min(f.W, f.H);
       // 立面里的端板侧面：长度和正视图长边相近（0.75~1.1 倍，立面常不画外伸部分、或者照抄同一个立面），按板厚聚类取块数最多的那种
-      const el0 = candOf(f), shared = el0.some(o => share.get(o) > 1);
+      // 详图里单独写了“t=18mm”（板厚只有一种写法）且正视图没配上带厚度的板文字：板厚按文字；立面里只有和它同厚（±2）的才算这块板的侧面
+      const tTx = lt ? 0 : (v => v.length === 1 ? v[0] : 0)([...new Set(txt.map(o => /^(?:t|δ|板厚)\s*[=＝:：]?\s*(\d{1,2})\s*(?:mm)?$/i.exec(o.s)).filter(Boolean).map(m => +m[1]).filter(v => v >= 6 && v <= 60))]);
+      const el0 = candOf(f).filter(o => !tTx || Math.abs(o.s - tTx) <= 2), shared = el0.some(o => share.get(o) > 1);
       const tc0 = [...new Set(el0.map(o => Math.round(o.s)))].map(v => ({ v, m: el0.filter(o => Math.abs(o.s - v) <= 1.5) })).sort((a, b) => b.m.length - a.m.length || b.v - a.v)[0];
       const el = tc0 ? tc0.m : [];
       const tEl = el.length ? Math.round(el.map(o => o.s).sort((a, b) => a - b)[el.length >> 1]) : 0;
       const shN = el.length ? Math.max(...el.map(o => share.get(o) || 1)) : 1; /* 几块正视图共用同一批侧面：侧面按竞争的正视图数平分，总块数不超过侧面数 */
-      let th = lt ? +lt.m[3] : tEl, W = lt ? +lt.m[1] : f.W, H = lt ? +lt.m[2] : f.H, q = el.length >= 1 && el.length <= 4 ? Math.max(1, Math.floor(el.length / shN)) : 1, est = '';
-      if (!el.length) est = '立面里没找到这块板的侧面，按 1 块计（推算）';
+      let th = lt ? +lt.m[3] : tTx || tEl, W = lt ? +lt.m[1] : f.W, H = lt ? +lt.m[2] : f.H, q = el.length >= 1 && el.length <= 4 ? Math.max(1, Math.floor(el.length / shN)) : 1, est = '';
+      if (!el.length && tTx && candOf(f).length) est = `板厚按文字“t=${tTx}”；立面里同长的板量出来都不是 ${tTx} 厚（多半是梁翼缘、柱顶板叠在一起），按 1 块计（推算）`;
+      else if (!el.length) est = '立面里没找到这块板的侧面，按 1 块计（推算）';
       else if (el.length > 4) est = `立面里同长同厚的板有 ${el.length} 块，分不清哪些是这块端板，按 1 块计（推算，请核对块数）`;
       else if (shared) est = `立面里的侧面同时对得上几块正视图（端板），立面同厚的 ${el.length} 块由 ${shN} 块正视图平分，按 ${q} 块计（推算，配对不唯一，请核对）`;
       for (const o of el) usedEl.add(o);
@@ -5019,7 +5022,7 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf }) {
       if (!lt && th && th < 8) th = 0; // 立面量出不到 8mm 的多半是腹板、加劲肋，不当端板厚
       if (!th) { node.miss.push(`端板 ${f.W}x${f.H}：板厚文字没写、立面也量不出`); continue; }
       const lyr = [f.ly || '', ...el.map(o => o.q.layer || '')].join('|');
-      node.plates.push({ name: '端板', col: /柱|COL/i.test(lyr) && !/梁|BEAM/i.test(lyr), t: th, W: Math.max(W, H), L: Math.min(W, H), q, est, why: `${lt ? `文字“${lt.s}”` : `正视图量 ${f.W}x${f.H}（${f.nb} 个螺栓）`}${lt ? '' : `，板厚按立面量 ${tEl}`}${el.length ? `，立面画了 ${el.length} 块` : ''}` }); }
+      node.plates.push({ name: '端板', col: /柱|COL/i.test(lyr) && !/梁|BEAM/i.test(lyr), t: th, W: Math.max(W, H), L: Math.min(W, H), q, est, why: `${lt ? `文字“${lt.s}”` : `正视图量 ${f.W}x${f.H}（${f.nb} 个螺栓）`}${lt ? '' : tTx ? `，板厚按文字 t=${tTx}` : `，板厚按立面量 ${tEl}`}${el.length ? `，立面画了 ${el.length} 块` : ''}` }); }
     // 没画正视图、只写了“-800x460x30”的板（柱顶板、端板）：按文字，块数按立面里同长的细长板数
     if (!top.length) for (const o of plTxt) { if (node.plates.some(p => p.why.includes(o.s))) continue; const W = +o.m[1], H = +o.m[2], th = +o.m[3], longS = Math.max(W, H); if (Math.min(W, H) < 250) continue; // 小方板（垫板、盖板）不当端板
       const el = thin.filter(e => !usedEl.has(e) && e.l >= 0.85 * longS && e.l <= 1.1 * longS); const q = el.length >= 1 && el.length <= 4 ? el.length : 1; if (el.length <= 4) for (const e of el) usedEl.add(e); /* 用过的侧面不再给下一段文字 */

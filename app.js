@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v60（2026-12-20）';
+const RULES_VERSION = 'v61（2026-12-20）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v61', '2026-12-20', '钢梁偏大专项（广州1/2、合肥43/44/47 都有）：①平立面重复：刚架立面里画在楼层处的水平梁（比如办公区二层梁），楼层梁平面里也画了，以前两边都算；现在截面文字相同、立面里是水平段、平面里能找到跨长相差 ≤4% 的同截面梁（数量也够）时，按平面图算一次，立面这根不重复算，对不上的照算。②节点详图写了“t=18mm”这种单独的板厚：端板厚按文字，不再按立面量（立面量到的多半是梁翼缘和柱顶板叠在一起）；立面里没有同厚的板时按 1 块算（推算）。'],
   ['v60', '2026-12-20', '对照广州2厂房手算稿（通用规则，GPT 6.3 Astra 复核）：①范围引线：一个编号只写一处、引线拉一根长线横穿一排同类构件（如屋面 15~16 轴整跨高频焊檩条 WLT1），引线穿过的每一根只在它所在那一跨（交点两侧最近的轴线之间）改成这个编号，其余跨照旧按分区表；②锚栓：柱脚平面里画的详图编号（字稍大、图层不同）不再当平面柱脚数掉；详图孔组里混进平面锚栓小符号时用正常大小的孔；“ZJ03(ZJ03a)”一个详图两个编号也认；锚栓示意图写了“塞焊/锚板”或底部对称标注＋板厚的按底板型：底部横向标注是锚板宽、不再当弯钩加长，锚板（如 -16x140x140）每根一块和锚栓同一分项；③檩条分区表画在平面图外、没有图名的，按它对齐的檩条所在平面定图名，离表远的几排檩条也按表算；④柱平面里分轴（如 1/16 轴）上没有刚架的柱，不再当刚架柱去重；⑤汇总分项口径（参数里可选，总重不变）：细分口径——焊接钢柱、钢梁、吊车梁、十字柱、夹层梁里厚度 ≥14（可调）的板件单列“厚板××”，锚栓“[底板型]M42地脚螺栓Q355B”，2H 双肢柱“格构柱（工+工）”，楼层梁平面的梁分“夹层梁/夹层次梁”，拉条、隅撑分屋面/墙面，支撑分柱间/水平；按截面口径保持合肥手算稿分法；H 型檩条只有图上写了“高频焊”才叫高频焊檩条；⑥柱脚详图一个锚栓直径都没读到的（吊柱、埋件的孔）不当柱脚锚栓。'],
   ['v59', '2026-12-20', '“写法与图示对数”在旧项目上查出的两种编号写法改成通用规则：编号后括号里只写一个标高数（“GKL2(5.380)”“GKL2(-0.150)”）、编号后冒号接规格（“YPL1:H350*200*6*10”“YPL1：H350X250X6X10”），都按这个编号读。44号多读到 GKL2 约 15 根，68号多读到 YPL1；43号 YPL1 读全后和刚架立面外挑梁对上，按已有规则不重复计'],
   ['v58', '2026-12-20', '写法与图示对数（通用防漏）：图上每种主构件截面文字出现几处、每个构件表编号以别的写法（括号里、带标高、带说明）出现几处，和清单里实际算进去的量对；图上写了好几处、清单里却是 0 或连一半都没有的，结果前红框提醒，并按处数×同图常见长度×每米重估约少多少吨。只报警，不自动加进总量'],
@@ -486,7 +487,21 @@ function build() {
   // 门式刚架详图/刚架立面图（无编号，按截面文字 + 双线轮廓识别）：长度按比例换算，榀数按平面图中的刚架编号个数
   //   截面文字配上了“间距≈截面高”的两条轮廓线、并且平面图里数到了榀数 → 直接计入；否则作为待确认
   const brkRows = !(R.craneBracket && R.craneBracket.length); /* 立面牛腿出行时，被误量成梁的那段不再计；用牛腿详图时这些段照算 */
+  // 平立面重复：刚架立面里画在楼层处的水平梁，楼层梁平面里也画了（同截面文字、跨长相差 ≤4%），按平面计一次。
+  //   写法（截面文字相同）+ 图示（立面里是水平段、平面里有同样跨长的梁可对上，且数量够）两路都成立才去重；对不上的照算
+  const flNorm = t => String(t || '').toUpperCase().replace(/[×*Xx]/g, 'X').replace(/\s/g, '');
+  const flPool = new Map(); for (const p of R.pieces) { const g = gname(p.title); if (!floorBeamView(g)) continue; const sp = R.specFor(p.id, p.sheet)?.spec; if (!sp?.wPerM) continue;
+    const k = flNorm(sp.text); (flPool.get(k) || flPool.set(k, []).get(k)).push({ L: p.axisLen || p.len, used: false, id: p.id, g }); }
+  const flDup = (f, nF) => { if (f.vert || f.brace || f.canopy || f.outside || f.crane || !f.geom?.length || !flPool.size) return null;
+    const xs = f.geom.flatMap(s => [s[0], s[2]]), ys = f.geom.flatMap(s => [s[1], s[3]]), dx = Math.max(...xs) - Math.min(...xs), dy = Math.max(...ys) - Math.min(...ys);
+    if (!(dx > 0) || dy > 0.02 * dx) return null; // 只认水平段（斜的屋面梁不算）
+    const pool = flPool.get(flNorm(f.spec?.text)); if (!pool) return null;
+    const c = pool.filter(q => !q.used && Math.abs(q.L - f.len) <= Math.max(250, 0.04 * q.L)); if (c.length < nF) return null;
+    c.sort((a, b) => Math.abs(a.L - f.len) - Math.abs(b.L - f.len)); const use = c.slice(0, nF); use.forEach(q => { q.used = true; });
+    return { g: use[0].g, L: use[0].L, ids: [...new Set(use.map(q => q.id))].join('、') }; };
   for (const f of (R.frameParts || [])) { if (!f.len || (f.brkDrop && brkRows && parseSpec(f.brkDrop.spec)?.wPerM)) continue; const grp = gname(f.title); const nF = f.n || 1;
+    { const hit = flDup(f, nF); if (hit) { const r = add(`F|${grp}|${f.frame}|${f.spec.text}|${f.len}|fl`, { grp, id: f.frame, tb: null, spec: f.spec, specText: f.spec.text, mat: '', len: f.len, st: 'dup', inc: false, frame: true, catFix: '刚架梁',
+      remark: `刚架立面里画的这根水平梁（${f.spec.text}，长 ${f.len}）在楼层梁平面「${hit.g}」里也有：同截面、跨长 ${hit.L} 差不多（${hit.ids}），是同一批楼层梁，按平面图计，这里不重复计` }); r.n += nF; continue; } }
     const d = f.spec.dims || {}, H0 = d.h || d.hs || 0;
     const cat = f.brace ? (f.outside ? '雨篷拉杆' : f.spec.kind === 'PIPE' ? '系杆' : '支撑') : f.canopy ? '雨篷梁' : ((d.tf || 0) >= 14 ? '厚板' : '') + (f.vert ? '刚架柱' : '刚架梁');
     // 截面文字写明了的构件都计入（只是图上画的高/宽和文字对不上的，计入并在自检里提示核对）；平面图里数不到榀数的才待确认
