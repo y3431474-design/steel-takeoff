@@ -1266,6 +1266,8 @@ export function analyze(db, opt = {}) {
   // 同一构件有的图写“XG-1”、构件表写“XG1”：中间的短横不影响编号（表里本身没有带横线的写法时才这样认）
   // 编号后面括号里带着梁顶标高/上下梁说明（“GL2(梁顶标高5.850)”“GKL5(下梁，梁顶标高3.900)”）：编号就是括号前面那段
   const canonId = s0 => { if (specMap.has(s0)) return s0; const e = /^\s*([A-Z]{1,4}-?\d+[a-z]?)\s*[(（][^()（）]*(标高|上梁|下梁|顶标高|梁顶|梁底)[^()（）]*[)）]\s*$/.exec(s0 || ''); if (e) s0 = e[1]; if (specMap.has(s0)) return s0;
+    // 编号后括号里只写一个标高数（“GKL2(5.380)”“GKL2(-0.150)”）、或编号后冒号接规格（“YPL1:H350*200*6*10”）：编号就是前面那段
+    { const e2 = /^\s*([A-Z]{1,5}-?\d+[a-z]?)\s*(?:[(（]\s*[+-]?\d+(?:\.\d+)?\s*[)）]|[:：]\s*\S+)\s*$/.exec(s0 || ''); if (e2 && specMap.has(e2[1])) return e2[1]; }
     const m = /^([A-Z]{1,4})-(\d+[a-z]?)$/.exec(s0 || ''); return m && specMap.has(m[1] + m[2]) ? m[1] + m[2] : s0; };
   const labels = texts.filter(t => specMap.has(canonId(t.text)) && !tableIdKeys.has(t.p.join(',')) && bareOk(t))
     .map(t => ({ id: canonId(t.text), t, c: textCenter(t), dir: [Math.cos(t.rot), Math.sin(t.rot)], sheet: sheetOf(t.p), alias: canonId(t.text) !== t.text ? t.text : undefined }));
