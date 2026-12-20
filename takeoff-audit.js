@@ -94,6 +94,7 @@ export function standardCategory(raw){
   if(/柱/.test(c))return '钢柱';
   if(/梁/.test(c))return '钢梁';
   if(/方管/.test(c))return /檩/.test(c)?'方管檩条':'方管';
+  if(/屋墙待分/.test(c))return '檩条（屋墙待分）';
   if(/檩/.test(c))return /墙|窗/.test(c)?'墙面檩条':/屋面/.test(c)?'屋面檩条':'待定用途';
   if(/折件|拉条|套管/.test(c))return '拉条及折件';
   if(/系杆/.test(c))return '系杆';

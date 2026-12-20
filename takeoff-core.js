@@ -944,7 +944,13 @@ export function analyze(db, opt = {}) {
         const main = titles.filter(t => !t.detail && sheetOf(t.p) === i && !inCorner(t) && t.h > tb[0].h); if (main.length !== 1) continue;
         const m = main[0], kt = KIND(tb[0].text), km = KIND(m.text); if (!kt.size || !km.size || [...kt].some(k => km.has(k))) continue;
         const dup = titles.some(u => u !== m && !u.detail && sheetOf(u.p) !== i && norm(u.text) === norm(m.text)); if (!dup) continue;
-        warnings.push(`第 ${i + 1} 张图纸：视图图名写的是「${m.text}」，和别的图纸重名，但图签写的是「${tb[0].text}」，图上内容也不一样，多半是复制图框后忘了改图名，已按图签「${tb[0].text}」算这张图，请核对`);
+        // 图面内容证据（GPT 第 1 轮）：主视区里按本套构件表的名称，支持图签类别的编号至少 5 处，且不少于支持原图名类别的；图签只写总名（“结构施工图”）的上面 KIND 已为空不改
+        const EVK = { base: /锚栓|柱脚|地脚/, roof: /屋面|檩|支撑|系杆|撑杆|拉条|隅撑/, wall: /墙/, floor: /楼|夹层|平台|次梁/, grid: /柱/, frame: /刚架/, canopy: /雨[篷棚蓬]/ };
+        const ev = k => { if (!EVK[k]) return 0; let c = 0; for (const t of texts) { if (sheetOf(t.p) !== i || inCorner(t)) continue; const id = String(t.text || '').trim();
+            if (k === 'base' && /^(M\d{2}|ZJ-?\d{1,2})\b/.test(id)) { c++; continue; }
+            const a = specMap.get(id); if (a && a.some(e => EVK[k].test((e.name || '') + (e.remark || '')))) c++; } return c; };
+        const eT = Math.max(...[...kt].map(ev)), eM = Math.max(...[...km].map(ev)); if (!(eT >= 5 && eT >= eM)) continue;
+        warnings.push(`第 ${i + 1} 张图纸：视图图名写的是「${m.text}」，和别的图纸重名，但图签写的是「${tb[0].text}」，图上的构件编号也是图签这一类（${eT} 处，原图名那一类 ${eM} 处），多半是复制图框后忘了改图名，已按图签「${tb[0].text}」算这张图，请核对`);
         m.textOrig = m.text; m.text = tb[0].text; m.renamedFromTB = true; titles.splice(titles.indexOf(tb[0]), 1);
       } }
     for (let i = titles.length - 1; i >= 0; i--) if (titles[i].detail ? inTB(titles[i]) : titles[i].h < 0.6 * mx.get(sheetOf(titles[i].p)) && !smallGroup(titles[i])) titles.splice(i, 1);
