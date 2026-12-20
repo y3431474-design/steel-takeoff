@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v55（2026-12-20）';
+const RULES_VERSION = 'v56（2026-12-20）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v56', '2026-12-20', '对照合肥73号手算稿（通用规则，GPT 6.3 Astra 两轮复核）：①图名和图签冲突：同一个大图名（如“73#柱脚锚栓平面布置图”）出现在几张图纸上，而这张图右下角图签写的是另一类图（“屋面檩条平面布置图”），且主图里按构件表名称支持图签类别的编号≥5处、不少于支持原图名的，判为复制图框没改图名，按图签算并提醒（73号原来整张屋面檩条图、屋面支撑图被当成锚栓图，漏 210 t 檩条和 7 t 屋面支撑）；②估算补差：可信度检查判为“整类很可能漏算”（红色），且图纸里有这一类的图名或已读到一部分这类构件时，按同类厂房常见下限（偏保守）把差额作为“估算补差”行按手算分类（钢柱/钢梁/支撑/吊车梁；檩条分不清屋面墙面时单列“檩条（屋墙待分）”）计入总量，明细单列、标“估算”，找到漏读的图后自动消失；黄色疑点只提醒不补'],
   ['v55','2026-12-20','69号手算稿对照（通用规则）：①已有柱间支撑立面（“A轴、R轴柱间支撑布置图”这类）算出支撑时，柱网平面、支撑图例里画的支撑线只表示位置，不再重复计；②图名“A轴、R轴…”每根轴后都写“轴”的也认成两处，根数×2；③刚架立面里柱外侧外挑梁挂在柱半腰（比柱顶低得多、长 1.5 m 以上）的归雨篷梁；外挑梁量到的线里落在柱截面里的一小段扣掉，从柱外边起算；④刚架立面截面文字统一排在图顶一行时，斜拉杆（圆管/圆钢/角钢）按文字横向位置配到正下方唯一的一根斜杆（以前漏算雨篷拉杆）；⑤楼梯图上注“LT3/LT4与LT1/LT2互为左右镜像关系”：镜像的楼梯没另画，部数加上，图上量到的梯梁也按部数乘；按 GPT 第 1 轮复核收紧：⑥柱间支撑去重按轴号判断（图例/示意/没归图名的不计；图名带轴号且这些轴都有支撑立面的不计；平面里没写轴号的照算并提醒可能重复），不再“有一张立面就全删”；⑦外挑梁扣柱内小段先由主段起点定出柱外边，定不出不扣（同一根梁画成一段或几段量出来一样）；⑧斜拉杆要和外挑梁在同一侧才把外挑梁归雨篷梁，刚架构件按用途分行不合并；⑨镜像楼梯只要有任何图名/构件写到它就当已另画，不补；⑩隅撑长度 = 45° 两孔中心距 + 两端孔到端头各 40 mm（估算值，有详图按详图）；按 GPT 第 2 轮：支撑去重按“单体 + 完整轴号”比（“1/A轴”不拆），没归图名的支撑照算并提醒；扣柱内小段还要求这段和主段之间断开；斜拉杆侧别不明不认雨篷；镜像楼梯只有另有自己的平面/剖面图才当已另画'],
   ['v54','2026-12-20','新图纸“首跑”可信度自检（通用，不看图名写法）：①结果最上方新增“可信度”框：按 14 套已核对厂房的柱、梁、檩条、支撑每平米用钢量，梁/柱重量比，吊车梁每米轨道重量，判断有没有整类构件漏算或被删，越界时估“可能少算约多少 t”并按吨数排序；还查刚架（平面数到榀数、立面里柱或梁一根没算）、截面大半靠估的系统、图上标了好几处却一根没计入的编号、没读懂的规格写法；只提示、不改量；②去重必须有“幸存者”：立面构件按“平面图已算”删掉前，要在别的平面图里真找到另一份同编号同规格、本身没被删的构件，否则保留计入并写进“自动纠正”（69号旧问题重新注入后，456 t 刚架梁自动保住）；一张立面图里删的根数也不能比平面图里的同编号根数多出一截，多出的保留并提示（45号 1.6 t、41号 0.2 t）；自检没条件做的项会写明“未充分核验”，不再默认显示通过；③导出 Excel 时把明细页公式在网页里算一遍，按标准分项和网页重量对账，对不上写进“提醒”页第一行；④疑似规格扫描也认“B500x16”“箱型…”开头的写法。'],
   ['v53','2026-12-20','69号对照：图名叫“GJ-xx刚架布置图”的刚架立面不再当平面图（刚架梁不会被当成“平面已算”删掉）；“GJ-02与GJ-01互为镜像”按参照榀整榀计；几块夹层各写标高说明时，柱按所在那块梁网的说明定高；规格栏“B500x16 箱型”能认；“Gn=20/10t”认吊车吨位；山墙抗风柱穿过夹层按位置对上同一根柱、分段计。'],
@@ -58,7 +59,7 @@ import { analyze, flatten, parseSpec, isIdText, canopyOutlines, KIND_NAME, RHO, 
 import { flagEstimates, rowChecks, standardRows, standardCategory, compositionAlerts } from './takeoff-audit.js';
 import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
-import { guard, guardHeadline } from './takeoff-guard.js';
+import { guard, guardHeadline, guardFills } from './takeoff-guard.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1286,7 +1287,7 @@ function connectionLedger(P=rules()){
   } finally {settling=false;}
 }
 function partsFor(r, P = rules()) {
-  const out = []; if (!r.spec || (!r.inc && !(r.pend && r.st === 'q'))) return out;
+  const out = []; if (r.guardFill) return out; if (!r.spec || (!r.inc && !(r.pend && r.st === 'q'))) return out;
   const d = r.spec.dims, perPiece = [];
   const floorBeam = (/m梁|楼面|楼层|夹层|层梁/.test(r.grp) && !/屋面/.test(r.grp)) || slabSet().has(r.grp); // 写了楼板说明/板厚的平面（含混凝土屋面板的“重载屋面梁平面”）也算栓钉
   if (r.spec.kind === 'H' && !isColId(r.id) && r.st !== 'info') {
@@ -1626,7 +1627,7 @@ function selfCheck() {
   { const L = ledger(); S.ledger = L; const c = s => L.idRows.filter(e => e.st.startsWith(s)).length;
     if (L.tplBad.length) out.push(['bad', `构件类型检查：图上提到但没有算到的有 ${L.tplBad.map(t => t.name).join('、')}，请核对。`]);
     out.push([L.bad.length ? 'bad' : 'ok', `完整性核对：构件表/图上共 ${L.idRows.length} 个编号，已计入 ${c('✓')} 个，推算待确认或只在重复/引用中出现 ${c('!')} 个，没算到 ${c('✗')} 个${L.bad.length ? '：' + L.bad.map(e => e.id + '（' + e.st.slice(2) + '）').join('、') : ''}。`]); }
-  for (const w of (S.xwarn || []).concat(R.warnings || []).filter(w => /不一致|冲突|对不上|没有计入|没找到|没采用|未识别|无法解析/.test(w))) out.push(['mid', w]);
+  for (const w of (S.xwarn || []).concat(R.warnings || []).filter(w => /不一致|冲突|对不上|没有计入|没找到|没采用|未识别|无法解析|按图签/.test(w))) out.push(['mid', w]);
   // 上层平面里的柱，下层平面同一位置没找到柱、也没有梁：支承关系没有依据，按落地计入了，出结果前提醒
   { const fr = S.rows.filter(r => r.colFree && r.inc && r.st !== 'dup');
     if (fr.length) out.push(['bad', `上层平面里有 ${fr.reduce((a, r) => a + r.n, 0)} 根柱在下层平面同一位置没找到柱、也没有梁穿过（${fr.slice(0, 6).map(r => `${r.grp} ${r.id}×${r.n}`).join('；')}），暂按落地（从柱底算起）计入，共 ${fmt(fr.reduce((a, r) => { const c = calc(r); return a + (isNaN(c.W) ? 0 : c.W); }, 0) / 1000, 2)} t（不含节点件），请核对是不是落在别的构件上`]); }
@@ -1740,7 +1741,9 @@ function selfCheck() {
   // 红灯在前、提示居中、通过的放最后：真正的问题不被一长串提示淹没
   const ord = { bad: 0, mid: 1, ok: 2 }; return out.map((o, i) => [o, i]).sort((a, b) => (ord[a[0][0]] ?? 1) - (ord[b[0][0]] ?? 1) || a[1] - b[1]).map(a => a[0]);
 }
-function renderSide() {
+function renderSide(fillPass = false) {
+  fillPass = fillPass === true;
+  if (!fillPass) { S.rows = S.rows.filter(r => !r.guardFill); S.guardFilled = []; } // 估算补差行每次重新判断
   let ruleKg=0;
   const buckets=new Map();
   const collect=(name,mass,estimated)=>{
@@ -1796,17 +1799,25 @@ function renderSide() {
   // 可信度自检（结构常识：各系统单方用钢量、梁柱比、吊车梁每米重、刚架完整、去重删光），按“可能差多少 t”排序放在最前面
   S.guardErr = null;
   try { const wOf = r => { const c = calc(r); return (isNaN(c.W) ? 0 : c.W) + partsKg(partsFor(r, P)); }, stdOf = r => standardCategory(sumCat(r));
-    const estOf = r => !!(r.tb?.est || r.spec?.est || r._craneEst || /估算截面|同号有未解析规格/.test(r.remark || ''));
-    S.guard = guard({ rows: S.rows, wOf, stdOf, estOf, fp: S.R.footprint, crane: S.craneAcc, R: S.R, fixes: S.autoGuard || [] });
+    const estOf = r => !!(r.guardFill || r.tb?.est || r.spec?.est || r._craneEst || /估算截面|同号有未解析规格/.test(r.remark || ''));
+    S.guard = guard({ rows: S.rows.filter(r => !r.guardFill), wOf, stdOf, estOf, fp: S.R.footprint, crane: S.craneAcc, R: S.R, fixes: S.autoGuard || [] });
     if (window.__guardDump) S.guardIn = { fp: S.R.footprint, crane: { Lrail: S.craneAcc?.Lrail, lines: S.craneAcc?.lines }, frameCnt: S.R.frameCnt, labelCount: S.R.labelCount, readIssues: S.R.readIssues, fixes: S.autoGuard || [],
       rows: S.rows.map(r => ({ id: r.id, st: r.st, inc: r.inc, pend: r.pend, n: r.n, frame: r.frame, cat: r.cat, anchor: r.anchor, remark: (r.remark || '').slice(0, 60), w: wOf(r), std: stdOf(r), est: estOf(r), tbId: r.tbId })) }; }
   catch (e) { S.guard = null; S.guardErr = String(e?.message || e); console.error('guard', e); }
+  // 估算补差（v56）：整类很可能漏算时，按同类厂房常见下限把差额作为“估算”行按手算分类计入总量，再算一遍（只补一次）
+  if (!fillPass && S.guard) { const fills = guardFills(S.guard, S.R.titles || []);
+    if (fills.length) { for (const f of fills) S.rows.push({ key: 'FILL|' + f.sys, grp: '估算补差（图上没读到，按同类厂房估）', id: `${f.cat}（估算补差）`, tb: null,
+        spec: { kind: 'EST', est: true, text: '估算', wPerM: f.kg, sPerM: 0 }, specText: '估算', mat: '', len: 1000, n: 1, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true,
+        catFix: f.cat, sumFix: f.cat, guardFill: true, remark: `估算，不是图上量的：${f.why} 已按这个差额计入总量；找到漏读的图后这一行会自动消失` });
+      S.guardFilled = fills; return renderSide(true); }
+    S.guardFilled = []; }
   renderGuard();
   if (!S.guard && S.guardErr) S.checks.unshift(['bad', '可信度自检本身出错没跑完（' + S.guardErr.slice(0, 80) + '），这次结果没有经过自检，请把图纸发我看。']);
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
   S.ledger = ledger();
   S.checks = selfCheck().concat(compositionAlerts(buckets));
   if (S.guard) S.checks.unshift(...S.guard.fixes.map(t => ['mid', '自动纠正：' + t]), ...S.guard.items.map(it => [it.lv, '可信度：' + it.msg]), [S.guard.lv, guardHeadline(S.guard)]);
+  if ((S.guardFilled || []).length) S.checks.unshift(['bad', `估算补差：${S.guardFilled.map(f => `${f.cat} ${fmt(f.kg / 1000, 1)} t`).join('、')}（共 ${fmt(S.guardFilled.reduce((a, f) => a + f.kg, 0) / 1000, 1)} t）是按同类厂房常见下限估的（偏保守），不是图上量的，已作为“估算补差”行计入总量（明细里单列、标“估算”）；请先查下面原因里说的漏读图纸，找到后这几行会自动消失`]);
   // 图纸全覆盖：每张图（布局、图框、小图名）都过一遍，有构件内容却没被任何算量模块用到的图、清单里没有的刚架编号，放在结果最前面红框里
   try { S.cov = coverage(); } catch (e) { S.cov = null; S.checks.push(['bad','图纸覆盖检查失败 '+String(e)]); console.error('coverage', e); }
   const notIn = S.rows.filter(r => !r.inc && (r.st === 'x' || r.alertX || (!r.spec && r.st !== 'dup' && r.st !== 'info' && r.id !== '未注明')));

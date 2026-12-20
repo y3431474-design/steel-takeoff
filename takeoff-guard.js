@@ -38,7 +38,7 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
   for (const r of rows) { if (!counted(r)) continue; const w = wOf(r); if (!(w > 0)) continue; tot += w; const s = sysOf(stdOf(r)); if (s) { W[s] += w; if (estOf(r)) E[s] += w; } }
   const area = fp?.area || 0, floor = fp?.floorArea || 0, A = area + floor, single = area >= 8000 && floor <= 0.3 * area;
   const full = area >= 20000 && floor <= 0.1 * area; // 完整大型门刚：面积类指标才敢报红
-  const push = (lv, sys, gapKg, msg, o = {}) => items.push({ lv, sys, gap: Math.max(0, gapKg || 0), msg, dir: o.dir || 'missing', impact: Math.max(0, o.impact ?? gapKg ?? 0), key: o.key || sys });
+  const push = (lv, sys, gapKg, msg, o = {}) => items.push({ lv, sys, gap: Math.max(0, gapKg || 0), gapMin: o.gapMin, msg, dir: o.dir || 'missing', impact: Math.max(0, o.impact ?? gapKg ?? 0), key: o.key || sys });
   // ⓪ 几乎没算出东西 / 柱或梁整类为零：其他检查的前提不成立，直接报
   if (area >= 8000 && tot <= 50000) push('bad', 'all', 0, `占地约 ${Math.round(area)} m²，清单却只有 ${t1(tot)} t：很可能大部分图纸没认出来，总量不能用。`, { impact: 30 * area });
   else if (tot > 50000 && (W.col === 0) !== (W.beam === 0)) { const z = W.col === 0 ? 'col' : 'beam', o = z === 'col' ? 'beam' : 'col';
@@ -48,7 +48,7 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
     for (const [s, base] of [['col', A], ['beam', A], ['purlin', area], ['brace', area]]) {
       const g = GUARD_REF[s], k = W[s] / base; if (k >= g.mid) continue;
       const lv = k < g.red && full ? 'bad' : 'mid', gap = (g.med - k) * base;
-      push(lv, s, gap, `${g.name}只有 ${k.toFixed(1)} ${g.unit}，同类厂房一般 ${g.min}~ 以上（中位 ${g.med}）。${lv === 'bad' ? '很可能整批没算到或被当重复删了' : '可能有一部分没算到'}，按中位数估约少 ${t1(gap)} t。`);
+      push(lv, s, gap, `${g.name}只有 ${k.toFixed(1)} ${g.unit}，同类厂房一般 ${g.min}~ 以上（中位 ${g.med}）。${lv === 'bad' ? '很可能整批没算到或被当重复删了' : '可能有一部分没算到'}，按中位数估约少 ${t1(gap)} t。`, { gapMin: Math.max(0, (g.min - k) * base) });
     }
   } else if (!single) skipped.push(area < 8000 ? '单方用钢量（面积没量到或项目太小）' : '单方用钢量（楼层面积超过占地 30%，不按单层厂房比）');
   // ② 梁柱比例（和面积无关，小项目也查）
@@ -115,6 +115,32 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
   const lv = items.some(it => it.lv === 'bad') ? 'bad' : items.some(it => it.lv === 'mid') ? 'mid' : 'ok';
   const dir = items.filter(it => it.lv === lv).every(it => it.dir === 'missing') ? 'missing' : 'mixed';
   return { lv, dir, tot, gapKg, items, fixes, W, A, area, single, checked, skipped };
+}
+// 估算补差（v56，按 GPT 第 1 轮意见收紧）：
+//   ① 只补红色、少算方向；黄色只提醒。
+//   ② 还要有“这类构件本来就该有”的证据：图纸里有这一类的图名（含目录、图签），或这一类已经读到了一部分构件；
+//      两样都没有（如无檩体系、没有吊车）不补，只提醒。
+//   ③ 统计类缺口按同类厂房“常见下限”（参考最小值，偏保守）补，不按中位数；分刚架编号的缺口按其他刚架每榀估。
+//   ④ 分类按手算稿：钢柱 / 钢梁 / 支撑 / 吊车梁；檩条缺口分不清屋面还是墙面，单列“檩条（屋墙待分）”，不全塞进屋面檩条。
+export const FILL_CAT = { col: '钢柱', beam: '钢梁', purlin: '檩条（屋墙待分）', brace: '支撑（类型待分）', crane: '吊车梁' };
+// “这类构件本来就该有”的图名证据：避开柱脚/柱间支撑/柱网、吊车梁/墙梁、吊车荷载这类容易误配的词
+const FILL_TITLE = { col: /刚架|柱(?!脚|间|网)/, beam: /刚架|(?<!吊车|墙|檩)梁/, purlin: /檩条/, brace: /支撑|系杆/, crane: /吊车梁/ };
+const ttxt = t => typeof t === 'string' ? t : (t?.text || '');
+export function guardFills(g, titles = []) {
+  if (!g) return [];
+  const by = new Map();
+  for (const it of g.items) { if (it.lv !== 'bad' || it.dir !== 'missing' || !(it.gap > 0) || !FILL_CAT[it.sys]) continue;
+    const o = by.get(it.sys) || by.set(it.sys, { stat: 0, parts: 0, why: [] }).get(it.sys);
+    if (/^frame:/.test(it.key)) o.parts += it.gap; // 各刚架编号缺的是不同构件，可以相加
+    else if (it.key === it.sys && it.gapMin != null) o.stat = Math.max(o.stat, it.gapMin); // 统计类只认按常见下限算的缺口（梁柱比等没有下限口径的不补）
+    else continue;
+    o.why.push(it.msg); }
+  const out = [];
+  for (const [sys, o] of by) { const kg = Math.round(Math.max(o.stat, o.parts)); if (kg < 1000) continue;
+    const tHit = titles.map(ttxt).find(t => FILL_TITLE[sys].test(t)), have = (g.W?.[sys] || 0) > 0;
+    if (!tHit && !have) continue;
+    out.push({ sys, cat: FILL_CAT[sys], kg, why: o.why.join('；') + `（实际补入 ${(kg / 1000).toFixed(1)} t：${o.parts > o.stat ? '按其他刚架每榀估' : '按同类厂房常见下限，偏保守，不按中位数'}；依据：${tHit ? `图纸里有「${tHit}」` : '这一类已读到一部分构件'}）` }); }
+  return out;
 }
 export function guardHeadline(g) {
   if (!g) return '';
