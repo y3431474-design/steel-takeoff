@@ -1,9 +1,10 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v52（2026-12-20）';
+const RULES_VERSION = 'v53（2026-12-20）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v53','2026-12-20','69号对照：图名叫“GJ-xx刚架布置图”的刚架立面不再当平面图（刚架梁不会被当成“平面已算”删掉）；“GJ-02与GJ-01互为镜像”按参照榀整榀计；几块夹层各写标高说明时，柱按所在那块梁网的说明定高；规格栏“B500x16 箱型”能认；“Gn=20/10t”认吊车吨位；山墙抗风柱穿过夹层按位置对上同一根柱、分段计。'],
   ['v52','2026-12-20','柱身改类同步迁移轴位，柱脚按共轴或多跨配准，梁柱交点追引线，轨道端点逐支座核对。先冲抵已定位额，暂抵与未定位请查“节点待核”。'],
   ['v51','2026-12-20','吊车梁核对详图总尺寸，检修走道优先取主图实际闭合轮廓。按轴位核对同一平面梁与刚架立面，翼缘宽冲突须复核。吊车支座只给承托段一次附加比例。新增节点核销和比例余额表，推算、候选范围暂抵与无法定位的重量分别提示。'],
   ['v50', '2026-12-19', '吊车走道板栏杆改为只出米数、不计入吨数（各项目手算稿都按米计，用户确认；走道边梁、收边角钢照计吨）。按 12 个项目网站原样结果和手算稿逐分项对比（GPT 复核）后的通用改动：①“汇总”改成 31 个标准分项（和手算稿常用分法一致），原来的类型汇总放到“原类型汇总”；②新增“读图异常”页：规格文字没读懂、详图引用没解开、锚栓文字和孔数不一致、块没展开等，全部列出来，不再悄悄按估算；③钢材牌号（如 Q235B）不再被当成构件编号；④两轮去重不会再把同一编号全部删光；⑤窗檩归墙面檩条；⑥估算截面、同号有未解析规格的行，自动标成推算。'],
@@ -418,7 +419,7 @@ function build() {
     else if (l.brk && !isColId(l.id) && !/柱/.test(nmL) && tb?.spec?.wPerM) { st = 'q'; len = l.brk.len; inc = true; remark = `编号写在轴线上、旁边没画单独的构件线：长度按文字两侧最近、和它垂直的构件（${l.brk.a} 到 ${l.brk.b}）之间的距离推算，请核对`; }
     else if (/支撑|系杆|拉条|撑杆/.test(nmL) && R.pieces.some(p => p.id === l.id)) { st = 'dup'; remark = '平面图里只画了支撑符号、没画构件线：这个编号按立面图里画的构件计，这里不重复计'; }
     const r = add(`P|${grp}|${l.id}|${tb?.spec?.text || ''}|${len}|${sp?.sup || ''}`, { grp, id: l.id, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark, len, st, inc, colBase: base, detail: !!l.title?.detail, bldg: l.title?.bldg || '', colPlan: /柱/.test(l.title?.text || '') && /平面|布置/.test(l.title?.text || ''), flPlan: !/柱/.test(l.title?.text || '') && !/屋面/.test(l.title?.text || '') && (S.R.viewLevels || {})[l.title?.text] !== undefined });
-    if (sp?.onFrame) { r.onFrame = sp.onFrame; r.frameDup = !!sp.frameDup; }
+    if (sp?.onFrame) { r.onFrame = sp.onFrame; r.frameDup = !!sp.frameDup; (r.onFrames ??= []).push(sp.onFrame); } // 同一行里各处柱对上的刚架柱长度可能不同（山墙抗风柱一根比一根高），逐处记下，扣刚架柱时按各自长度扣
     if (l.leadMiss && st === 'x') r.leadMiss = true;
     if(sp && (sp.onFrame?.part || /柱底/.test(sp.txt||''))){
       const loc=R.lowerAxes?.get(l.p.join(','));
@@ -482,7 +483,8 @@ function build() {
       ? `刚架立面里${f.outside ? '刚架柱外侧挂外挑梁的斜拉杆（按雨篷拉杆归类）' : '单线画的' + cat}：${f.how === '交叉撑' ? '文字写在交叉撑中间，配交叉的两根斜线' : f.how === '引线' ? '文字用引线指着这根杆件（双线画的圆管按一根计）' : '文字顺着线写，配这根线'}（${f.nLines} 根），按图上比例 1:${f.scale} 倍量长度`
       : `刚架立面没有构件编号：按截面文字旁的双线轮廓量长度（图上比例 ${f.scale} 倍）${f.weak ? '；这根柱是侧面画的（只看到翼缘宽和腹板线）' : ''}${f.jumps ? '；中间被别的构件挡住的一段已按两边对齐的轮廓连上' : ''}`;
     if (f.how === '十字柱') remark = `十字形组合柱下段（截面写两行，带“+”的那个 H 图上不另画轮廓）：长度按柱底到柱身上第一道楼层梁的高度推算，请按柱详图核对起止标高`;
-    if (f.fromBase) remark = `${f.frame} 的详图只画了不同的那一段，其余写“见${f.fromBase}”：这根按 ${f.fromBase} 立面量的（${f.vert ? '本图没在这根轴线上重画柱' : '本图没重画这根梁'}）`;
+    if (f.fromBase && f.mirror) remark = `${f.frame} 立面没写截面，图上注明“${f.mirror}”：镜像只是左右翻过来，这根按 ${f.fromBase} 立面量的`;
+    else if (f.fromBase) remark = `${f.frame} 的详图只画了不同的那一段，其余写“见${f.fromBase}”：这根按 ${f.fromBase} 立面量的（${f.vert ? '本图没在这根轴线上重画柱' : '本图没重画这根梁'}）`;
     if (f.outside && !f.brace) remark += `；这段在刚架柱外侧（外挑梁${f.canopy ? '，挂着斜拉杆或构件表叫雨篷梁，按雨篷梁归类' : ''}）`;
     if (f.sameAs) { const u = R.frameDupIds?.[f.sameAs]; remark += `；平面图里标的 ${f.sameAs}（构件表：${u?.name || ''} ${u?.spec || ''}，${u?.n || ''} 处）就是这批外挑梁，按刚架立面计（立面写得更细：变截面段、个别榀改过的截面），平面图的 ${f.sameAs} 不重复计`; }
     remark += f.n ? `；榀数取平面图中 ${f.frame} 出现 ${f.n} 次` : '；平面图里没找到榀数，按 1 榀，请核对';
@@ -1071,10 +1073,12 @@ function build() {
       if (r.frameDup && o.seg) { r.inc = false; r.st = 'dup'; r.remark = `和刚架柱同一位置（${o.axis} 轴），刚架详图里这根柱有一段就是 ${o.seg}（和本图截面相同），是同一根柱的那一段，已在刚架里算过，这里不再另算`; continue; }
       if (r.frameDup) { r.inc = false; r.st = 'dup'; r.remark = `和刚架柱同一位置（${o.axis} 轴），是同一根柱，已按刚架详图的柱（${o.frameSpec}，全高 ${o.frameLen}mm）计，这里不再另算；注意截面不一致：本图 ${r.spec?.text || ''}，刚架详图 ${o.frameSpec}，请核对`; continue; }
       r.st = 'q'; r.tbd = true; r.tbdUnit = '根'; r.tbdOff = '';
-      if (o.part) { r.remark = `和刚架柱同一位置（${o.axis} 轴），截面不同（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}）：按图分段，柱底到夹层梁顶 ${o.part}mm 按本图截面计；刚架详图这根柱扣掉这一段，只计以上 ${o.frameLen - o.part}mm，请核对`;
-        const k = o.frameSpec + '|' + o.frameLen + '|' + o.part; cut.set(k, (cut.get(k) || 0) + r.n); continue; }
+      const each = (r.onFrames && r.onFrames.length === r.n) ? r.onFrames : Array(r.n).fill(o);
+      if (o.part) { const Ls = [...new Set(each.map(x => x.frameLen))].sort((a, b) => a - b), axs = [...new Set(each.map(x => x.axis))];
+        r.remark = `和刚架柱同一位置（${axs.join('、')} 轴），截面不同（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}）：按图分段，柱底到夹层梁顶 ${o.part}mm 按本图截面计；刚架详图这根柱扣掉这一段，只计以上 ${Ls.map(L => L - o.part).join('、')}mm，请核对`;
+        for (const x of each) { const k = x.frameSpec + '|' + x.frameLen + '|' + o.part; cut.set(k, (cut.get(k) || 0) + 1); } continue; }
       r.remark = `和刚架柱同一位置（${o.axis} 轴），是同一根柱：按全高 ${o.frameLen}mm（刚架详图）计一根；截面冲突（本图 ${r.spec?.text || ''}、刚架详图 ${o.frameSpec}），图上没写哪个管全高，暂按重的 ${r.spec?.text || ''} 算（偏保守），刚架详图里的这 ${r.n} 根已扣掉，请核对`;
-      const k = o.frameSpec + '|' + o.frameLen; cut.set(k, (cut.get(k) || 0) + r.n); }
+      for (const x of each) { const k = x.frameSpec + '|' + x.frameLen; cut.set(k, (cut.get(k) || 0) + 1); } }
     for (const [k, n0] of cut) { const [sp, L, part] = k.split('|'); let n = n0;
       const fr = S.rows.filter(r => r.inc && r.n > 0 && (r.spec?.text || '') === sp && Math.abs((r.len || 0) - +L) <= 300 && (/详图/.test(r.grp) || /刚架柱/.test(r.cat || '')) && !r.onFrame).sort((a, b) => b.n - a.n);
       for (const r of fr) { if (n <= 0) break; const d = Math.min(n, r.n); r.n -= d; n -= d;
@@ -1196,8 +1200,9 @@ function markDuplicates() {
   }
   for (const d of S.dups) for (const r of S.rows) if (r.inc && r.grp === d.b && !r._craneKeep) { r.inc = false; r.st = 'dup'; r.remark = `与「${d.a}」内容重复（相似度 ${(d.sim * 100).toFixed(0)}%），默认不计`; }
   // 立面/剖面里的梁，和平面图里同编号的梁是同一批构件：按平面图计，立面不再重复计
-  const isPlan = g => /平面|布置图/.test(g) && !/立面|剖面|详图|大样|示意/.test(g);
   const isElev = g => (/立面|剖面/.test(g) && !/墙面檩条|檩条布置/.test(g)) || (/(钢架|刚架|框架).*(详图|图)/.test(g) && !/平面/.test(g)); // “刚架及屋面支撑结构平面布置图”是平面图
+  // “GJ-01刚架布置图”是刚架立面（图名带“布置图”但不是平面）：不能当平面图，否则立面里的刚架梁会拿自己当“平面里已算”的依据被删光
+  const isPlan = g => /平面|布置图/.test(g) && !/立面|剖面|详图|大样|示意/.test(g) && !isElev(g);
   const planIds = new Map(); for (const r of S.rows.filter(r => r.inc && r.id !== '未注明' && isPlan(r.grp))) { const k = r.id + '|' + (r.spec?.text || ''); (planIds.get(k) || planIds.set(k, []).get(k)).push(r.len || 0); }
   // 同编号同规格、且长度在平面图里也有（差 10% 以内）才算重复；剖面里的长斜梁（如楼梯斜梁）与平面里的短梁不是同一根
   const sameLen0 = (k, L) => (planIds.get(k) || []).some(x => Math.abs(x - L) <= Math.max(300, 0.1 * L));
