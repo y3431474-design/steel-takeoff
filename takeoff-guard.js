@@ -116,6 +116,18 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
   const dir = items.filter(it => it.lv === lv).every(it => it.dir === 'missing') ? 'missing' : 'mixed';
   return { lv, dir, tot, gapKg, items, fixes, W, A, area, single, checked, skipped };
 }
+// 估算补差（v56）：可信度检查判为“整类很可能漏算”（红色、少算方向）的系统，按同类厂房中位数把差额作为“估算”行计入总量，
+//   按手算稿分类放（钢柱 / 钢梁 / 屋面檩条 / 支撑 / 吊车梁），并写明是估的。黄色“可能有一部分没算到”的只提醒、不补。
+//   同一系统几条统计提示说的是同一个缺口，取最大；分刚架编号的缺口可以相加；两者取较大者（与 gapKg 同口径）。
+export const FILL_CAT = { col: '钢柱', beam: '钢梁', purlin: '屋面檩条', brace: '圆钢 支撑', crane: '吊车梁' };
+export function guardFills(g) {
+  if (!g) return [];
+  const by = new Map();
+  for (const it of g.items) { if (it.lv !== 'bad' || it.dir !== 'missing' || !(it.gap > 0) || !FILL_CAT[it.sys]) continue;
+    const o = by.get(it.sys) || by.set(it.sys, { stat: 0, parts: 0, why: [] }).get(it.sys);
+    if (it.key !== it.sys) o.parts += it.gap; else o.stat = Math.max(o.stat, it.gap); o.why.push(it.msg); }
+  return [...by].map(([sys, o]) => ({ sys, cat: FILL_CAT[sys], kg: Math.round(Math.max(o.stat, o.parts)), why: o.why.join('；') })).filter(f => f.kg >= 1000);
+}
 export function guardHeadline(g) {
   if (!g) return '';
   const fx = g.fixes.length ? `网站已自动纠正 ${g.fixes.length} 处（见下）。` : '';

@@ -933,6 +933,20 @@ export function analyze(db, opt = {}) {
     const mx = new Map(); for (const t of titles) { const k = sheetOf(t.p); mx.set(k, Math.max(mx.get(k) || 0, t.h)); }
     // 同一张图纸上另有一组字高相同的小图名（如按大比例插进来的“LT1 一层平面图”“LT2 夹层平面图”“A-A剖面图”），不靠着图签的，是一组视图，不是图签名
     const smallGroup = t => !inTB(t) && titles.filter(u => u !== t && !u.detail && sheetOf(u.p) === sheetOf(t.p) && Math.abs(u.h - t.h) <= 0.1 * t.h).length >= 2;
+    // 复制图框没改视图图名（v56）：同一个大图名（如“73#柱脚锚栓平面布置图”）出现在好几张图纸上，而其中某张图纸右下角图签写的是另一类图
+    //   （“屋面檩条平面布置图”“屋面结构及支撑平面布置图”）——这是复制图框后忘了改视图图名，按图签的图名算这张图（否则整张屋面图被当成锚栓平面，檩条、支撑全漏）
+    { const KIND = x => { const k = new Set(); if (/柱脚|锚栓|地脚螺栓|预埋螺栓|基础/.test(x)) k.add('base'); if (/屋面|屋顶/.test(x)) k.add('roof'); if (/墙檩|墙梁|墙面|山墙/.test(x)) k.add('wall');
+        if (/楼面|夹层|楼层|平台/.test(x)) k.add('floor'); if (/柱网/.test(x)) k.add('grid'); if (/刚架|框架/.test(x)) k.add('frame'); if (/雨篷|雨棚|雨蓬/.test(x)) k.add('canopy'); if (/荷载/.test(x)) k.add('load'); if (/楼梯/.test(x)) k.add('stair'); return k; };
+      const norm = x => String(x || '').replace(/\s+/g, '').replace(/^\d{1,3}#/, '');
+      const inCorner = t => { const i = sheetOf(t.p); if (i < 0) return false; const s = sheets[i], w = s.x1 - s.x0, h = s.y1 - s.y0; return t.p[0] > s.x0 + 0.72 * w && t.p[1] < s.y0 + 0.22 * h; };
+      for (let i = 0; i < sheets.length; i++) {
+        const tb = titles.filter(t => !t.detail && sheetOf(t.p) === i && inCorner(t)); if (tb.length !== 1) continue;
+        const main = titles.filter(t => !t.detail && sheetOf(t.p) === i && !inCorner(t) && t.h > tb[0].h); if (main.length !== 1) continue;
+        const m = main[0], kt = KIND(tb[0].text), km = KIND(m.text); if (!kt.size || !km.size || [...kt].some(k => km.has(k))) continue;
+        const dup = titles.some(u => u !== m && !u.detail && sheetOf(u.p) !== i && norm(u.text) === norm(m.text)); if (!dup) continue;
+        warnings.push(`第 ${i + 1} 张图纸：视图图名写的是「${m.text}」，和别的图纸重名，但图签写的是「${tb[0].text}」，图上内容也不一样，多半是复制图框后忘了改图名，已按图签「${tb[0].text}」算这张图，请核对`);
+        m.textOrig = m.text; m.text = tb[0].text; m.renamedFromTB = true; titles.splice(titles.indexOf(tb[0]), 1);
+      } }
     for (let i = titles.length - 1; i >= 0; i--) if (titles[i].detail ? inTB(titles[i]) : titles[i].h < 0.6 * mx.get(sheetOf(titles[i].p)) && !smallGroup(titles[i])) titles.splice(i, 1);
   }
   // 楼栋：一个 DWG 里有几栋楼（1#车间、2#仓库…）时，每张图纸按图签里的单体名称归属，同名图（两张“屋面结构布置图”）分开
