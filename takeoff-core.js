@@ -2692,7 +2692,7 @@ export function analyze(db, opt = {}) {
           frameDupIds[id] = info;
           for (const f of outB) if (frs.has(nidF(f.frame))) { f.sameAs = id; if (/雨[篷蓬棚]/.test(e.name || '')) f.canopy = true; } } }
       // 同一榀里柱外侧有挂外挑梁的斜拉杆：外挑梁就是雨篷梁
-      for (const f of outB) if (frameParts.some(b => b.brace && b.outside && nidF(b.frame) === nidF(f.frame) && b.title === f.title && (!b.side || !f.side || b.side === f.side))) f.canopy = true; // 斜拉杆要在同一侧
+      for (const f of outB) if (frameParts.some(b => b.brace && b.outside && nidF(b.frame) === nidF(f.frame) && b.title === f.title && b.side && f.side && b.side === f.side)) f.canopy = true; // 斜拉杆要在同一侧（侧别不明不认）
       // 外挑梁量出来的线里，有一小段落在柱子截面高度里（柱翼缘之间的加劲肋/梁翼缘延长线）：外挑梁从柱外翼缘起算，这段扣掉
       for (const f of outB) { if (!f.geom?.length || f.geom.length < 2) continue; const k = f.scale || 1;
         const cols = frameParts.filter(c => c.vert && !c.brace && c.title === f.title && nidF(c.frame) === nidF(f.frame) && c.geom?.length && c.spec?.dims?.h);
@@ -2702,6 +2702,8 @@ export function analyze(db, opt = {}) {
         const inCol = g => cols.some(c => { const cx = c.geom[0][0], hh = c.spec.dims.h * k, tol = 30 * k;
           const span = f.side === 'L' ? (Math.abs(mIn - cx) < tol ? [cx, cx + hh] : Math.abs(mIn - (cx - hh)) < tol ? [cx - hh, cx] : null) : (Math.abs(mIn - cx) < tol ? [cx - hh, cx] : Math.abs(mIn - (cx + hh)) < tol ? [cx, cx + hh] : null);
           if (!span || g === main) return false; const lo = span[0] - tol, hi = span[1] + tol;
+          // 还要有独立的几何证据：这段和主段之间断开（中间夹着柱翼缘线），CAD 里一根梁碰巧断成两段、首尾相接的不算
+          const gEnd = f.side === 'L' ? Math.min(g[0], g[2]) : Math.max(g[0], g[2]); if (Math.abs(gEnd - mIn) < 5 * k) return false;
           const ys = c.geom.flatMap(q => [q[1], q[3]]); return Math.min(g[0], g[2]) >= lo && Math.max(g[0], g[2]) <= hi && Math.abs(g[3] - g[1]) < 0.1 * Math.abs(g[2] - g[0]) + 1 && g[1] >= Math.min(...ys) - 50 * k && g[1] <= Math.max(...ys) + 50 * k; });
         const drop = f.geom.filter(inCol); if (!drop.length || drop.length === f.geom.length) continue;
         const dl = drop.reduce((a, g) => a + Math.hypot(g[2] - g[0], g[3] - g[1]), 0) / k; if (dl < 50 || dl > 0.3 * f.len) continue;
