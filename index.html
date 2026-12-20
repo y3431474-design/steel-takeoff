@@ -713,6 +713,8 @@ dialog h2 { font-size:17px }
       <label class="rule"><span>锚栓<small>直径（mm） / 长度（mm） / 每柱根数</small></span><input type="text" id="bolt" value="24/830/4"></label>
       <label class="rule"><span>柱脚底板<small>每边外扩（mm） / 板厚（mm）</small></span><input type="text" id="bp" value="120/20"></label>
       <label class="rule"><span>外包式柱脚埋深系数<small>基础顶以下柱长按截面高度乘系数计算。此值用于箱形柱和管柱，H 形柱自动按 5/6 折算。</small></span><input type="number" id="ek" value="3" step="0.1" min="0" max="6"></label>
+      <label class="rule"><span>厚板分项（mm）<small>导出 Excel 时，钢柱、钢梁、吊车梁、十字柱、夹层梁这类焊接构件里厚度大于等于此值的板件，单列为“厚板钢柱”“厚板钢梁”等（按块拆，翼缘厚、腹板薄时只拆翼缘）。填 0 不拆。格构柱、方管、檩条、支撑不拆。</small></span><input type="number" id="thk" value="14" step="1" min="0" max="60"></label>
+      <label class="rule"><span>汇总分项口径<small>只改 Excel 里“类型”的分法，总重不变。细分口径：厚板单列、底板型锚栓、夹层主次梁、格构柱、屋面/墙面拉条和隅撑、柱间/水平支撑分开（广州2手算稿的分法）。按截面口径：不拆厚板，隅撑、支撑按截面（角钢、圆钢…）分（合肥手算稿的分法）。</small></span><select id="tpl"><option value="fine" selected>细分口径（厚板、底板型、屋面/墙面）</option><option value="std">按截面口径（不拆厚板）</option></select></label>
     </details>
     <details><summary>屋面与天沟<span class="counter">3</span></summary>
       <label class="rule"><span>屋面内板上置<small>如 Q900 内顶板放在主檩上、外板由次檩托起。仅确认后才按每根屋面主檩配一道次檩。</small></span><select id="sp2on"><option value="0" selected>未确认，不计次檩</option><option value="1">确认上置，计入次檩</option></select></label>
