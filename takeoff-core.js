@@ -2528,7 +2528,8 @@ export function analyze(db, opt = {}) {
       const bdbg = []; if (opt.dbgFrame && opt.dbgFrame === fid) frameDbg.push({ dbg2: true, pool: poolK(k).map((q, i) => [i, q.a, q.b, q.layer, res.usedIds.has(i)]), labels: L2.map(l => [l.text, l.c, l.rot]), members: res.members.map(m => [m.lb.text, m.lb.c, [...m.ids]]) });
       // 刚架柱外侧（两端都在最外一根柱的外皮以外）挂外挑梁的斜杆：雨篷拉杆
       for (const b of frameBracesOf(poolK(k), L2, k, res.usedIds, bdbg)) { const out = outsideX(b.segs.flatMap(s => [s[0][0], s[1][0]]));
-        frameParts.push({ frame: fid || ft.text, brace: true, vert: false, title, sheet: shF, spec: b.sp, len: Math.round(b.len / 5) * 5, nLines: b.n, how: b.how, scale: k, text: b.text, lev: 2, p: b.lb.t.p, outside: out || undefined }); }
+        const bxs = b.segs.flatMap(s => [s[0][0], s[1][0]]);
+        frameParts.push({ frame: fid || ft.text, brace: true, vert: false, title, sheet: shF, spec: b.sp, len: Math.round(b.len / 5) * 5, nLines: b.n, how: b.how, scale: k, text: b.text, lev: 2, p: b.lb.t.p, outside: out || undefined, side: out ? sideX(bxs) : undefined, geom: b.segs.map(s => [s[0][0], s[0][1], s[1][0], s[1][1]]) }); }
       for (const x of bdbg) frameDbg.push(Object.assign({ t: ft.text, brace: true }, x));
       // 画了双线构件但没写截面的（如山墙女儿墙柱）：列出来请人核对，不计入
       for (const u of res.unlabeled || []) frameDbg.push({ t: ft.text, unlabeled: u });
@@ -2691,11 +2692,16 @@ export function analyze(db, opt = {}) {
           frameDupIds[id] = info;
           for (const f of outB) if (frs.has(nidF(f.frame))) { f.sameAs = id; if (/雨[篷蓬棚]/.test(e.name || '')) f.canopy = true; } } }
       // 同一榀里柱外侧有挂外挑梁的斜拉杆：外挑梁就是雨篷梁
-      for (const f of outB) if (frameParts.some(b => b.brace && b.outside && nidF(b.frame) === nidF(f.frame))) f.canopy = true;
+      for (const f of outB) if (frameParts.some(b => b.brace && b.outside && nidF(b.frame) === nidF(f.frame) && b.title === f.title && (!b.side || !f.side || b.side === f.side))) f.canopy = true; // 斜拉杆要在同一侧
       // 外挑梁量出来的线里，有一小段落在柱子截面高度里（柱翼缘之间的加劲肋/梁翼缘延长线）：外挑梁从柱外翼缘起算，这段扣掉
       for (const f of outB) { if (!f.geom?.length || f.geom.length < 2) continue; const k = f.scale || 1;
         const cols = frameParts.filter(c => c.vert && !c.brace && c.title === f.title && nidF(c.frame) === nidF(f.frame) && c.geom?.length && c.spec?.dims?.h);
-        const inCol = g => cols.some(c => { const cx = c.geom[0][0], hh = c.spec.dims.h * k, lo = cx - hh - 30 * k, hi = cx + hh + 30 * k; // 柱线可能画在内翼缘或外翼缘，两边都按一个截面高度算
+        // 柱子只画了一条线（内翼缘或外翼缘）：柱身在这条线哪一侧，看外挑梁主段（最长那段）从哪里起——主段起点正好在柱线或柱线 ± 柱高处，才能定出柱外边；
+        //   定不出来就不扣（同一根梁画成一段还是断成几段，量出来的长度要一样）
+        const main = f.geom.reduce((a, g) => Math.hypot(g[2] - g[0], g[3] - g[1]) > Math.hypot(a[2] - a[0], a[3] - a[1]) ? g : a), mIn = f.side === 'L' ? Math.max(main[0], main[2]) : Math.min(main[0], main[2]);
+        const inCol = g => cols.some(c => { const cx = c.geom[0][0], hh = c.spec.dims.h * k, tol = 30 * k;
+          const span = f.side === 'L' ? (Math.abs(mIn - cx) < tol ? [cx, cx + hh] : Math.abs(mIn - (cx - hh)) < tol ? [cx - hh, cx] : null) : (Math.abs(mIn - cx) < tol ? [cx - hh, cx] : Math.abs(mIn - (cx + hh)) < tol ? [cx, cx + hh] : null);
+          if (!span || g === main) return false; const lo = span[0] - tol, hi = span[1] + tol;
           const ys = c.geom.flatMap(q => [q[1], q[3]]); return Math.min(g[0], g[2]) >= lo && Math.max(g[0], g[2]) <= hi && Math.abs(g[3] - g[1]) < 0.1 * Math.abs(g[2] - g[0]) + 1 && g[1] >= Math.min(...ys) - 50 * k && g[1] <= Math.max(...ys) + 50 * k; });
         const drop = f.geom.filter(inCol); if (!drop.length || drop.length === f.geom.length) continue;
         const dl = drop.reduce((a, g) => a + Math.hypot(g[2] - g[0], g[3] - g[1]), 0) / k; if (dl < 50 || dl > 0.3 * f.len) continue;
