@@ -939,20 +939,26 @@ export function analyze(db, opt = {}) {
         if (/楼面|夹层|楼层|平台/.test(x)) k.add('floor'); if (/柱网/.test(x)) k.add('grid'); if (/刚架|框架/.test(x)) k.add('frame'); if (/雨篷|雨棚|雨蓬/.test(x)) k.add('canopy'); if (/荷载/.test(x)) k.add('load'); if (/楼梯/.test(x)) k.add('stair'); return k; };
       const norm = x => String(x || '').replace(/\s+/g, '').replace(/^\d{1,3}#/, '');
       const inCorner = t => { const i = sheetOf(t.p); if (i < 0) return false; const s = sheets[i], w = s.x1 - s.x0, h = s.y1 - s.y0; return t.p[0] > s.x0 + 0.72 * w && t.p[1] < s.y0 + 0.22 * h; };
+      const EVK = { base: /锚栓|柱脚|地脚/, roof: /屋面|檩|支撑|系杆|撑杆|拉条|隅撑/, wall: /墙/, floor: /楼|夹层|平台|次梁/, grid: /柱/, frame: /刚架/, canopy: /雨[篷棚蓬]/ };
+      const EVX = { roof: /墙|柱间/ }; // 墙檩、柱间支撑不当屋面证据
+      // 两阶段（GPT 第 2 轮）：先按原始图名快照找出全部候选，再统一改名，避免前一张改名影响后一张的“重名”判断
+      const snap = titles.map(t => ({ t, text: t.text })), cand = [];
       for (let i = 0; i < sheets.length; i++) {
-        const tb = titles.filter(t => !t.detail && sheetOf(t.p) === i && inCorner(t)); if (tb.length !== 1) continue;
-        const main = titles.filter(t => !t.detail && sheetOf(t.p) === i && !inCorner(t) && t.h > tb[0].h); if (main.length !== 1) continue;
+        const tb = snap.filter(o => !o.t.detail && sheetOf(o.t.p) === i && inCorner(o.t)); if (tb.length !== 1) continue;
+        const main = snap.filter(o => !o.t.detail && sheetOf(o.t.p) === i && !inCorner(o.t) && o.t.h > tb[0].t.h); if (main.length !== 1) continue;
         const m = main[0], kt = KIND(tb[0].text), km = KIND(m.text); if (!kt.size || !km.size || [...kt].some(k => km.has(k))) continue;
-        const dup = titles.some(u => u !== m && !u.detail && sheetOf(u.p) !== i && norm(u.text) === norm(m.text)); if (!dup) continue;
-        // 图面内容证据（GPT 第 1 轮）：主视区里按本套构件表的名称，支持图签类别的编号至少 5 处，且不少于支持原图名类别的；图签只写总名（“结构施工图”）的上面 KIND 已为空不改
-        const EVK = { base: /锚栓|柱脚|地脚/, roof: /屋面|檩|支撑|系杆|撑杆|拉条|隅撑/, wall: /墙/, floor: /楼|夹层|平台|次梁/, grid: /柱/, frame: /刚架/, canopy: /雨[篷棚蓬]/ };
-        const ev = k => { if (!EVK[k]) return 0; let c = 0; for (const t of texts) { if (sheetOf(t.p) !== i || inCorner(t)) continue; const id = String(t.text || '').trim();
+        if ([...kt, ...km].some(k => !EVK[k])) continue; // 没有图面证据规则的类别（荷载、楼梯）不自动改
+        const dup = snap.some(o => o !== m && !o.t.detail && sheetOf(o.t.p) !== i && norm(o.text) === norm(m.text)); if (!dup) continue;
+        // 图面内容证据（GPT 第 1、2 轮）：主视区里按本套构件表的名称，支持图签类别的编号至少 5 处，且至少是支持原图名类别的 2 倍
+        const ev = k => { let c = 0; for (const t of texts) { if (sheetOf(t.p) !== i || inCorner(t)) continue; const id = String(t.text || '').trim();
             if (k === 'base' && /^(M\d{2}|ZJ-?\d{1,2})\b/.test(id)) { c++; continue; }
-            const a = specMap.get(id); if (a && a.some(e => EVK[k].test((e.name || '') + (e.remark || '')))) c++; } return c; };
-        const eT = Math.max(...[...kt].map(ev)), eM = Math.max(...[...km].map(ev)); if (!(eT >= 5 && eT >= eM)) continue;
-        warnings.push(`第 ${i + 1} 张图纸：视图图名写的是「${m.text}」，和别的图纸重名，但图签写的是「${tb[0].text}」，图上的构件编号也是图签这一类（${eT} 处，原图名那一类 ${eM} 处），多半是复制图框后忘了改图名，已按图签「${tb[0].text}」算这张图，请核对`);
-        m.textOrig = m.text; m.text = tb[0].text; m.renamedFromTB = true; titles.splice(titles.indexOf(tb[0]), 1);
-      } }
+            const a = specMap.get(id); if (a && a.some(e => { const nm = (e.name || '') + (e.remark || ''); return EVK[k].test(nm) && !(EVX[k] && EVX[k].test(nm)); })) c++; } return c; };
+        const eT = Math.max(...[...kt].map(ev)), eM = Math.max(...[...km].map(ev)); if (!(eT >= 5 && eT >= 2 * eM)) continue;
+        cand.push({ i, m: m.t, tb: tb[0].t, eT, eM }); }
+      for (const { i, m, tb, eT, eM } of cand) {
+        warnings.push(`第 ${i + 1} 张图纸：视图图名写的是「${m.text}」，和别的图纸重名，但图签写的是「${tb.text}」，图上的构件编号也是图签这一类（${eT} 处，原图名那一类 ${eM} 处），多半是复制图框后忘了改图名，已按图签「${tb.text}」算这张图，请核对`);
+        m.textOrig = m.text; m.text = tb.text; m.renamedFromTB = true; const j = titles.indexOf(tb); if (j >= 0) titles.splice(j, 1); }
+    }
     for (let i = titles.length - 1; i >= 0; i--) if (titles[i].detail ? inTB(titles[i]) : titles[i].h < 0.6 * mx.get(sheetOf(titles[i].p)) && !smallGroup(titles[i])) titles.splice(i, 1);
   }
   // 楼栋：一个 DWG 里有几栋楼（1#车间、2#仓库…）时，每张图纸按图签里的单体名称归属，同名图（两张“屋面结构布置图”）分开

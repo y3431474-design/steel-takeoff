@@ -122,19 +122,24 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
 //      两样都没有（如无檩体系、没有吊车）不补，只提醒。
 //   ③ 统计类缺口按同类厂房“常见下限”（参考最小值，偏保守）补，不按中位数；分刚架编号的缺口按其他刚架每榀估。
 //   ④ 分类按手算稿：钢柱 / 钢梁 / 支撑 / 吊车梁；檩条缺口分不清屋面还是墙面，单列“檩条（屋墙待分）”，不全塞进屋面檩条。
-export const FILL_CAT = { col: '钢柱', beam: '钢梁', purlin: '檩条（屋墙待分）', brace: '圆钢 支撑', crane: '吊车梁' };
-const FILL_TITLE = { col: /柱|刚架/, beam: /梁|刚架/, purlin: /檩条/, brace: /支撑|系杆/, crane: /吊车/ };
+export const FILL_CAT = { col: '钢柱', beam: '钢梁', purlin: '檩条（屋墙待分）', brace: '支撑（类型待分）', crane: '吊车梁' };
+// “这类构件本来就该有”的图名证据：避开柱脚/柱间支撑/柱网、吊车梁/墙梁、吊车荷载这类容易误配的词
+const FILL_TITLE = { col: /刚架|柱(?!脚|间|网)/, beam: /刚架|(?<!吊车|墙|檩)梁/, purlin: /檩条/, brace: /支撑|系杆/, crane: /吊车梁/ };
+const ttxt = t => typeof t === 'string' ? t : (t?.text || '');
 export function guardFills(g, titles = []) {
   if (!g) return [];
   const by = new Map();
   for (const it of g.items) { if (it.lv !== 'bad' || it.dir !== 'missing' || !(it.gap > 0) || !FILL_CAT[it.sys]) continue;
     const o = by.get(it.sys) || by.set(it.sys, { stat: 0, parts: 0, why: [] }).get(it.sys);
-    if (it.key !== it.sys) o.parts += it.gap; else o.stat = Math.max(o.stat, it.gapMin ?? it.gap); o.why.push(it.msg); }
+    if (/^frame:/.test(it.key)) o.parts += it.gap; // 各刚架编号缺的是不同构件，可以相加
+    else if (it.key === it.sys && it.gapMin != null) o.stat = Math.max(o.stat, it.gapMin); // 统计类只认按常见下限算的缺口（梁柱比等没有下限口径的不补）
+    else continue;
+    o.why.push(it.msg); }
   const out = [];
   for (const [sys, o] of by) { const kg = Math.round(Math.max(o.stat, o.parts)); if (kg < 1000) continue;
-    const tHit = titles.find(t => FILL_TITLE[sys].test(t || '')), have = (g.W?.[sys] || 0) > 0;
+    const tHit = titles.map(ttxt).find(t => FILL_TITLE[sys].test(t)), have = (g.W?.[sys] || 0) > 0;
     if (!tHit && !have) continue;
-    out.push({ sys, cat: FILL_CAT[sys], kg, why: o.why.join('；') + `（依据：${tHit ? `图纸里有「${tHit}」` : '这一类已读到一部分构件'}；按同类厂房常见下限补，偏保守）` }); }
+    out.push({ sys, cat: FILL_CAT[sys], kg, why: o.why.join('；') + `（实际补入 ${(kg / 1000).toFixed(1)} t：${o.parts > o.stat ? '按其他刚架每榀估' : '按同类厂房常见下限，偏保守，不按中位数'}；依据：${tHit ? `图纸里有「${tHit}」` : '这一类已读到一部分构件'}）` }); }
   return out;
 }
 export function guardHeadline(g) {

@@ -1742,7 +1742,8 @@ function selfCheck() {
   const ord = { bad: 0, mid: 1, ok: 2 }; return out.map((o, i) => [o, i]).sort((a, b) => (ord[a[0][0]] ?? 1) - (ord[b[0][0]] ?? 1) || a[1] - b[1]).map(a => a[0]);
 }
 function renderSide(fillPass = false) {
-  if (!fillPass) S.rows = S.rows.filter(r => !r.guardFill); // 估算补差行每次重新判断
+  fillPass = fillPass === true;
+  if (!fillPass) { S.rows = S.rows.filter(r => !r.guardFill); S.guardFilled = []; } // 估算补差行每次重新判断
   let ruleKg=0;
   const buckets=new Map();
   const collect=(name,mass,estimated)=>{
@@ -1798,15 +1799,15 @@ function renderSide(fillPass = false) {
   // 可信度自检（结构常识：各系统单方用钢量、梁柱比、吊车梁每米重、刚架完整、去重删光），按“可能差多少 t”排序放在最前面
   S.guardErr = null;
   try { const wOf = r => { const c = calc(r); return (isNaN(c.W) ? 0 : c.W) + partsKg(partsFor(r, P)); }, stdOf = r => standardCategory(sumCat(r));
-    const estOf = r => !!(r.tb?.est || r.spec?.est || r._craneEst || /估算截面|同号有未解析规格/.test(r.remark || ''));
+    const estOf = r => !!(r.guardFill || r.tb?.est || r.spec?.est || r._craneEst || /估算截面|同号有未解析规格/.test(r.remark || ''));
     S.guard = guard({ rows: S.rows.filter(r => !r.guardFill), wOf, stdOf, estOf, fp: S.R.footprint, crane: S.craneAcc, R: S.R, fixes: S.autoGuard || [] });
     if (window.__guardDump) S.guardIn = { fp: S.R.footprint, crane: { Lrail: S.craneAcc?.Lrail, lines: S.craneAcc?.lines }, frameCnt: S.R.frameCnt, labelCount: S.R.labelCount, readIssues: S.R.readIssues, fixes: S.autoGuard || [],
       rows: S.rows.map(r => ({ id: r.id, st: r.st, inc: r.inc, pend: r.pend, n: r.n, frame: r.frame, cat: r.cat, anchor: r.anchor, remark: (r.remark || '').slice(0, 60), w: wOf(r), std: stdOf(r), est: estOf(r), tbId: r.tbId })) }; }
   catch (e) { S.guard = null; S.guardErr = String(e?.message || e); console.error('guard', e); }
-  // 估算补差（v56）：整类很可能漏算时，按同类厂房中位数把差额作为“估算”行按手算分类计入总量，再算一遍（只补一次）
+  // 估算补差（v56）：整类很可能漏算时，按同类厂房常见下限把差额作为“估算”行按手算分类计入总量，再算一遍（只补一次）
   if (!fillPass && S.guard) { const fills = guardFills(S.guard, S.R.titles || []);
     if (fills.length) { for (const f of fills) S.rows.push({ key: 'FILL|' + f.sys, grp: '估算补差（图上没读到，按同类厂房估）', id: `${f.cat}（估算补差）`, tb: null,
-        spec: { kind: 'EST', text: '估算', wPerM: f.kg, sPerM: 0 }, specText: '估算', mat: '', len: 1000, n: 1, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true,
+        spec: { kind: 'EST', est: true, text: '估算', wPerM: f.kg, sPerM: 0 }, specText: '估算', mat: '', len: 1000, n: 1, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true,
         catFix: f.cat, sumFix: f.cat, guardFill: true, remark: `估算，不是图上量的：${f.why} 已按这个差额计入总量；找到漏读的图后这一行会自动消失` });
       S.guardFilled = fills; return renderSide(true); }
     S.guardFilled = []; }
