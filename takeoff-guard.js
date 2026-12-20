@@ -66,7 +66,14 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
     const g = GUARD_REF.crane, k = W.crane / Lr;
     if (k < g.mid) { const lv = k < g.red ? 'bad' : 'mid', gap = (g.med - k) * Lr;
       push(lv, 'crane', gap, `吊车梁只有 ${k.toFixed(0)} kg/m（轨道线 ${crane.lines || '?'} 条共 ${Lr.toFixed(0)} m${fp?.craneT ? `，吊车 ${fp.craneT} t` : ''}），同类一般 ${g.min}~ 以上：吊车梁截面可能没读懂（被按图集估小了）或整批没算，按中位数估约少 ${t1(gap)} t。`); }
-  } else if (fp?.craneT > 0) skipped.push('吊车梁每米重量（吊车梁平面的轨道线没认出来）');
+  } else if (fp?.craneT > 0 && !(R?.craneGraph?.L > 30000)) skipped.push('吊车梁每米重量（吊车梁平面的轨道线没认出来）');
+  // ③b 图形一路：吊车梁平面图上吊车梁图层的线量出来的总长（不看文字），和文字一路算出的吊车梁对数
+  { const Lg = (R?.craneGraph?.L || 0) / 1000; if (Lg > 30) { checked.push('吊车梁图形对数');
+    const g = GUARD_REF.crane, k = W.crane / Lg;
+    // 图层上的线可能含图块里的示意线，长度偏多，估差额按同类下限（每米 ${g.min} kg）算，宁可估少
+    //   只在明显偏少（低于红线）时报：图层线里混有示意线、走道线时每米重量会被摊薄，黄线一档容易误报（合肥68号 64 kg/m 实际没漏）
+    if (k < g.red) { const lv = 'bad', gap = Math.max(0, g.min * Lg - W.crane);
+      push(lv, 'crane', gap, `吊车梁平面图上吊车梁的线一共约 ${Lg.toFixed(0)} m（${R.craneGraph.n} 条，不看文字直接量的），清单里吊车梁却只有 ${t1(W.crane)} t（${k.toFixed(0)} kg/m，同类一般 ${g.min}~ 以上）：多半是编号写法没对上构件表，整批没算到，按同类下限估约少 ${t1(gap)} t。`); } } }
   // ④ 刚架完整性：平面上数到榀数的刚架，立面里柱和梁都要算到
   const fc = R?.frameCnt || {}, fr = new Map();
   for (const r of rows) { if (!r.frame || !r.id) continue; const part = /柱/.test(r.cat || '') ? 'col' : /梁/.test(r.cat || '') ? 'beam' : ''; if (!part) continue; // 只认明确是柱或梁的行，节点板、支撑等不算

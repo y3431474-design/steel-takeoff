@@ -1268,7 +1268,15 @@ export function analyze(db, opt = {}) {
   const canonId = s0 => { if (specMap.has(s0)) return s0; const e = /^\s*([A-Z]{1,4}-?\d+[a-z]?)\s*[(（][^()（）]*(标高|上梁|下梁|顶标高|梁顶|梁底)[^()（）]*[)）]\s*$/.exec(s0 || ''); if (e) s0 = e[1]; if (specMap.has(s0)) return s0;
     // 编号后括号里只写一个标高数（“GKL2(5.380)”“GKL2(-0.150)”）、或编号后冒号接规格（“YPL1:H350*200*6*10”）：编号就是前面那段
     { const e2 = /^\s*([A-Z]{1,5}-?\d+[a-z]?)\s*(?:[(（]\s*[+-]?\d+(?:\.\d+)?\s*[)）]|[:：]\s*\S+)\s*$/.exec(s0 || ''); if (e2 && specMap.has(e2[1])) return e2[1]; }
-    const m = /^([A-Z]{1,4})-(\d+[a-z]?)$/.exec(s0 || ''); return m && specMap.has(m[1] + m[2]) ? m[1] + m[2] : s0; };
+    const m = /^([A-Z]{1,4})-(\d+[a-z]?)$/.exec(s0 || ''); if (m && specMap.has(m[1] + m[2])) return m[1] + m[2];
+    // 编号“家族”：表里只列基本编号（GDL-60、GDL-40a），平面上写的是基本编号 + 型号后缀（GDL-60Z、GDL-40B1F、GDL-40aZ：
+    //   Z=中间跨、B1/B2=边跨、F=镜像）。后缀是 1~2 个大写字母 + 0~2 位数字（可再带 F），且表里没有更完整的写法时，归到表里最长的那个基本编号
+    return familyId(s0); };
+  const familyKeys = [...specMap.keys()].filter(k => /^[A-Z]{1,5}-?\d{1,3}[a-z]?$/.test(k) && /[0-9a-z]$/.test(k)).sort((a, b) => b.length - a.length);
+  const famCache = new Map();
+  const familyId = s0 => { if (!s0 || famCache.has(s0)) return famCache.has(s0) ? famCache.get(s0) : s0; let r = s0; const t0 = s0.trim();
+    if (/^[A-Z]{1,5}-?\d{1,3}[a-z]?[A-Z]{1,2}\d{0,2}F?$/.test(t0)) for (const k of familyKeys) { if (t0.length > k.length && t0.startsWith(k) && /^[A-Z]{1,2}\d{0,2}F?$/.test(t0.slice(k.length)) && !/^\d/.test(t0.slice(k.length))) { r = k; break; } }
+    famCache.set(s0, r); return r; };
   const labels = texts.filter(t => specMap.has(canonId(t.text)) && !tableIdKeys.has(t.p.join(',')) && bareOk(t))
     .map(t => ({ id: canonId(t.text), t, c: textCenter(t), dir: [Math.cos(t.rot), Math.sin(t.rot)], sheet: sheetOf(t.p), alias: canonId(t.text) !== t.text ? t.text : undefined }));
   // 重复图元：同一个编号在同一位置画了两遍（复制粘贴叠在一起），只留一个，否则会被当成两处标注
@@ -1719,9 +1727,24 @@ export function analyze(db, opt = {}) {
   const axisXAt = (y, x0, x1) => [...new Set(axisSegs.filter(q => Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > x0 && q.a[0] < x1).map(q => Math.round(q.a[0] / 10) * 10))];
   // 6.5) 檩条分区表（“檩条编号 | WLT1 | WLT2 | WLT1”按轴线区段指定规格）
   const strips = [];
-  for (const t of texts) {
+  // 分区表可能和平面一起转了 90°/270°（整张屋面平面竖着画：檩条是竖线，表头“檩条编号”竖着写）：
+  //   按表头的方向建一个“局部坐标”（把表头转平），在局部坐标里照常找表格、分区；用的时候檩条线也转到同一个局部坐标里切分
+  const stripFrames = new Map();
+  const stripFrame = th => { if (stripFrames.has(th)) return stripFrames.get(th);
+    let F; if (!th) F = { th: 0, texts, segs, axisXAt, L: p => p, W: p => p };
+    else { const c = Math.round(Math.cos(th)), sn = Math.round(Math.sin(th)); const L = p => [p[0] * c + p[1] * sn, -p[0] * sn + p[1] * c], W = p => [p[0] * c - p[1] * sn, p[0] * sn + p[1] * c];
+      const tx = texts.map(u => Object.assign({}, u, { p: L(u.p), rot: (u.rot || 0) - th, _o: u }));
+      const sg = segs.map(q => Object.assign({}, q, { a: L(q.a), b: L(q.b), ang: q.ang - th }));
+      const ax = sg.filter(q => /轴|AXIS/i.test(q.layer) && Math.abs(Math.cos(q.ang)) < 0.02 && q.L > 5000);
+      const axAt = (y, x0, x1) => [...new Set(ax.filter(q => Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > x0 && q.a[0] < x1).map(q => Math.round(q.a[0] / 10) * 10))];
+      F = { th, texts: tx, segs: sg, axisXAt: axAt, L, W }; }
+    stripFrames.set(th, F); return F; };
+  for (const t0 of texts) {
     // 表头“檩条编号”，也认“檩条型号/檩条规格”（格子里写“ZLT1, Z280x80x25x2.5”这种编号+规格的）
-    if (!/^檩条(编号|型号|规格)$/.test(t.text.replace(/\s/g, '')) || Math.abs(Math.sin(t.rot || 0)) > 0.1) continue;
+    if (!/^檩条(编号|型号|规格)$/.test(t0.text.replace(/\s/g, ''))) continue;
+    const qr = Math.round((t0.rot || 0) / (Math.PI / 2)); if (Math.abs((t0.rot || 0) - qr * Math.PI / 2) > 0.1) continue;
+    const SF = stripFrame((((qr % 4) + 4) % 4) * Math.PI / 2);
+    (function (texts, segs, axisXAt) { const t = SF.th ? texts.find(u => u._o === t0) : t0;
     // 表格的范围：从表头所在那一格起，沿表格横线一直连到头（分区表常和平面一样长，还可能在伸缩缝处断开成左右两张表，横线断开不超过 3 m 的接着算）
     const yh = t.p[1] + t.h / 2;
     const rowSegs = segs.filter(q => Math.abs(Math.sin(q.ang)) < 0.01 && Math.abs((q.a[1] + q.b[1]) / 2 - yh) < 2.5 * t.h);
@@ -1740,11 +1763,11 @@ export function analyze(db, opt = {}) {
         xL = Math.min(st, t.p[0] - 20000); xR = t.p[0]; } }
     const ids = texts.filter(u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > xL && u.p[0] < xR && u !== t && Math.abs(Math.sin(u.rot || 0)) < 0.1 && (specMap.has(u.text) || lead(u.text)))
       .map(u => ({ id: specMap.has(u.text) ? u.text : lead(u.text), x: textCenter(u)[0], inl: !specMap.has(u.text) })).sort((a, b) => a.x - b.x);
-    if (!ids.length) continue;
+    if (!ids.length) return;
     // 同一格上方另有一行写“云线内檩条…”+另一个编号的：云线范围内的檩条用那个（更厚的）编号，这里没法自动圈出云线范围，提醒
     { const cl = texts.filter(u => /云线内/.test(u.text) && Math.abs(u.p[1] - t.p[1]) < 6 * t.h && u.p[0] > xL && u.p[0] < xR);
       if (cl.length) { const alt = texts.filter(u => u.p[1] > t.p[1] + 0.8 * t.h && u.p[1] < t.p[1] + 6 * t.h && u.p[0] > xL && u.p[0] < xR && lead(u.text)).map(u => lead(u.text));
-        warnings.push(`「${titleOf(t.p)?.text || ''}」檩条表里写了“${cl[0].text.trim()}”用 ${[...new Set(alt)].join('、')}：云线范围没法自动判，这部分檩条按普通区的 ${[...new Set(ids.map(z => z.id))].join('、')} 计了（偏轻约 20%），请按云线范围核对`); } }
+        warnings.push(`「${titleOf(SF.W(t.p))?.text || ''}」檩条表里写了“${cl[0].text.trim()}”用 ${[...new Set(alt)].join('、')}：云线范围没法自动判，这部分檩条按普通区的 ${[...new Set(ids.map(z => z.id))].join('、')} 计了（偏轻约 20%），请按云线范围核对`); } }
     const xmax = Math.max(xR, ids[ids.length - 1].x + 1000), xmin = Math.min(xL, ids[0].x - 1000), y = yh;
     const vx = [...new Set(segs.filter(q => Math.abs(Math.cos(q.ang)) < 0.02 && !/轴|AXIS|DOTE|标注|DIM/i.test(q.layer || '') && q.L < 40 * t.h && Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > xmin - 50 && q.a[0] <= xmax + 50 && Math.abs(q.a[0] - t.p[0]) > 1).map(q => Math.round(q.a[0])))].sort((a, b) => a - b);
     // 分区的边界取表格竖线；最外侧找不到竖线时以表格本身的范围为界（不能无限延伸，否则会管到表格以外的另一块屋面）
@@ -1761,7 +1784,9 @@ export function analyze(db, opt = {}) {
     // 表格自己的竖线只有外框、格子是轴线穿过表格分开的（几个编号落进同一区）：按轴线分格，写了编号的格归该编号；
     //   空格归左右最近的有编号格，但写在表格最两头那一格的编号（端跨单独定义）只管它自己那一格
     if (vx.length && ids.length >= 2 && zones.some((a, i) => zones.some((b, j) => j > i && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 1000))) {
-      const ax = axisXAt(y, xmin - 50, xmax + 50);
+      // 分格线也可能是轴线的延长线画在标注层上（轴线从平面一直拉过表格）：穿过表头这一行、在表格范围里的这类线也当分格线
+      const ext2 = segs.filter(q => Math.abs(Math.cos(q.ang)) < 0.02 && /标注|DIM/i.test(q.layer || '') && Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > xmin - 50 && q.a[0] <= xmax + 50).map(q => q.a[0]);
+      const ax = axisXAt(y, xmin - 50, xmax + 50).concat(ext2);
       const bd = [...new Set([...vx, ...ax].map(v => Math.round(v / 10) * 10))].sort((a, b) => a - b);
       const cells = []; for (let i = 0; i + 1 < bd.length; i++) if (bd[i + 1] - bd[i] > 1000) cells.push({ x0: bd[i], x1: bd[i + 1], id: null });
       let ok = cells.length >= ids.length;
@@ -1776,6 +1801,12 @@ export function analyze(db, opt = {}) {
           if (last && last.id === id) last.x1 = c.x1; else zs.push({ id, x0: c.x0, x1: c.x1 }); }
         zones = zs; } }
     for (const z of zones) { if (!isFinite(z.x1)) z.x1 = Math.max(xR, z.x + 1000); if (!isFinite(z.x0)) z.x0 = xL; }
+    // 兜底：分区还互相重叠（格子线没认全），一根檩条会被几个分区重复计——按相邻两个编号文字的中点分界，保证每段只归一个分区
+    { const zz = zones.slice().sort((a, b) => (a.x0 + a.x1) - (b.x0 + b.x1));
+      if (zz.some((a, i) => i && Math.min(a.x1, zz[i - 1].x1) - Math.max(a.x0, zz[i - 1].x0) > 1000) && ids.length === zones.length) {
+        const lo = Math.min(...zones.map(z => z.x0)), hi = Math.max(...zones.map(z => z.x1));
+        zones = ids.map((z, i) => ({ id: z.id, x0: i ? (ids[i - 1].x + z.x) / 2 : lo, x1: i + 1 < ids.length ? (z.x + ids[i + 1].x) / 2 : hi }));
+        warnings.push(`「${titleOf(SF.W(t.p))?.text || ''}」檩条分区表的格子线没认全，分区边界按相邻两个编号的中点估，分区交界处的檩条规格可能差一跨，请核对`); } }
     // 分区表编号下一格写的截面是“2Z250X75X20X2.5”（两根拼）而构件表里这个编号是单根：这一区按两根拼的截面算（另起一个编号“WLT1(2Z…)”）
     for (const z of zones) { const base = specMap.get(z.id)?.[0]; if (!base?.spec || (base.spec.mult || 1) > 1) continue;
       const u = texts.find(u => u.p[1] < t.p[1] - 0.5 * t.h && u.p[1] > t.p[1] - 4 * t.h && textCenter(u)[0] > z.x0 && textCenter(u)[0] < z.x1 && /^\s*[2-4]\s*[ZC\[]/i.test(u.text || ''));
@@ -1798,12 +1829,17 @@ export function analyze(db, opt = {}) {
       z.lap = z.lapS || z.lapM;
     }
     for (const z of zones) if (!z.lap) z.lap = Math.max(0, ...zones.filter(q => q.id === z.id).map(q => q.lap || 0));
-    strips.push({ sheet: sheetOf(t.p), y: t.p[1], title: titleOf(t.p), zones, x0: Math.min(...zones.map(z => z.x0)), x1: Math.max(...zones.map(z => z.x1)) });
+    strips.push({ sheet: sheetOf(SF.W(t.p)), y: t.p[1], title: titleOf(SF.W(t.p)), zones, x0: Math.min(...zones.map(z => z.x0)), x1: Math.max(...zones.map(z => z.x1)), th: SF.th });
+    })(SF.texts, SF.segs, SF.axisXAt);
   }
+  // 局部坐标下的“水平线”：线的方向和分区表方向一致（转 90° 的表管竖线）
+  const stripThs = [...new Set(strips.map(z => z.th || 0))];
+  const runFrame = r => { if (r.isArc) return null; for (const th of stripThs) if (Math.abs(Math.sin(r.ang - th)) < 0.03) return stripFrame(th); return null; };
   // 分区表画在平面图下方的空处、不在任何视图分区里（没有图名）：按和它左右对齐、最近的檩条线所在的视图定图名，
   //   这样同一张平面里离表超过 120 m 的那几排檩条也归这张表管（广州2 屋面最上面 12 排檩条原来没按分区表算）
   for (const st of strips) { if (st.title) continue; const cnt = new Map();
-    for (const r of runs) { if (r.isArc || Math.abs(Math.sin(r.ang)) > 0.03 || !/檩/.test(r.layer) || !r.viewTitle) continue; const A = r.pt(r.t0), B = r.pt(r.t1); if (sheetOf(A) !== st.sheet) continue;
+    const SF = stripFrame(st.th || 0);
+    for (const r of runs) { if (r.isArc || Math.abs(Math.sin(r.ang - SF.th)) > 0.03 || !/檩/.test(r.layer) || !r.viewTitle) continue; if (sheetOf(r.pt(r.t0)) !== st.sheet) continue; const A = SF.L(r.pt(r.t0)), B = SF.L(r.pt(r.t1));
       const lo = Math.max(Math.min(A[0], B[0]), st.x0), hi = Math.min(Math.max(A[0], B[0]), st.x1); if (hi - lo < 0.5 * (st.x1 - st.x0) || Math.abs(A[1] - st.y) > 120000) continue; cnt.set(r.viewTitle, (cnt.get(r.viewTitle) || 0) + 1); }
     const b = [...cnt].sort((x, y) => y[1] - x[1]); if (b.length && b[0][1] >= 3 && (b.length === 1 || b[0][1] >= 3 * b[1][1])) st.title = b[0][0]; }
   // 6.6) “编号 + 轴线范围”标注（如 LT1 下方写“1-2轴/8-9轴”）：该视图里主方向的无编号檩条按轴线区段归属
@@ -1867,19 +1903,20 @@ export function analyze(db, opt = {}) {
   };
   // 一张平面图上下各有一张分区表（如主体一张、凸出的翼楼一张，长短不同）：一排檩条归“覆盖它最多”的那张表，覆盖差不多时取离得近的
   //   分区表管它所在的整张平面图（大厂房进深 140 多米，表在图上方，下半部的檩条离表超过 120 m 也归这张表）；不在同一视图的才按 120 m 以内找
-  const pickStrip = (sh, xa, xb, y, tt) => { const L = Math.max(1, xb - xa);
-    const c = strips.filter(z => z.sheet === sh && z.x0 < xb && z.x1 > xa && (Math.abs(z.y - y) <= 120000 || (tt && z.title === tt))).map(z => ({ z, cov: (Math.min(xb, z.x1) - Math.max(xa, z.x0)) / L, d: Math.abs(z.y - y) }));
+  const pickStrip = (sh, xa, xb, y, tt, th = 0) => { const L = Math.max(1, xb - xa);
+    const c = strips.filter(z => (z.th || 0) === th && z.sheet === sh && z.x0 < xb && z.x1 > xa && (Math.abs(z.y - y) <= 120000 || (tt && z.title === tt))).map(z => ({ z, cov: (Math.min(xb, z.x1) - Math.max(xa, z.x0)) / L, d: Math.abs(z.y - y) }));
     if (!c.length) return null; const best = Math.max(...c.map(o => o.cov));
     return c.filter(o => o.cov >= best - 0.05).sort((a, b) => a.d - b.d)[0].z; };
   const zoneSplit = r => { // 水平构件线按分区表切分
-    if (r.isArc || Math.abs(Math.sin(r.ang)) > 0.03 || !/檩/.test(r.layer) || rodLayer(r.layer)) return null; // “檩间支撑”层是拉条，不是檩条
-    const A = r.pt(r.t0), B = r.pt(r.t1), sh = sheetOf(A), xa = Math.min(A[0], B[0]), xb = Math.max(A[0], B[0]);
-    const st = pickStrip(sh, xa, xb, A[1], r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)));
+    if (r.isArc || !/檩/.test(r.layer) || rodLayer(r.layer)) return null; // “檩间支撑”层是拉条，不是檩条
+    const SF = runFrame(r); if (!SF) return null;
+    const A = SF.L(r.pt(r.t0)), B = SF.L(r.pt(r.t1)), sh = sheetOf(r.pt(r.t0)), xa = Math.min(A[0], B[0]), xb = Math.max(A[0], B[0]);
+    const st = pickStrip(sh, xa, xb, A[1], r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)), SF.th);
     if (!st) return null;
     const out = [];
     for (const z of st.zones) {
-      let L = 0; for (const v of r.iv) { const p = r.pt(v[0])[0], q = r.pt(v[1])[0]; const lo = Math.max(Math.min(p, q), z.x0), hi = Math.min(Math.max(p, q), z.x1); if (hi > lo) L += hi - lo; }
-      if (L > 200) { const xa2 = Math.max(xa, z.x0), xb2 = Math.min(xb, z.x1); const inner = axisXAt(A[1], xa2 + 1500, xb2 - 1500).length; out.push({ id: z.id, len: L, x0: xa2, x1: xb2, lap: z.lap || 0, bays: inner + 1 }); }
+      let L = 0; for (const v of r.iv) { const p = SF.L(r.pt(v[0]))[0], q = SF.L(r.pt(v[1]))[0]; const lo = Math.max(Math.min(p, q), z.x0), hi = Math.min(Math.max(p, q), z.x1); if (hi > lo) L += hi - lo; }
+      if (L > 200) { const xa2 = Math.max(xa, z.x0), xb2 = Math.min(xb, z.x1); const inner = SF.axisXAt(A[1], xa2 + 1500, xb2 - 1500).length; out.push({ id: z.id, len: L, x0: xa2, x1: xb2, lap: z.lap || 0, bays: inner + 1, F: SF, y: A[1], xa, xb }); }
     }
     return out.length ? out : null;
   };
@@ -1888,25 +1925,26 @@ export function analyze(db, opt = {}) {
   //      同一排里没写编号的跨仍按分区表定规格（否则一个编号会把整排几十跨都算成它）
   const zoneBack = [];
   for (const p of pieces) {
-    const r = p.run; if (!r || r.isArc || !p.label || Math.abs(Math.sin(r.ang)) > 0.03 || !/檩/.test(r.layer) || rodLayer(r.layer) || !p.p0 || !p.p1) continue;
-    const y = p.p0[1], xa = Math.min(p.p0[0], p.p1[0]), xb = Math.max(p.p0[0], p.p1[0]); if (xb - xa < 1000) continue;
-    const sh = sheetOf(p.p0); const st = pickStrip(sh, xa, xb, y, p.title);
+    const r = p.run; if (!r || r.isArc || !p.label || !/檩/.test(r.layer) || rodLayer(r.layer) || !p.p0 || !p.p1) continue;
+    const SF = runFrame(r); if (!SF) continue; const P0 = SF.L(p.p0), P1 = SF.L(p.p1);
+    const y = P0[1], xa = Math.min(P0[0], P1[0]), xb = Math.max(P0[0], P1[0]); if (xb - xa < 1000) continue;
+    const sh = sheetOf(p.p0); const st = pickStrip(sh, xa, xb, y, p.title, SF.th);
     if (!st) continue;
-    const ax = axisXAt(y, xa - 1, xb + 1).sort((a, b) => a - b); if (!ax.length) continue;
-    const lx = (p.label.at || p.label.c)[0]; let lo = Math.max(xa, ...ax.filter(x => x <= lx)), hi = Math.min(xb, ...ax.filter(x => x > lx));
+    const ax = SF.axisXAt(y, xa - 1, xb + 1).sort((a, b) => a - b); if (!ax.length) continue;
+    const lx = SF.L(p.label.at || p.label.c)[0]; let lo = Math.max(xa, ...ax.filter(x => x <= lx)), hi = Math.min(xb, ...ax.filter(x => x > lx));
     if (!(hi - lo > 500)) continue;
     // 端头伸出最后一根轴线的一小段（不到半跨）仍归这一跨
     if (lo - xa < 0.5 * (hi - lo) && !ax.some(x => x < lo - 1)) lo = xa; if (xb - hi < 0.5 * (hi - lo) && !ax.some(x => x > hi + 1)) hi = xb;
     if (lo <= xa + 500 && hi >= xb - 500) continue;
     // 这根线在 [a,b] 范围内实际有线的长度（扣掉断开处）
-    const covered = (a, b) => { let L = 0; for (const v of r.iv) { const P = r.pt(v[0])[0], Q = r.pt(v[1])[0]; const l2 = Math.max(Math.min(P, Q), a), h2 = Math.min(Math.max(P, Q), b); if (h2 > l2) L += h2 - l2; } return L; };
+    const covered = (a, b) => { let L = 0; for (const v of r.iv) { const P = SF.L(r.pt(v[0]))[0], Q = SF.L(r.pt(v[1]))[0]; const l2 = Math.max(Math.min(P, Q), a), h2 = Math.min(Math.max(P, Q), b); if (h2 > l2) L += h2 - l2; } return L; };
     const keep = covered(lo, hi), all = covered(xa, xb); if (all <= 0) continue; const f = keep / all;
     for (const [a, b] of [[xa, lo], [hi, xb]]) { if (b - a < 1) continue;
       for (const z of st.zones) { const a2 = Math.max(a, z.x0), b2 = Math.min(b, z.x1); if (b2 - a2 < 1) continue; const L = covered(a2, b2); if (L < 200) continue;
-        const inner = axisXAt(y, a2 + 1500, b2 - 1500).length;
-        zoneBack.push({ len: L, layer: r.layer, sheet: sh, title: p.title, def: null, inferId: z.id, zone: true, lap: z.lap || 0, bays: inner + 1, p0: [a2, y], p1: [b2, y] }); } }
+        const inner = SF.axisXAt(y, a2 + 1500, b2 - 1500).length;
+        zoneBack.push({ len: L, layer: r.layer, sheet: sh, title: p.title, def: null, inferId: z.id, zone: true, lap: z.lap || 0, bays: inner + 1, p0: SF.W([a2, y]), p1: SF.W([b2, y]) }); } }
     p.len *= f; if (p.axisLen) p.axisLen *= f; if (p.clearLen) p.clearLen *= f;
-    const dir = p.p1[0] >= p.p0[0]; p.p0 = [dir ? lo : hi, y]; p.p1 = [dir ? hi : lo, y]; p.zoneCut = true;
+    const dir = P1[0] >= P0[0]; p.p0 = SF.W([dir ? lo : hi, y]); p.p1 = SF.W([dir ? hi : lo, y]); p.zoneCut = true;
   }
   // 7) 未标注构件线（可能是“未注明”构件）
   // 与已标注构件线重合（同一直线、另一图层，如梁线下面叠的点划线）的无编号线：是重复画法，不再当“未注明”构件
@@ -1950,12 +1988,12 @@ export function analyze(db, opt = {}) {
   const unlabeled = zoneBack.concat(runs.filter(r => !r.labels.length && !notMemberLy(r.layer) && tieOk(r) && (r.len >= 1000 || (r.sty && r.len >= 300 && legendSty.has(r.layer + '|' + r.sty))) && !(r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)))?.detail && !dupOfLabeled(r)).flatMap(r => {
     const zs = zoneSplit(r);
     let zExtra = [], zCov = 0, zRem = null;
-    if (zs) { const tt = r.viewTitle || titleOf(r.pt(r.t0)); const y = r.pt(r.t0)[1];
-      zExtra = zs.map(z => ({ len: z.len, layer: r.layer, sheet: sheetOf(r.pt(r.t0)), title: tt, def: null, inferId: z.id, zone: true, lap: z.lap, bays: z.bays, p0: [z.x0, y], p1: [z.x1, y] }));
+    if (zs) { const tt = r.viewTitle || titleOf(r.pt(r.t0)); const SF = zs[0].F, y = zs[0].y, W = SF.W;
+      zExtra = zs.map(z => ({ len: z.len, layer: r.layer, sheet: sheetOf(r.pt(r.t0)), title: tt, def: null, inferId: z.id, zone: true, lap: z.lap, bays: z.bays, p0: W([z.x0, y]), p1: W([z.x1, y]) }));
       zCov = zs.reduce((a, z) => a + z.len, 0);
       // 剩下没被分区表管到的部分只在一头时，记下它的真实位置（后面的范围引线、立面引线按位置切分时要用，不能按整根线的长度比例摊）
-      { const A0 = r.pt(r.t0)[0], B0 = r.pt(r.t1)[0], xa = Math.min(A0, B0), xb = Math.max(A0, B0), zlo = Math.min(...zs.map(z => z.x0)), zhi = Math.max(...zs.map(z => z.x1));
-        if (zhi - zlo > 0) { const lft = zlo - xa, rgt = xb - zhi; if (rgt > 200 && lft < 200) zRem = [[zhi, y], [xb, y]]; else if (lft > 200 && rgt < 200) zRem = [[xa, y], [zlo, y]]; } }
+      { const xa = zs[0].xa, xb = zs[0].xb, zlo = Math.min(...zs.map(z => z.x0)), zhi = Math.max(...zs.map(z => z.x1));
+        if (zhi - zlo > 0) { const lft = zlo - xa, rgt = xb - zhi; if (rgt > 200 && lft < 200) zRem = [W([zhi, y]), W([xb, y])]; else if (lft > 200 && rgt < 200) zRem = [W([xa, y]), W([zlo, y])]; } }
       // 分区表只管到这根线的一部分时，剩下的部分照常按“未注明”说明/相邻编号处理，不能丢
       if (r.len - zCov < 1000) return zExtra; }
     const mid = r.pt((r.t0 + r.t1) / 2); const sh = sheetOf(mid); const tt = r.viewTitle || titleOf(mid);
@@ -4596,10 +4634,26 @@ export function analyze(db, opt = {}) {
     for (const t of texts) { const raw = String(t.rawText || t.text || '').trim(); if (!raw || raw.length > 40 || tableIdKeys.has(t.p.join(','))) continue;
       const vt = titleOf(t.p), view = vt ? String(vt.text || vt) : '';
       if (SPECW.test(raw) && !/[\u4e00-\u9fa5]{3,}/.test(raw)) { const k = norm(raw); const o = specs.get(k) || specs.set(k, { text: raw, n: 0, ok: !!parseSpec(raw), w: (parseSpec(raw) || parseSpec(raw.replace(/^[2-4]\s*/, '')) || {}).wPerM || 0, kind: (parseSpec(raw) || parseSpec(raw.replace(/^[2-4]\s*/, '')) || {}).kind || '', views: new Set() }).get(k); o.n++; if (view) o.views.add(view); }
-      if (t.levelNote || !specMap.has(raw)) for (const id of idList) { const m = new RegExp('(^|[^A-Z0-9-])' + id.replace(/[-]/g, '\\-') + '($|[^A-Z0-9a-z-])').exec(raw); if (!m || raw === id) continue;
-        const o = ids.get(id) || ids.set(id, { n: 0, sample: raw, views: new Set() }).get(id); o.n++; if (view) o.views.add(view); break; } }
+      if (t.levelNote || !specMap.has(raw)) { let hit = null;
+        for (const id of idList) { const m = new RegExp('(^|[^A-Z0-9-])' + id.replace(/[-]/g, '\\-') + '($|[^A-Z0-9a-z-])').exec(raw); if (!m || raw === id) continue; hit = id; break; }
+        // 编号家族写法（表里 GDL-60，图上 GDL-60Z、GDL-60B1F）：按家族归到表里的基本编号，也要数进来
+        if (!hit) for (const tok of raw.match(/[A-Z]{1,5}-?\d{1,3}[a-z]?[A-Z]{1,2}\d{0,2}F?(?![A-Za-z0-9])/g) || []) { const f = familyId(tok); if (f !== tok && specMap.has(f)) { hit = f; break; } }
+        if (hit) { const o = ids.get(hit) || ids.set(hit, { n: 0, sample: raw, views: new Set() }).get(hit); o.n++; if (view) o.views.add(view); } } }
     return { specs: [...specs].map(([k, o]) => ({ key: k, text: o.text, n: o.n, ok: o.ok, w: o.w, kind: o.kind, views: [...o.views] })), ids: [...ids].map(([id, o]) => ({ id, n: o.n, sample: o.sample, views: [...o.views] })) }; })();
-  return { crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  // 图形那一路：吊车梁平面图里吊车梁图层上的长直线（不看文字），双线画法（上下翼缘或梁两边线）相距 0.7 m 以内、重叠过半的只算一条。
+  //   用来和文字那一路（按编号算出的吊车梁）对数：文字一路是 0 或明显偏少时，按这个长度报警并估吨数
+  const craneGraph = (() => { let L = 0, n = 0;
+    const cand = runs.filter(r => !r.isArc && r.len >= 3000 && /吊车梁|DCL|GDL|CRANE/i.test(r.layer || '')).filter(r => { const vt = r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)); return vt && /吊车梁.*(平面|布置)/.test(String(vt.text || vt)); });
+    // 同方向、相距 0.7 m 以内的线（双线画法、重复画的线）归一组，组内按沿线方向取并集长度
+    const byA = new Map(); for (const r of cand) { const a = Math.round((((r.ang % Math.PI) + Math.PI) % Math.PI) * 100) % 314; (byA.get(a) || byA.set(a, []).get(a)).push(r); }
+    for (const list of byA.values()) { list.sort((a, b) => a.rho - b.rho); let grp = [];
+      const flush = () => { if (!grp.length) return; const u = grp[0].pt(1).map((v, i) => v - grp[0].pt(0)[i]); const iv = [];
+        for (const r of grp) for (const v of r.iv) { const A = r.pt(v[0]), B = r.pt(v[1]); const ta = A[0] * u[0] + A[1] * u[1], tb = B[0] * u[0] + B[1] * u[1]; iv.push([Math.min(ta, tb), Math.max(ta, tb)]); }
+        iv.sort((a, b) => a[0] - b[0]); let cur = null, U = 0; for (const v of iv) { if (cur && v[0] <= cur[1] + 50) cur[1] = Math.max(cur[1], v[1]); else { if (cur) U += cur[1] - cur[0]; cur = v.slice(); } } if (cur) U += cur[1] - cur[0];
+        L += U; n++; grp = []; };
+      for (const r of list) { if (grp.length && r.rho - grp[grp.length - 1].rho > 700) flush(); grp.push(r); } flush(); }
+    return { L, n }; })();
+  return { craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }
 
 // ---------- 柱脚详图逐块算板（通用）----------
