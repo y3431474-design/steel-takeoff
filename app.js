@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v56（2026-12-20）';
+const RULES_VERSION = 'v57（2026-12-20）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v57', '2026-12-20', '对照广州1厂房手算稿（通用规则）：①“2H450x200x8x12”这类几肢拼成的截面（格构柱两肢）能读了，刚架立面里按截面文字认柱，重量和导出明细的板件块数都乘肢数（以前整类格构柱下柱漏掉）；②同一条构件线上括号里注明“（6.0m处GDL-10Z）”的另一层构件（如低处另一台吊车的吊车梁），按普通编号读，和主编号各自占满这条线、互不切短；③导出 Excel：打开先看到“汇总”“明细”，提醒放后面；每个公式格子都写上算好的数值，WPS、手机、微信预览打开不再是空白'],
   ['v56', '2026-12-20', '对照合肥73号手算稿（通用规则，GPT 6.3 Astra 两轮复核）：①图名和图签冲突：同一个大图名（如“73#柱脚锚栓平面布置图”）出现在几张图纸上，而这张图右下角图签写的是另一类图（“屋面檩条平面布置图”），且主图里按构件表名称支持图签类别的编号≥5处、不少于支持原图名的，判为复制图框没改图名，按图签算并提醒（73号原来整张屋面檩条图、屋面支撑图被当成锚栓图，漏 210 t 檩条和 7 t 屋面支撑）；②估算补差：可信度检查判为“整类很可能漏算”（红色），且图纸里有这一类的图名或已读到一部分这类构件时，按同类厂房常见下限（偏保守）把差额作为“估算补差”行按手算分类（钢柱/钢梁/支撑/吊车梁；檩条分不清屋面墙面时单列“檩条（屋墙待分）”）计入总量，明细单列、标“估算”，找到漏读的图后自动消失；黄色疑点只提醒不补'],
   ['v55','2026-12-20','69号手算稿对照（通用规则）：①已有柱间支撑立面（“A轴、R轴柱间支撑布置图”这类）算出支撑时，柱网平面、支撑图例里画的支撑线只表示位置，不再重复计；②图名“A轴、R轴…”每根轴后都写“轴”的也认成两处，根数×2；③刚架立面里柱外侧外挑梁挂在柱半腰（比柱顶低得多、长 1.5 m 以上）的归雨篷梁；外挑梁量到的线里落在柱截面里的一小段扣掉，从柱外边起算；④刚架立面截面文字统一排在图顶一行时，斜拉杆（圆管/圆钢/角钢）按文字横向位置配到正下方唯一的一根斜杆（以前漏算雨篷拉杆）；⑤楼梯图上注“LT3/LT4与LT1/LT2互为左右镜像关系”：镜像的楼梯没另画，部数加上，图上量到的梯梁也按部数乘；按 GPT 第 1 轮复核收紧：⑥柱间支撑去重按轴号判断（图例/示意/没归图名的不计；图名带轴号且这些轴都有支撑立面的不计；平面里没写轴号的照算并提醒可能重复），不再“有一张立面就全删”；⑦外挑梁扣柱内小段先由主段起点定出柱外边，定不出不扣（同一根梁画成一段或几段量出来一样）；⑧斜拉杆要和外挑梁在同一侧才把外挑梁归雨篷梁，刚架构件按用途分行不合并；⑨镜像楼梯只要有任何图名/构件写到它就当已另画，不补；⑩隅撑长度 = 45° 两孔中心距 + 两端孔到端头各 40 mm（估算值，有详图按详图）；按 GPT 第 2 轮：支撑去重按“单体 + 完整轴号”比（“1/A轴”不拆），没归图名的支撑照算并提醒；扣柱内小段还要求这段和主段之间断开；斜拉杆侧别不明不认雨篷；镜像楼梯只有另有自己的平面/剖面图才当已另画'],
   ['v54','2026-12-20','新图纸“首跑”可信度自检（通用，不看图名写法）：①结果最上方新增“可信度”框：按 14 套已核对厂房的柱、梁、檩条、支撑每平米用钢量，梁/柱重量比，吊车梁每米轨道重量，判断有没有整类构件漏算或被删，越界时估“可能少算约多少 t”并按吨数排序；还查刚架（平面数到榀数、立面里柱或梁一根没算）、截面大半靠估的系统、图上标了好几处却一根没计入的编号、没读懂的规格写法；只提示、不改量；②去重必须有“幸存者”：立面构件按“平面图已算”删掉前，要在别的平面图里真找到另一份同编号同规格、本身没被删的构件，否则保留计入并写进“自动纠正”（69号旧问题重新注入后，456 t 刚架梁自动保住）；一张立面图里删的根数也不能比平面图里的同编号根数多出一截，多出的保留并提示（45号 1.6 t、41号 0.2 t）；自检没条件做的项会写明“未充分核验”，不再默认显示通过；③导出 Excel 时把明细页公式在网页里算一遍，按标准分项和网页重量对账，对不上写进“提醒”页第一行；④疑似规格扫描也认“B500x16”“箱型…”开头的写法。'],
@@ -57,6 +58,7 @@ const CHANGELOG = [
 import { Dwg_File_Type, LibreDwg } from './lib/dist/libredwg-web.js';
 import { analyze, flatten, parseSpec, isIdText, canopyOutlines, KIND_NAME, RHO, PI } from './takeoff-core.js';
 import { flagEstimates, rowChecks, standardRows, standardCategory, compositionAlerts } from './takeoff-audit.js';
+import { fillFormulaValues } from './xlsx-values.js';
 import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
 import { guard, guardHeadline, guardFills } from './takeoff-guard.js';
@@ -1940,15 +1942,15 @@ $('xlsx').onclick = async () => {
   for (const r of inc) {
     if (r.grp !== g) { g = r.grp; push([g]); }
     curP = r.st === 'q' ? '推算' : '图上';
-    const sp = r.spec, d = sp.dims, stx = { ok: '已识别', q: '推算', info: '柱脚' }[r.st] || '待确认', tag = `${r.id}*${r.n}`;
+    const sp = r.spec, d = sp.dims, mu = sp.mult || 1, stx = { ok: '已识别', q: '推算', info: '柱脚' }[r.st] || '待确认', tag = `${r.id}*${r.n}`;
     const sc = sumCat(r), base = [sc, r.n, r.len], k0 = aoa.length;
     if (r.st !== 'info') switch (sp.kind) {
-      case 'H': push([tag, ...base, d.b, d.tf, 2, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
-        push([null, ...base, d.h - 2 * d.tf, d.tw, 1, null, null, null, null], plateF); break;
-      case 'H2': push([tag, ...base, d.b1, d.t1, 1, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
-        push([null, ...base, d.b2, d.t2, 1], plateF); push([null, ...base, d.h - d.t1 - d.t2, d.tw, 1], plateF); break;
-      case 'T': push([tag, ...base, d.b, d.tf, 1, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
-        push([null, ...base, d.h - d.tf, d.tw, 1], plateF); break;
+      case 'H': push([tag, ...base, d.b, d.tf, 2 * mu, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
+        push([null, ...base, d.h - 2 * d.tf, d.tw, mu, null, null, null, null], plateF); break;
+      case 'H2': push([tag, ...base, d.b1, d.t1, mu, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
+        push([null, ...base, d.b2, d.t2, mu], plateF); push([null, ...base, d.h - d.t1 - d.t2, d.tw, mu], plateF); break;
+      case 'T': push([tag, ...base, d.b, d.tf, mu, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
+        push([null, ...base, d.h - d.tf, d.tw, mu], plateF); break;
       case 'CROSS': push([tag, ...base, d.b, d.tf, 4, null, null, null, null, sp.text, r.mat, stx, r.remark], plateF);
         push([null, ...base, d.h - 2 * d.tf, d.tw, 1], plateF); push([null, ...base, d.h2 - 2 * d.tf - d.tw, d.tw, 1], plateF); break;
       case 'BOX': push([tag, ...base, d.b === d.h ? d.b : `${d.b}*${d.h}`, d.t, 1, null, null, null, null, sp.text, r.mat, stx, r.remark],
@@ -2104,6 +2106,10 @@ $('xlsx').onclick = async () => {
   { const s6 = [['计算规则版本', RULES_VERSION], ['图纸文件', S.file || ''], ['说明', '同一张图纸、同一个规则版本、同样的参数，每次算出来结果完全一样。结果变了，一定是规则版本或参数变了，见下面的更新记录。'], [], ['本次参数'], ['长度口径', $('lenMode').selectedOptions[0].text], ['面积口径', $('areaMode').selectedOptions[0].text], ['推算项', '全部计入总量（依据见“提醒”页）'], [], ['版本', '日期', '更新内容（会影响结果）']];
     for (const c of CHANGELOG) s6.push(c);
     const ws6 = X.utils.aoa_to_sheet(s6); ws6['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 90 }]; X.utils.book_append_sheet(wb, ws6, '版本说明'); }
+  // 打开就先看到结果：汇总、明细放最前面，提醒和核对页放后面
+  { const first = ['汇总', '明细', '原类型汇总', '提醒']; wb.SheetNames = [...first.filter(n => wb.Sheets[n]), ...wb.SheetNames.filter(n => !first.includes(n))]; }
+  // 公式格子写上算好的数（WPS、手机、微信预览不会自动重算，不写就是一片空白）
+  try { const fv = fillFormulaValues(X, wb); if (fv.bad) console.warn('导出：有', fv.bad, '个公式没算出数值'); } catch (e) { console.error('fillFormulaValues', e); }
   const data = X.write(wb, { type: 'array', bookType: 'xlsx' });
   const name = `${S.file || '工程量清单'}-工程量清单.xlsx`;
   const blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
