@@ -29,7 +29,7 @@ export function createAudit(texts,sheetOf,parse){
   // 与构件表匹配独立。未被编号命中的疑似规格也保留。只对截面前缀和数字形态做扫描。
   for(const t of texts){
     const s=(t.text||'').trim();
-    if(!/^(?:[2-4]?\s*(?:[BWH]?H|HN|HW|HM|T|[CZL]|∠|PL|□|[ΦφØ])|方管|钢管|圆管|角钢|槽钢)\s*[:：]?\s*\(?\d/i.test(s) || !/[xX×＊*]/.test(s))continue;
+    if(!/^(?:[2-4]?\s*(?:[BWH]?H|HN|HW|HM|T|[CZL]|∠|PL|□|口|B|[ΦφØ])|方管|钢管|圆管|角钢|槽钢|箱型|箱形|矩形管)\s*[:：]?\s*\(?\d/i.test(s) || !/[xX×＊*]/.test(s))continue;
     const sp=parse(s);
     if(!sp || sp.note || sp.descConflict || !(sp.wPerM>0))bad.add(t);
   }
