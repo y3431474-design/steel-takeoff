@@ -1,9 +1,10 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v54（2026-12-20）';
+const RULES_VERSION = 'v55（2026-12-20）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v55','2026-12-20','69号手算稿对照（通用规则）：①已有柱间支撑立面（“A轴、R轴柱间支撑布置图”这类）算出支撑时，柱网平面、支撑图例里画的支撑线只表示位置，不再重复计；②图名“A轴、R轴…”每根轴后都写“轴”的也认成两处，根数×2；③刚架立面里柱外侧外挑梁挂在柱半腰（比柱顶低得多、长 1.5 m 以上）的归雨篷梁；外挑梁量到的线里落在柱截面里的一小段扣掉，从柱外边起算；④刚架立面截面文字统一排在图顶一行时，斜拉杆（圆管/圆钢/角钢）按文字横向位置配到正下方唯一的一根斜杆（以前漏算雨篷拉杆）；⑤楼梯图上注“LT3/LT4与LT1/LT2互为左右镜像关系”：镜像的楼梯没另画，部数加上，图上量到的梯梁也按部数乘'],
   ['v54','2026-12-20','新图纸“首跑”可信度自检（通用，不看图名写法）：①结果最上方新增“可信度”框：按 14 套已核对厂房的柱、梁、檩条、支撑每平米用钢量，梁/柱重量比，吊车梁每米轨道重量，判断有没有整类构件漏算或被删，越界时估“可能少算约多少 t”并按吨数排序；还查刚架（平面数到榀数、立面里柱或梁一根没算）、截面大半靠估的系统、图上标了好几处却一根没计入的编号、没读懂的规格写法；只提示、不改量；②去重必须有“幸存者”：立面构件按“平面图已算”删掉前，要在别的平面图里真找到另一份同编号同规格、本身没被删的构件，否则保留计入并写进“自动纠正”（69号旧问题重新注入后，456 t 刚架梁自动保住）；一张立面图里删的根数也不能比平面图里的同编号根数多出一截，多出的保留并提示（45号 1.6 t、41号 0.2 t）；自检没条件做的项会写明“未充分核验”，不再默认显示通过；③导出 Excel 时把明细页公式在网页里算一遍，按标准分项和网页重量对账，对不上写进“提醒”页第一行；④疑似规格扫描也认“B500x16”“箱型…”开头的写法。'],
   ['v53','2026-12-20','69号对照：图名叫“GJ-xx刚架布置图”的刚架立面不再当平面图（刚架梁不会被当成“平面已算”删掉）；“GJ-02与GJ-01互为镜像”按参照榀整榀计；几块夹层各写标高说明时，柱按所在那块梁网的说明定高；规格栏“B500x16 箱型”能认；“Gn=20/10t”认吊车吨位；山墙抗风柱穿过夹层按位置对上同一根柱、分段计。'],
   ['v52','2026-12-20','柱身改类同步迁移轴位，柱脚按共轴或多跨配准，梁柱交点追引线，轨道端点逐支座核对。先冲抵已定位额，暂抵与未定位请查“节点待核”。'],
@@ -482,12 +483,13 @@ function build() {
     // 截面文字写明了的构件都计入（只是图上画的高/宽和文字对不上的，计入并在自检里提示核对）；平面图里数不到榀数的才待确认
     const sure = f.n > 0 && (f.brace || f.lev === 2) && !f.weak;
     let remark = f.brace
-      ? `刚架立面里${f.outside ? '刚架柱外侧挂外挑梁的斜拉杆（按雨篷拉杆归类）' : '单线画的' + cat}：${f.how === '交叉撑' ? '文字写在交叉撑中间，配交叉的两根斜线' : f.how === '引线' ? '文字用引线指着这根杆件（双线画的圆管按一根计）' : '文字顺着线写，配这根线'}（${f.nLines} 根），按图上比例 1:${f.scale} 倍量长度`
+      ? `刚架立面里${f.outside ? '刚架柱外侧挂外挑梁的斜拉杆（按雨篷拉杆归类）' : '单线画的' + cat}：${f.how === '交叉撑' ? '文字写在交叉撑中间，配交叉的两根斜线' : f.how === '引线' ? '文字用引线指着这根杆件（双线画的圆管按一根计）' : f.how === '截面行' ? '截面文字排在立面顶上一行，按文字横向位置配到正下方唯一的一根斜杆' : '文字顺着线写，配这根线'}（${f.nLines} 根），按图上比例 1:${f.scale} 倍量长度`
       : `刚架立面没有构件编号：按截面文字旁的双线轮廓量长度（图上比例 ${f.scale} 倍）${f.weak ? '；这根柱是侧面画的（只看到翼缘宽和腹板线）' : ''}${f.jumps ? '；中间被别的构件挡住的一段已按两边对齐的轮廓连上' : ''}`;
     if (f.how === '十字柱') remark = `十字形组合柱下段（截面写两行，带“+”的那个 H 图上不另画轮廓）：长度按柱底到柱身上第一道楼层梁的高度推算，请按柱详图核对起止标高`;
     if (f.fromBase && f.mirror) remark = `${f.frame} 立面没写截面，图上注明“${f.mirror}”：镜像只是左右翻过来，这根按 ${f.fromBase} 立面量的`;
     else if (f.fromBase) remark = `${f.frame} 的详图只画了不同的那一段，其余写“见${f.fromBase}”：这根按 ${f.fromBase} 立面量的（${f.vert ? '本图没在这根轴线上重画柱' : '本图没重画这根梁'}）`;
-    if (f.outside && !f.brace) remark += `；这段在刚架柱外侧（外挑梁${f.canopy ? '，挂着斜拉杆或构件表叫雨篷梁，按雨篷梁归类' : ''}）`;
+    if (f.outside && !f.brace) remark += `；这段在刚架柱外侧（外挑梁${f.canopy ? (f.canopyBy === 'mid' ? '，挂在柱半腰、比柱顶低很多，不是屋面挑檐，按雨篷梁归类' : '，挂着斜拉杆或构件表叫雨篷梁，按雨篷梁归类') : ''}）`;
+    if (f.inColCut) remark += `；量到的线里有 ${f.inColCut}mm 落在柱截面里（柱翼缘之间），外挑梁从柱外边起算，已扣掉`;
     if (f.sameAs) { const u = R.frameDupIds?.[f.sameAs]; remark += `；平面图里标的 ${f.sameAs}（构件表：${u?.name || ''} ${u?.spec || ''}，${u?.n || ''} 处）就是这批外挑梁，按刚架立面计（立面写得更细：变截面段、个别榀改过的截面），平面图的 ${f.sameAs} 不重复计`; }
     remark += f.n ? `；榀数取平面图中 ${f.frame} 出现 ${f.n} 次` : '；平面图里没找到榀数，按 1 榀，请核对';
     if (!f.brace && f.lev !== 2) remark += `；图上画的构件高约 ${f.depth}，和截面文字（高 ${H0}）对不上，请核对`;
@@ -976,14 +978,23 @@ function build() {
     { const base = t => String(t || '').replace(/\s*[±+\-]?\d+\.\d{3}\s*m?\s*标高.*$/, '').replace(/\s*平面.*$/, '').trim();
       const multOf = k => Math.max(1, (k.match(/LT\s*\d+/gi) || []).length);
       const G = new Map(); for (const st of R.stairPlates || []) { const k = base(st.titles?.[0] || st.name); (G.get(k) || G.set(k, []).get(k)).push(st); }
+      // 图上注“LT3/LT4与LT1/LT2互为左右镜像关系”：镜像的那几部楼梯没另画，按本图楼梯的构件算，部数加上去
+      const LTS = s => (s.match(/[A-Z]{0,2}LT\s*-?\s*\d+/gi) || []).map(x => x.replace(/[\s-]/g, '').toUpperCase());
+      const allK = new Set([...G.keys()].flatMap(LTS));
+      const mirOf = k => { const own = new Set(LTS(k)); if (!own.size) return null;
+        for (const x of S.R.textList || []) { const mm = /((?:[A-Z]{0,2}LT\s*-?\s*\d+\s*[\/、,，和]?\s*)+)\s*(?:与|和|同)\s*((?:[A-Z]{0,2}LT\s*-?\s*\d+\s*[\/、,，和]?\s*)+)\s*(?:互为|为|呈|成)?\s*(?:左右|上下)?\s*(?:镜像|对称|反向|相同|一致)/i.exec(x); if (!mm) continue;
+          const a = LTS(mm[1]), b = LTS(mm[2]); const [src, dst] = b.every(i => own.has(i)) ? [b, a] : a.every(i => own.has(i)) ? [a, b] : [null, null];
+          if (!src) continue; const add = dst.filter(i => !own.has(i) && !allK.has(i)); if (add.length) return { add, text: x.trim().slice(0, 40) }; }
+        return null; };
       for (const [k, sts] of G) { let m = multOf(k), mWhy = `图名写了 ${m} 部楼梯（${k}）`;
+        const mir = mirOf(k); if (mir) { m += mir.add.length; mWhy += `，图上注“${mir.text}”，${mir.add.join('、')} 没另画、按本图算，共 ${m} 部`; }
         // 图名没写几部、整套图只有这一部（“楼梯通用”）：按柱脚/柱平面里标“梯柱”的柱脚编号（及“余同”的同样大小柱）数出全楼梯柱根数 ÷ 每部楼梯的梯柱数
         const SC = R.stairCols; if (m === 1 && G.size === 1 && SC && SC.n >= 2) { const per = sts.find(st => st.cols?.n)?.cols.n || 1, m2 = Math.round(SC.n / per);
           if (m2 >= 2 && Math.abs(m2 * per - SC.n) < 0.5) { m = m2; mWhy = `「${SC.title}」里梯柱柱脚 ${SC.id} 共 ${SC.n} 处、每部楼梯 ${per} 根梯柱，按 ${m} 部楼梯计（推算，请核对）`; } }
         const tset = new Set(sts.flatMap(st => st.titles || []));
         if (m > 1) for (const r of S.rows) if (r.proposal && /楼梯花纹钢板/.test(r.grp) && sts.some(st => r.id.startsWith(st.name + ' '))) { if (!r._m) { r._m = m; r.n *= m; r.remark += `；${mWhy}，按 ${m} 部计`; } }
         // 按梯柱数推出的部数：楼梯图上已经量到的构件（梯梁、梯柱等）也按部数乘
-        if (m > 1 && /梯柱柱脚/.test(mWhy)) { const shS = new Set(sts.flatMap(st => st.titles || []).map(t => (R.titleInfo || []).find(x => x.text === t)?.sheet));
+        if (m > 1 && (/梯柱柱脚/.test(mWhy) || mir)) { const shS = new Set(sts.flatMap(st => st.titles || []).map(t => (R.titleInfo || []).find(x => x.text === t)?.sheet));
           for (const r of S.rows) { if (r._m || !r.inc || !(tset.has(r.grp) || (/剖面/.test(r.grp) && shS.has((R.titleInfo || []).find(x => x.text === r.grp)?.sheet)))) continue; r._m = m; r.n *= m; r.remark = (r.remark ? r.remark + '；' : '') + `${mWhy}，按 ${m} 部计`; } }
         const nF = sts.reduce((a, st) => a + (st.nF || 0), 0), run = Math.max(...sts.map(st => st.run || 0)), rise = Math.max(...sts.map(st => st.rise || 0)), wTot = Math.max(...sts.map(st => st.wTot || 0));
         if (!nF || !run || !rise) continue;
@@ -1087,6 +1098,12 @@ function build() {
         if (part) { const up = Object.assign({}, r, { key: r.key + '|上段' + part, upperOnly:true, n: d, len: +L - +part, inc: true, st: 'q', remark: `${d} 根所在位置夹层平面写的是别的截面：柱底到夹层梁顶 ${part}mm 按夹层平面的柱计，这里只计以上 ${+L - +part}mm（按图分段，请核对）` }); S.rows.push(up); }
         r.remark = (r.remark ? r.remark + '；' : '') + (part ? `其中 ${d} 根按图分段，见“上段”行` : `其中 ${d} 根所在位置楼层平面标的是别的柱编号、截面更重，已按那个编号全高计，这里扣掉`); if (r.n <= 0) { r.n = d; r.inc = false; r.st = 'dup'; } }
       if (n > 0) for (const r of S.rows) if (r.onFrame && !r.frameDup && r.onFrame.frameSpec === sp) r.remark += `（刚架详图里同截面同长度的柱只找到 ${n0 - n} 根可扣，少 ${n} 根，请核对）`; } }
+  // 柱间支撑是竖向构件，只有立面（“A轴、R轴柱间支撑布置图”这类）能量出真长度；柱网/平面图里画的支撑符号、图例里的样图只表示“这跨有支撑”。
+  //   已经有柱间支撑立面算出了支撑时，平面/图例里的支撑线不再计（否则同一批支撑算两遍）
+  { const elevG = g => /立面|剖面|柱间支撑(布置|立面)|支撑布置图/.test(g || '') && !/平面/.test(g || '');
+    const hasElev = S.rows.some(r => r.inc && r.n > 0 && /柱间支撑/.test(r.cat || '') && elevG(r.grp));
+    if (hasElev) for (const r of S.rows) if (r.inc && /柱间支撑/.test(r.cat || '') && !elevG(r.grp) && !/详图|大样/.test(r.grp || '')) {
+      r.inc = false; r.st = 'dup'; r.remark = (r.remark ? r.remark + '；' : '') + '柱间支撑在柱间支撑立面图里已按真长度算过，平面/图例里画的支撑线只表示位置，这里不再计'; } }
   markDuplicates();
   flagEstimates(S.rows,R);
   // 推算出来的行（柱高按推算标高、分区/相邻推断、余同、双线、范围标注等）：计入总量，标“推算”，依据列在结果前面的“提醒”里
@@ -1109,7 +1126,7 @@ function build() {
           for (const p of r.pieces || []) { if (!p.p0 || !p.p1) continue; const h = Math.abs(p.p1[0] - p.p0[0]) >= Math.abs(p.p1[1] - p.p0[1]); const c = h ? (p.p0[1] + p.p1[1]) / 2 : (p.p0[0] + p.p1[0]) / 2, k = (h ? 'H' : 'V') + Math.round(c / 1000);
             const o = m.get(k) || m.set(k, { n: 0, lo: Infinity, hi: -Infinity }).get(k); o.n++; const a0 = h ? p.p0[0] : p.p0[1], a1 = h ? p.p1[0] : p.p1[1]; o.lo = Math.min(o.lo, a0, a1); o.hi = Math.max(o.hi, a0, a1); } }
         return [...m.values()]; };
-      const kAx = (/^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g) || [, 'A'])[1].split(/\s*[\/、,，]\s*/).length;
+      const kAx = (/^\s*([A-Z](?:\s*轴?\s*[\/、,，]\s*[A-Z])+)\s*轴/.exec(g) || [, 'A'])[1].split(/\s*轴?\s*[\/、,，]\s*/).length;
       for (const r of rs) { if (!isTie(r) || !roofTie.has(r.id)) continue;
         const topP = rs.filter(q => q.id === r.id).flatMap(q => q.pieces).filter(isTop);
         const tn = topP.length, tspan = tn ? Math.max(...topP.flatMap(p => [p.p0[0], p.p1[0]])) - Math.min(...topP.flatMap(p => [p.p0[0], p.p1[0]])) : 0;
@@ -1121,7 +1138,7 @@ function build() {
   // 一张立面/支撑布置图写给几根轴线（图名“B/D轴柱间支撑布置图”：B 轴、D 轴各一榀，画一张）：这张图里的构件按轴线数×倍
   //   只认两边都是字母轴号的写法；“1/A轴”是附加轴（A 轴后第 1 根分轴），“20/21轴”可能指两轴之间的一跨，都不乘
   //   数字轴用顿号/逗号分开的（“14、19轴墙面檩条布置图”）也是几根轴线合用一张图，同样乘；数字轴用“/”的不乘
-  { const AXN = g => { const m = /^\s*([A-Z](?:\s*[\/、,，]\s*[A-Z])+|\d{1,3}(?:\s*[、,，]\s*\d{1,3})+)\s*轴/.exec(g || ''); return m && /立面|支撑|布置|墙梁|墙面/.test(g) ? m[1].split(/\s*[\/、,，]\s*/).length : 1; };
+  { const AXN = g => { const m = /^\s*([A-Z](?:\s*轴?\s*[\/、,，]\s*[A-Z])+|\d{1,3}(?:\s*轴?\s*[、,，]\s*\d{1,3})+)\s*轴/.exec(g || ''); return m && /立面|支撑|布置|墙梁|墙面/.test(g) ? m[1].split(/\s*轴?\s*[\/、,，]\s*/).length : 1; }; // “A轴、R轴柱间支撑布置图”每根轴后面都写了“轴”的也认
     for (const r of S.rows) { const k = AXN(r.grp); if (k > 1 && r.n > 0 && !r.axMul) { r.n *= k; r.axMul = k; (S._axMulG || (S._axMulG = new Map())).set(r.grp, k); r.remark = (r.remark ? r.remark + '；' : '') + `图名“${r.grp}”写了 ${k} 根轴线，这张图代表 ${k} 处，根数×${k}`; } } }
   // 一张图代表几处（通用规则，见 takeoff-core viewMult）：上面几条专门的规则（立面图名写几根字母轴、平台图轴号圈并排、楼梯 LT5、LT6、刚架 n~m 轴）没乘过的，在这里乘
   S.multApplied = [];

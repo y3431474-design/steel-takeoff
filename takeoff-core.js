@@ -680,6 +680,15 @@ function frameBracesOf(segs, labels, k, usedIds, dbg = null) {
         const sib = P.filter(q => q !== bq.q && !usedIds.has(q.id) && !taken.has(q.id) && angDiff(q.ang, bq.q.ang) < 0.03 && proj(bq.q, mid(q)).d <= 1.3 * D + 20 * k && Math.abs(q.L - bq.q.L) <= 0.2 * bq.q.L);
         for (const q of sib) taken.add(q.id); lines = [bq.q]; how = '引线'; }
     }
+    // 刚架立面把截面文字统一排在图顶上一行（文字的横坐标对着构件），斜拉杆的文字也在这行里、离杆件很远：
+    //   文字在整榀刚架所有线的上方时，找横向范围盖住文字位置的斜线；只有一根（双线画的圆管两条边按一根）才认
+    if (!lines && lb.sp && /^(PIPE|ROD|L)$/.test(lb.sp.kind) && P.length) {
+      const yTop = Math.max(...P.map(q => Math.max(q.a[1], q.b[1])));
+      if (lb.c[1] > yTop) { const D = Math.max((lb.sp.dims.D || lb.sp.dims.d || lb.sp.dims.a || 0) * k, 50 * k);
+        const cand = P.filter(q => { if (q.L < 1000 * k || usedIds.has(q.id) || taken.has(q.id)) return false; const a = q.ang % Math.PI, dg = Math.min(a, Math.PI - a); if (dg < 0.26 || dg > 1.31) return false;
+          return Math.min(q.a[0], q.b[0]) - 300 * k <= lb.c[0] && Math.max(q.a[0], q.b[0]) + 300 * k >= lb.c[0]; });
+        const grp = []; for (const q of cand.sort((a, b) => b.L - a.L)) { const g = grp.find(g => angDiff(g[0].ang, q.ang) < 0.03 && proj(g[0], [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]).d <= 1.3 * D + 20 * k); if (g) g.push(q); else grp.push([q]); }
+        if (grp.length === 1) { for (const q of grp[0]) taken.add(q.id); lines = [grp[0][0]]; how = '截面行'; } else if (dbg) dbg.push({ text: lb.text, c: lb.c, res: 'row-' + grp.length }); } }
     if (!lines) { if (dbg) dbg.push({ text: lb.text, c: lb.c, res: 'none' }); continue; }
     for (const q of lines) taken.add(q.id);
     out.push({ text: lb.text, sp: lb.sp, lb, len: lines.reduce((a, q) => a + q.L, 0) / k, n: lines.length, how, segs: lines.map(q => [q.a, q.b]) });
@@ -2682,7 +2691,21 @@ export function analyze(db, opt = {}) {
           frameDupIds[id] = info;
           for (const f of outB) if (frs.has(nidF(f.frame))) { f.sameAs = id; if (/雨[篷蓬棚]/.test(e.name || '')) f.canopy = true; } } }
       // 同一榀里柱外侧有挂外挑梁的斜拉杆：外挑梁就是雨篷梁
-      for (const f of outB) if (frameParts.some(b => b.brace && b.outside && nidF(b.frame) === nidF(f.frame))) f.canopy = true; }
+      for (const f of outB) if (frameParts.some(b => b.brace && b.outside && nidF(b.frame) === nidF(f.frame))) f.canopy = true;
+      // 外挑梁量出来的线里，有一小段落在柱子截面高度里（柱翼缘之间的加劲肋/梁翼缘延长线）：外挑梁从柱外翼缘起算，这段扣掉
+      for (const f of outB) { if (!f.geom?.length || f.geom.length < 2) continue; const k = f.scale || 1;
+        const cols = frameParts.filter(c => c.vert && !c.brace && c.title === f.title && nidF(c.frame) === nidF(f.frame) && c.geom?.length && c.spec?.dims?.h);
+        const inCol = g => cols.some(c => { const cx = c.geom[0][0], hh = c.spec.dims.h * k, lo = cx - hh - 30 * k, hi = cx + hh + 30 * k; // 柱线可能画在内翼缘或外翼缘，两边都按一个截面高度算
+          const ys = c.geom.flatMap(q => [q[1], q[3]]); return Math.min(g[0], g[2]) >= lo && Math.max(g[0], g[2]) <= hi && Math.abs(g[3] - g[1]) < 0.1 * Math.abs(g[2] - g[0]) + 1 && g[1] >= Math.min(...ys) - 50 * k && g[1] <= Math.max(...ys) + 50 * k; });
+        const drop = f.geom.filter(inCol); if (!drop.length || drop.length === f.geom.length) continue;
+        const dl = drop.reduce((a, g) => a + Math.hypot(g[2] - g[0], g[3] - g[1]), 0) / k; if (dl < 50 || dl > 0.3 * f.len) continue;
+        f.geom = f.geom.filter(g => !inCol(g)); f.len = Math.round((f.len - dl) / 5) * 5; f.inColCut = Math.round(dl); }
+      // 柱外侧的外挑梁挂在柱半腰（梁比同侧柱顶低得多，不是屋面檐口外伸）、又有 1.5 m 以上长：这是雨篷梁（屋面挑檐在柱顶，吊车牛腿短）
+      for (const f of outB) { if (f.canopy || !f.geom?.length || f.len < 1500) continue;
+        const ys = f.geom.flatMap(g => [g[1], g[3]]), xs = f.geom.flatMap(g => [g[0], g[2]]), yB = Math.max(...ys), xIn = f.side === 'L' ? Math.max(...xs) : Math.min(...xs);
+        const cols = frameParts.filter(c => c.vert && !c.brace && c.title === f.title && nidF(c.frame) === nidF(f.frame) && c.geom?.length && c.geom.some(g => Math.abs(g[0] - xIn) < 1500 * (f.scale || 1)));
+        if (!cols.length) continue; const cy = cols.flatMap(c => c.geom.flatMap(g => [g[1], g[3]])), top = Math.max(...cy), bot = Math.min(...cy), H = top - bot;
+        if (H > 0 && top - yB > Math.max(1500 * (f.scale || 1), 0.15 * H) && yB - bot > 0.2 * H) { f.canopy = true; f.canopyBy = 'mid'; } } }
     framePerT = [...perT].map(([tt, m]) => ({ title: tt.text, sheet: sheetOf(tt.p), m }));
     frameCnt = cnt; frameIds = [...new Set(frameParts.map(f => nidF(f.frame)))]; frameLabs = fLab;
     secMembers({ SEC, lvl, depthOk, fsegs, frameTitles, fLab, bareFT, FIDRE, secLeader });
@@ -4293,6 +4316,9 @@ export function analyze(db, opt = {}) {
     for (const tt of titles) { if (tt.detail) continue; const tx = tt.text || ''; const own = axOfTitle.get(tt); const extra = new Set(), why = [];
       // 图名里括号写的另一根轴：“1轴(47轴)立面图”“A(E)轴…”
       { const m = new RegExp('^\\s*(' + AXT + ')\\s*轴?\\s*[（(]\\s*(' + AXT + '(?:\\s*[、,，/]\\s*' + AXT + ')*)\\s*轴?\\s*(?:同)?\\s*[)）]').exec(tx); if (m) { for (const a of m[2].split(/\s*[、,，\/]\s*/)) extra.add(a); why.push(`图名“${tx}”括号里写了 ${m[2]} 轴`); } }
+      // 图名开头并列写了几根轴：“A轴、R轴柱间支撑布置图”“1、41轴墙面檩条布置图”——一张图代表这几根轴，按轴数乘
+      { const SEP = '\\s*轴?\\s*[、,，和及与]\\s*', m = new RegExp('^\\s*(' + AXT + ')' + SEP + '(' + AXT + '(?:' + SEP + AXT + ')*)\\s*轴').exec(tx);
+        if (m) { const axs = m[2].split(new RegExp(SEP)).map(a => a.replace(/轴/g, '').trim()).filter(Boolean); let n0 = extra.size; for (const a of axs) extra.add(a); if (extra.size > n0) why.push(`图名“${tx}”写了 ${[m[1], ...axs].join('、')} 轴`); } }
       // 图名或图里的说明：“47轴同1轴”“B轴等同D轴”“与 A 轴对称”“本图适用于 1、47 轴”
       for (const x of [tx, ...(byT.get(tt) || [])]) { if (!EQ.test(x)) continue; const axs = [...x.matchAll(new RegExp('(' + AXT + ')\\s*(?=轴)', 'g'))].map(m => m[1]); if (axs.length < 1) continue;
         const add = axs.filter(a => a !== own); if (!own && axs.length < 2) continue; let n0 = extra.size; for (const a of add) extra.add(a); if (extra.size > n0) why.push(`图上写了“${x.slice(0, 30)}”`); equivNotes.push({ title: tx, text: x.slice(0, 40), used: extra.size > n0 }); }
