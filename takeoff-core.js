@@ -38,8 +38,8 @@ export function parseSpec(raw) {
       const KW = { 角钢: ['L'], 圆钢: ['ROD'], 钢管: ['PIPE'], 圆管: ['PIPE'], 槽钢: ['CH'], 工字钢: ['I'], 方管: ['BOX'], 箱型: ['BOX'], 箱形: ['BOX'], 矩形管: ['BOX'] };
       const bad = Object.entries(KW).filter(([w, ks]) => m2[2].includes(w) && !ks.includes(one.kind)).map(([w]) => w);
       return Object.assign({}, one, { text: cleanText(raw).trim().replace(/\s+/g, " "), ...(bad.length ? { descConflict: `规格栏“${cleanText(raw).trim().replace(/\s+/g, " ")}”后面的说明里有“${bad.join('、')}”，和截面 ${m2[1]} 对不上，已按截面算` } : {}) }); } } }
-  // “2C250x75x20x3.0 口对口”“2[20”“2L75x5”：两根型钢拼成一个构件 → 单重、面积乘根数
-  let m = /^([2-4])\s*(?=[C\[LZ\u3014∠]|槽钢|角钢)(.+)$/i.exec(t0.replace(/\s+/g, ''));
+  // “2C250x75x20x3.0 口对口”“2[20”“2L75x5”“2H450x200x8x12”（格构柱双肢）：几根型钢拼成一个构件 → 单重、面积乘根数
+  let m = /^([2-4])\s*(?=[C\[LZ\u3014∠]|槽钢|角钢|(?:WH|BH|HN|HW|HM|H|I)\d)(.+)$/i.exec(t0.replace(/\s+/g, ''));
   if (m) { const one = parseSpec1(m[2]); if (one) { const k = +m[1]; return Object.assign({}, one, { text: cleanText(raw).trim(), mult: k, A: one.A * k, wPerM: one.wPerM * k, sPerM: one.sPerM * k }); } }
   // “Φ32X2.5+Φ12”（撑杆=套管+拉条）等用“+”连起来的组合：各部分都能识别时，单重、面积相加
   //   构件表里的十字柱“十字 H600x350x16x20+H500x300x16x20”（主 H + 另一向剖开的 H）：去掉“十字”前缀后同样按两部分相加
@@ -701,6 +701,10 @@ export function analyze(db, opt = {}) {
   const o = Object.assign({ minSeg: 300, gapTol: 30, angTol: 0.14, perpFactor: 3.0, maxExt: 1200 }, opt);
   const F = db && db.__F ? db.__F : flatten(db); // __F：调试时直接传展开好的图元
   const texts = F.filter(g => g.kind === 'text');
+  // 同一根线上叠了另一层构件、编号写在括号里注明标高（“（6.0m处GDL-10Z）”：轨顶 6 m 的另一台吊车梁，和主编号 GDL-40Z2 画在同一条线上）：
+  //   括号里是“标高+处+编号”的，按普通编号读（另一层另一批构件），原文留在 rawText
+  for (const g of texts) { const m = /^\s*[（(]\s*(?:标高)?\s*[+-]?\d+(?:\.\d+)?\s*m?\s*(?:标高)?处\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+|[A-Z]{1,4}\d+[A-Za-z0-9]*)\s*[)）]\s*$/.exec(g.text || '');
+    if (m) { g.rawText = g.text; g.text = m[1]; g.levelNote = g.rawText.trim(); } }
   const estNoSpec = new Map(); // 构件表里没有规格、按同套图里的参照估了规格的编号（结果前提醒里写明怎么估的）
   const canopyZones = []; // 平面图上雨篷梁（外挑梁）围出的范围：里面的系杆归雨篷系杆
   const lines = F.filter(g => g.kind === 'pl');
@@ -1588,8 +1592,11 @@ export function analyze(db, opt = {}) {
 
   // 6) 构件线按编号切分：多个编号时按相邻编号中点分段（以线段间断点优先）
   const pieces = [];
-  for (const r of runs) {
-    if (!r.labels.length) continue;
+  // 括号里注明“x.x m处”的另一层编号（levelNote）和主编号画在同一条线上：两层各自分这条线，互不切短
+  for (const r0 of runs) { if (!r0.labels.length) continue;
+   const lvG = r0.labels.filter(lb => lb.t?.levelNote), mainG = r0.labels.filter(lb => !lb.t?.levelNote);
+   for (const grpL of (lvG.length && mainG.length ? [mainG, lvG] : [r0.labels])) {
+    const r = grpL === r0.labels ? r0 : Object.assign(Object.create(Object.getPrototypeOf(r0)), r0, { labels: grpL });
     r.labels.sort((a, b) => a.tt - b.tt);
     // 断点候选：间断处
     const breaks = []; for (let i = 0; i + 1 < r.iv.length; i++) breaks.push((r.iv[i][1] + r.iv[i + 1][0]) / 2);
@@ -1615,7 +1622,7 @@ export function analyze(db, opt = {}) {
       const clearLen = axisLen - e0.half - e1.half; // 柱心距扣柱半宽 = 柱边净长
       pieces.push({ id: lb.id, len, axisLen, clearLen, ends: [e0.type, e1.type], segCount: n, run: r, a, b, label: lb, sheet: lb.sheet, title: r.viewTitle || titleOf(mid), layer: r.layer, p0: r.pt(a), p1: r.pt(b) });
     });
-  }
+  } }
 
   // 5.2) 平面图里配到线上的柱编号：柱在平面里是点，配到的是梁线或轴线 → 撤回，按点状构件（柱高按标高）处理
   for (let i = pieces.length - 1; i >= 0; i--) { const p = pieces[i];
@@ -2365,7 +2372,7 @@ export function analyze(db, opt = {}) {
     for (const u of cs) { const g = G.find(g => Math.abs(g.h - u.h) <= 0.12 * g.h && Math.abs(g.p[horiz ? 1 : 0] - u.p[horiz ? 1 : 0]) <= 0.4 * g.h); if (g) g.m.push(u); else G.push({ h: u.h, p: u.p, m: [u] }); }
     return G.filter(g => g.m.length >= minN && new Set(g.m.map(u => u.s)).size >= 0.8 * g.m.length).flatMap(g => g.m);
   };
-  { const SEC = /^(?:WH|BH|H|B|□|十)\s*[\d(（]/i; const hasCraneTxt = texts.some(t => { const x = t.text || ''; return /轨顶|Gn\s*=|工作制级别/.test(x) || (/吊车梁|DCL\d/.test(x) && x.length <= 30); }); // 图上有吊车参数（轨顶标高、Gn=、工作制级别）或短的“吊车梁”标注才认吊车柱（总说明长段落里顺带提到吊车的不算）
+  { const SEC = /^(?:[2-4]\s*(?=H))?(?:WH|BH|H|B|□|十)\s*[\d(（]/i; /* “2H450x200x8x12”：格构柱两肢写在一起，也是刚架截面 */ const hasCraneTxt = texts.some(t => { const x = t.text || ''; return /轨顶|Gn\s*=|工作制级别/.test(x) || (/吊车梁|DCL\d/.test(x) && x.length <= 30); }); // 图上有吊车参数（轨顶标高、Gn=、工作制级别）或短的“吊车梁”标注才认吊车柱（总说明长段落里顺带提到吊车的不算）
     const frameTitles = titles.filter(t => /^(?:.*?)(GJ|GJL|RF)-?\d+[a-z]?\s*(详图|立面图?|立面布置图|布置图)$|刚架详图|钢架详图/i.test(t.text.trim()) && !/^\d+\s*[-~～]\s*\d+\s*轴/.test(t.text));
     // 图名不按常见写法（“GJ-1 构件图”“GJ1（GJ1a）”“GJ-3 1:100 立面”等）但图名里有刚架编号、图面上又有 3 处以上 H/箱形截面文字的，
     //   按图面内容认作刚架立面（只认图名带刚架编号的，免得把剖面、平面里顺带画的梁当成刚架）
