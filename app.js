@@ -4,7 +4,7 @@ const RULES_VERSION = 'v54（2026-12-20）';
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
-  ['v54','2026-12-20','新图纸“首跑”可信度自检（通用，不看图名写法）：①结果最上方新增“可信度”框：按 14 套已核对厂房的柱、梁、檩条、支撑每平米用钢量，梁/柱重量比，吊车梁每米轨道重量，判断有没有整类构件漏算或被删，越界时估“可能少算约多少 t”并按吨数排序；还查刚架（平面数到榀数、立面里柱或梁一根没算）、截面大半靠估的系统、图上标了好几处却一根没计入的编号、没读懂的规格写法；只提示、不改量；②去重必须有“幸存者”：立面构件按“平面图已算”删掉前，要在别的平面图里真找到另一份同编号同规格、本身没被删的构件，否则保留计入并写进“自动纠正”（69号旧问题重新注入后，456 t 刚架梁自动保住）；③导出 Excel 时把明细页公式在网页里算一遍，按标准分项和网页重量对账，对不上写进“提醒”页第一行；④疑似规格扫描也认“B500x16”“箱型…”开头的写法。'],
+  ['v54','2026-12-20','新图纸“首跑”可信度自检（通用，不看图名写法）：①结果最上方新增“可信度”框：按 14 套已核对厂房的柱、梁、檩条、支撑每平米用钢量，梁/柱重量比，吊车梁每米轨道重量，判断有没有整类构件漏算或被删，越界时估“可能少算约多少 t”并按吨数排序；还查刚架（平面数到榀数、立面里柱或梁一根没算）、截面大半靠估的系统、图上标了好几处却一根没计入的编号、没读懂的规格写法；只提示、不改量；②去重必须有“幸存者”：立面构件按“平面图已算”删掉前，要在别的平面图里真找到另一份同编号同规格、本身没被删的构件，否则保留计入并写进“自动纠正”（69号旧问题重新注入后，456 t 刚架梁自动保住）；一张立面图里删的根数也不能比平面图里的同编号根数多出一截，多出的保留并提示（45号 1.6 t、41号 0.2 t）；自检没条件做的项会写明“未充分核验”，不再默认显示通过；③导出 Excel 时把明细页公式在网页里算一遍，按标准分项和网页重量对账，对不上写进“提醒”页第一行；④疑似规格扫描也认“B500x16”“箱型…”开头的写法。'],
   ['v53','2026-12-20','69号对照：图名叫“GJ-xx刚架布置图”的刚架立面不再当平面图（刚架梁不会被当成“平面已算”删掉）；“GJ-02与GJ-01互为镜像”按参照榀整榀计；几块夹层各写标高说明时，柱按所在那块梁网的说明定高；规格栏“B500x16 箱型”能认；“Gn=20/10t”认吊车吨位；山墙抗风柱穿过夹层按位置对上同一根柱、分段计。'],
   ['v52','2026-12-20','柱身改类同步迁移轴位，柱脚按共轴或多跨配准，梁柱交点追引线，轨道端点逐支座核对。先冲抵已定位额，暂抵与未定位请查“节点待核”。'],
   ['v51','2026-12-20','吊车梁核对详图总尺寸，检修走道优先取主图实际闭合轮廓。按轴位核对同一平面梁与刚架立面，翼缘宽冲突须复核。吊车支座只给承托段一次附加比例。新增节点核销和比例余额表，推算、候选范围暂抵与无法定位的重量分别提示。'],
@@ -1215,11 +1215,18 @@ function markDuplicates() {
   const elevC = S.rows.filter(r => r.inc && !r._craneKeep && r.id !== '未注明' && !/（无编号）$/.test(r.id) && !/^S\|/.test(r.key || '') && isElev(r.grp) && !r.elevOwn && !(r.elevLow && !floorIds.has(r.id)) && sameLen(r.id + '|' + (r.spec?.text || ''), r.len || 0, r.grp) && !/柱/.test(r.cat || ''));
   // 去重必须有“幸存者”：平面图里要真有另一份同编号同规格、不在本图、本身不被去重、也不是刚架立面里的构件，才把立面这份删掉。
   //   否则（例如刚架立面的图名带“布置图”被当成平面图）立面里的构件会拿自己当“平面已算”的依据，被整批删光。
-  const elevSet = new Set(elevC), saved = new Map();
+  //   还要看数量：一张立面图里某编号要删的根数，不能比平面图里“幸存”的同编号同规格根数多出一截（1 根平面梁不能抵 50 根立面梁）；
+  //   多出来的部分保留计入并提示（可能是平面图漏标了，也可能重复，请核对）。每张立面图各自和平面比，几张立面画同一批梁是正常的。
+  const elevSet = new Set(elevC), saved = new Map(), over = new Map(), planN = new Map(), used = new Map();
+  const lenOk = (q, r) => Math.abs((q.len || 0) - (r.len || 0)) <= Math.max(300, 0.1 * (r.len || 0));
   for (const r of elevC) { const k = r.id + '|' + (r.spec?.text || '');
-    const alive = S.rows.some(q => q !== r && q.inc && !elevSet.has(q) && !q.frame && q.grp !== r.grp && isPlan(q.grp) && q.id + '|' + (q.spec?.text || '') === k && Math.abs((q.len || 0) - (r.len || 0)) <= Math.max(300, 0.1 * (r.len || 0)));
-    if (!alive) { const c = calc(r), o = saved.get(r.grp) || saved.set(r.grp, { n: 0, kg: 0, ids: new Set() }).get(r.grp); o.n += r.n; o.kg += isNaN(c.W) ? 0 : c.W; o.ids.add(r.id); continue; }
+    const qs = S.rows.filter(q => q !== r && q.inc && !elevSet.has(q) && !q.frame && q.grp !== r.grp && isPlan(q.grp) && q.id + '|' + (q.spec?.text || '') === k && lenOk(q, r));
+    if (!qs.length) { const c = calc(r), o = saved.get(r.grp) || saved.set(r.grp, { n: 0, kg: 0, ids: new Set() }).get(r.grp); o.n += r.n; o.kg += isNaN(c.W) ? 0 : c.W; o.ids.add(r.id); continue; }
+    const pn = qs.reduce((a, q) => a + (q.n || 0), 0), uk = r.grp + '\u0000' + k, u = used.get(uk) || 0;
+    if (u + (r.n || 0) > 1.2 * pn + 2) { const c = calc(r), o = over.get(r.grp) || over.set(r.grp, { n: 0, kg: 0, ids: new Set() }).get(r.grp); o.n += r.n; o.kg += isNaN(c.W) ? 0 : c.W; o.ids.add(`${r.id}（平面 ${pn} 根）`); r.remark = (r.remark ? r.remark + '；' : '') + `平面图同编号同规格只有 ${pn} 根，这张立面里的超出部分保留计入，请核对是否重复`; continue; }
+    used.set(uk, u + (r.n || 0));
     r.inc = false; r.st = 'dup'; r.remark = '立面图/钢架详图中的同编号同规格构件，已在平面图中计入，不重复计'; S.elevDup += r.n; }
+  for (const [g, o] of over) if (o.kg >= 1000) (S.autoGuard ??= []).push(`「${g}」里 ${[...o.ids].slice(0, 4).join('、')} 等 ${o.n} 根（${(o.kg / 1000).toFixed(1)} t）比平面图里同编号同规格的根数多出一截，平面图抵不了这么多，多出的部分保留计入（可能是平面漏标，也可能重复，请核对）`);
   for (const [g, o] of saved) if (o.kg >= 1000) (S.autoGuard ??= []).push(`「${g}」里 ${[...o.ids].slice(0, 4).join('、')} 等 ${o.n} 根（${(o.kg / 1000).toFixed(1)} t）按“平面图已算”的规则本该删掉，但平面图里找不到另一份同编号同规格的构件，删了就一根不剩，所以保留计入`);
 }
 
@@ -1391,7 +1398,7 @@ function benchText(b) {
   return a + `；同类（${b.how}）${b.n} 个有手算稿的项目中位数 ${fmt(b.med, 1)} kg/m²（${fmt(b.lo, 0)}~${fmt(b.hi, 0)}：${b.peers.join('、')}），本项目${b.dev >= 0 ? '高' : '低'} ${fmt(Math.abs(b.dev) * 100, 0)}%，${tag}` + (b.lv === 'ok' ? '。' : `。最可能的原因：${b.why.join('；')}。`);
 }
 function renderGuard() {
-  const el = $('guard'); if (!el) return; const g = S.guard; if (!g) { el.hidden = true; el.innerHTML = ''; return; }
+  const el = $('guard'); if (!el) return; const g = S.guard; if (!g) { el.hidden = !S.guardErr; el.className = 'benchbox bad'; el.innerHTML = S.guardErr ? '<b>✗ 可信度自检本身出错没跑完，这次结果没有经过自检。</b>' : ''; return; }
   el.hidden = false; el.className = 'benchbox ' + g.lv;
   el.innerHTML = `<b>${esc(guardHeadline(g))}</b>` + (g.items.length ? '<ol style="margin:6px 0 0 18px;padding:0">' + g.items.map(it => `<li class="${it.lv}">${esc(it.msg)}</li>`).join('') + '</ol>' : '') +
     (g.fixes.length ? '<p style="margin:6px 0 0">自动纠正：' + g.fixes.map(esc).join('；') + '</p>' : '') +
@@ -1758,13 +1765,15 @@ function renderSide() {
         `<p>其他按规则推算的量（柱高、分区檩条、连接板比例等）共 ${fmt(other / 1000, 2)} t，也已计入，明细见下面“推算项”。</p>`; } } }
   S.bench = bench(W, S.R.footprint); renderBench();
   // 可信度自检（结构常识：各系统单方用钢量、梁柱比、吊车梁每米重、刚架完整、去重删光），按“可能差多少 t”排序放在最前面
+  S.guardErr = null;
   try { const wOf = r => { const c = calc(r); return (isNaN(c.W) ? 0 : c.W) + partsKg(partsFor(r, P)); }, stdOf = r => standardCategory(sumCat(r));
     const estOf = r => !!(r.tb?.est || r.spec?.est || r._craneEst || /估算截面|同号有未解析规格/.test(r.remark || ''));
     S.guard = guard({ rows: S.rows, wOf, stdOf, estOf, fp: S.R.footprint, crane: S.craneAcc, R: S.R, fixes: S.autoGuard || [] });
     if (window.__guardDump) S.guardIn = { fp: S.R.footprint, crane: { Lrail: S.craneAcc?.Lrail, lines: S.craneAcc?.lines }, frameCnt: S.R.frameCnt, labelCount: S.R.labelCount, readIssues: S.R.readIssues, fixes: S.autoGuard || [],
       rows: S.rows.map(r => ({ id: r.id, st: r.st, inc: r.inc, pend: r.pend, n: r.n, frame: r.frame, cat: r.cat, anchor: r.anchor, remark: (r.remark || '').slice(0, 60), w: wOf(r), std: stdOf(r), est: estOf(r), tbId: r.tbId })) }; }
-  catch (e) { S.guard = null; console.error('guard', e); }
+  catch (e) { S.guard = null; S.guardErr = String(e?.message || e); console.error('guard', e); }
   renderGuard();
+  if (!S.guard && S.guardErr) S.checks.unshift(['bad', '可信度自检本身出错没跑完（' + S.guardErr.slice(0, 80) + '），这次结果没有经过自检，请把图纸发我看。']);
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
   S.ledger = ledger();
   S.checks = selfCheck().concat(compositionAlerts(buckets));
@@ -1955,7 +1964,7 @@ $('xlsx').onclick = async () => {
     const agg = M => { const o = new Map(); for (const [t, w] of M) { const a = standardCategory(t); o.set(a, (o.get(a) || 0) + w); } return o; }, xa = agg(xl), pa = agg(pg);
     const diff = [...new Set([...xa.keys(), ...pa.keys()])].map(t => [t, (xa.get(t) || 0) - (pa.get(t) || 0), pa.get(t) || 0]).filter(([, d, w]) => Math.abs(d) > Math.max(2000, 0.03 * w)).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
     const XT = [...xl.values()].reduce((a, b) => a + b, 0);
-    S.xlsxRecon = { XT, W: S.Wsum || 0, diff, bad }; } catch (e) { console.error('recon', e); }
+    S.xlsxRecon = { XT, W: S.Wsum || 0, diff, bad }; } catch (e) { console.error('recon', e); S.xlsxRecon = { err: String(e?.message || e) }; }
   // 汇总：按“类型”（和手算稿汇总表同名）透视总重、总表面积；推算项已计入，单列“其中推算”只作说明
   const cats = [...new Set(aoa.slice(1).map(r => r[1]).filter(Boolean))].sort((a, b) => sumRank(a) - sumRank(b) || a.localeCompare(b, 'zh'));
   const n = aoa.length;
@@ -1979,8 +1988,9 @@ $('xlsx').onclick = async () => {
     if (c.bad.length) { s0.push([`✗✗ 图纸全覆盖核对：有 ${c.bad.length} 处图纸可能没读到（${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍；每张图的去向见“图纸清单”页）`]); for (const t of c.bad) s0.push(['✗ ' + t]); }
     else s0.push([`✓ 图纸全覆盖核对：${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍，没有发现有构件却没读到的图（每张图的去向见“图纸清单”页）`]);
     for (const t of c.mid) s0.push(['! ' + t]); s0.push([]); }
-  if (S.xlsxRecon) { const R0 = S.xlsxRecon, d = R0.XT - R0.W;
-    s0.push([Math.abs(d) > Math.max(500, 0.002 * R0.W) || R0.diff.length ? `✗ 导出对账：明细页合计 ${fmt(R0.XT / 1000, 2)} t，网页总重 ${fmt(R0.W / 1000, 2)} t，差 ${fmt(d / 1000, 2)} t${R0.diff.length ? '；按类型差：' + R0.diff.slice(0, 6).map(([t, x]) => `${t} ${x > 0 ? '+' : ''}${fmt(x / 1000, 2)} t`).join('、') : ''}。请以网页为准并告诉我` : `✓ 导出对账：明细页合计 ${fmt(R0.XT / 1000, 2)} t，和网页总重一致，各类型逐项一致`]); s0.push([]); }
+  if (S.xlsxRecon?.err) { s0.push(['✗ 导出对账没做成（' + S.xlsxRecon.err.slice(0, 60) + '），明细页合计没有和网页核对过，请以网页为准并告诉我']); s0.push([]); }
+  else if (S.xlsxRecon) { const R0 = S.xlsxRecon, d = R0.XT - R0.W;
+    s0.push([R0.bad ? `✗ 导出对账：明细页有 ${R0.bad} 行重量公式网页算不出来，没法核对，请以网页为准并告诉我` : Math.abs(d) > Math.max(500, 0.002 * R0.W) || R0.diff.length ? `✗ 导出对账：明细页合计 ${fmt(R0.XT / 1000, 2)} t，网页总重 ${fmt(R0.W / 1000, 2)} t，差 ${fmt(d / 1000, 2)} t${R0.diff.length ? '；按类型差：' + R0.diff.slice(0, 6).map(([t, x]) => `${t} ${x > 0 ? '+' : ''}${fmt(x / 1000, 2)} t`).join('、') : ''}。请以网页为准并告诉我` : `✓ 导出对账：明细页合计 ${fmt(R0.XT / 1000, 2)} t，和网页总重一致，各类型逐项一致`]); s0.push([]); }
   if (S.guard) { s0.push([guardHeadline(S.guard)]); for (const it of S.guard.items) s0.push([(it.lv === 'bad' ? '✗ ' : '! ') + it.msg, '', it.gap > 0 ? '约 ' + Math.round(it.gap / 1000) + ' t' : '']); for (const t of S.guard.fixes) s0.push(['自动纠正：' + t]); s0.push([]); }
   if (S.bench) { s0.push([(S.bench.lv === 'bad' ? '✗ ' : S.bench.lv === 'mid' ? '! ' : '★ ') + '平米用钢量：' + benchText(S.bench)]); s0.push([]); }
   if (S.tbd && (S.tbd.yes.length || S.tbd.no.length)) { s0.push([`★ 待确定项（图上没画，按规则估）：共 ${fmt(S.tbd.tw / 1000, 2)} t，已计入总重`]);
