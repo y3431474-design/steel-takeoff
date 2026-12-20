@@ -447,6 +447,35 @@ dialog h2 { font-size:17px }
   .source-tools .ico { display:none }
   .flag { font-size:11px; padding-left:5px }
 }
+/* 清单模式仍能看文件名、读取状态和换图入口。 */
+@media (min-width:1100px) {
+  main:has(#focus[aria-pressed=true]) .setup {display:block}
+  main:has(#focus[aria-pressed=true]) .setup .source {display:block;padding:0}
+  main:has(#focus[aria-pressed=true]) :is(.preview,.basics,.source-tools,.doc) {display:none}
+  main:has(#focus[aria-pressed=true]) #drop {min-height:0;padding:4px 14px}
+  main:has(#focus[aria-pressed=true]) .file-line {display:flex;align-items:center;gap:16px}
+  main:has(#focus[aria-pressed=true]) .file-pick {padding:3px 10px}
+  main:has(#focus[aria-pressed=true]) #status {min-width:0;max-width:65%}
+  #tbl tr[data-i] td {height:29px;padding-block:1px}
+  #tbl td input:is(.len,.qty,.spec,.cat) {height:24px}
+  #tbl tr.grp td {padding-block:4px}
+  #tbl :is(th:first-child,tr[data-i] td:first-child) {padding-inline:8px}
+
+  /* 图纸模式。放大时，让原有 ResizeObserver 按新尺寸重绘。 */
+  body:has(#xlsx:enabled) .fig {min-height:clamp(230px,31vh,340px)}
+
+  .setup:has(#zoom[aria-pressed=true]) .fig {height:clamp(262px,calc(100dvh - 550px),640px);overflow:auto}
+  .setup:has(#zoom[aria-pressed=true]) #cv {width:var(--scale,100%);height:var(--scale,100%)}
+  .figbar:has(#zoom[aria-pressed=true]) .mag {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
+  .mag input[type=range] {width:112px;height:24px;accent-color:var(--main)}
+  #pend .basis {display:grid;grid-template-columns:38% 1fr;gap:24px}
+}
+.mag {display:none}
+:is(#estimate,#summaryPanel,#specPanel) .reading {width:100%}
+#pend .basis b {display:block;font-weight:600}
+#pend .basis span {color:var(--muted);line-height:1.8}
+#guard,#bench {background:var(--paper);border:1px solid var(--edge);border-left:3px solid var(--tone,var(--green))}
+#guard>b,#bench>b {font-size:14px}
 </style>
 </head>
 <body>
@@ -526,6 +555,10 @@ dialog h2 { font-size:17px }
           <span style="--swatch:#00a86b">已识别</span><span style="--swatch:#d9a400">推算</span>
           <span style="--swatch:#e8829b">未注明</span><span style="--swatch:#ff3d00">选中</span>
         </div>
+        <label class="mag">局部缩放
+          <input type="range" min="100" max="300" step="25" value="100">
+          <output>100%</output>
+        </label>
         <button type="button" class="tool only-data" id="zoom" aria-pressed="false" aria-controls="fig" title="放大或还原图面">
           <span class="more"><svg class="ico" aria-hidden="true"><use href="#i-zoom"/></svg> 放大</span><span class="less"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg> 还原</span>
         </button>
@@ -602,7 +635,7 @@ dialog h2 { font-size:17px }
       <div class="tw" tabindex="0" role="region" aria-label="按图名分组的工程量明细">
         <table id="tbl" aria-label="工程量清单" aria-describedby="instruction">
           <colgroup>
-            <col style="width:7.5%"><col style="width:11%"><col style="width:15.5%"><col style="width:6%">
+            <col style="width:10.5%"><col style="width:9%"><col style="width:14.5%"><col style="width:6%">
             <col style="width:5%"><col style="width:7%"><col style="width:7%"><col style="width:8%">
             <col style="width:8%"><col style="width:7.5%"><col style="width:7%"><col style="width:10.5%">
           </colgroup>
@@ -796,6 +829,12 @@ dialog h2 { font-size:17px }
       $('filename').textContent = selected.length === 1 ? selected[0] : '已选择 ' + selected.length + ' 张图纸';
       $('filename').title = selected.join('\n');
       $('pickText').textContent = '更换图纸';
+      selected = []; // 只在新文件识别成功时自动切换，重新分析保持当前视图
+      $('zoom').setAttribute('aria-pressed', 'false');
+      $('focus').setAttribute('aria-pressed',
+        matchMedia('(min-width:1100px)').matches && !!$('tb').querySelector('tr[data-i]'));
+      selectTab($('sheetTab'));
+      document.querySelector('.tw').scrollTo(0, 0);
     }
   });
   watch('layers', () => {
@@ -803,6 +842,33 @@ dialog h2 { font-size:17px }
     chips.forEach(c => c.setAttribute('aria-pressed', c.classList.contains('on')));
     $('layerCount').textContent = chips.length ? $('layers').querySelectorAll('.chip.on').length : '';
   }, {childList:true, subtree:true, attributes:true, attributeFilter:['class']});
+  // 局部放大后可在图面内横纵滚动，换图名时回到全图。
+  const mag = document.querySelector('.mag input');
+  mag.oninput = () => {
+    const size = mag.value + '%';
+    $('cv').style.setProperty('--scale', size);
+    mag.nextElementSibling.value = size;
+  };
+  function resetScale() { mag.value = '100'; mag.oninput(); }
+  $('grpSel').addEventListener('change', resetScale);
+  $('zoom').addEventListener('click', resetScale);
+  $('tb').addEventListener('click', e => {
+    if (e.target.closest('tr[data-i]') && !e.target.matches('input')) resetScale();
+  });
+  watch('grpSel', resetScale);
+
+  // 只拆带有“。依据：”的明细。汇总、未计入和其他原文保留。
+  watch('pend', () => {
+    for (const p of $('pend').querySelectorAll('p.mid')) {
+      const s = p.textContent, cut = s.indexOf('。依据：');
+      if (cut < 0) continue;
+      const item = document.createElement('b'), why = document.createElement('span');
+      item.textContent = s.slice(0, cut).replace(/^!\s*/, '');
+      why.textContent = s.slice(cut + 1);
+      p.classList.add('basis');
+      p.replaceChildren(item, why);
+    }
+  });
 })();
 </script>
 <script src="./lib/xlsx.full.min.js" onerror="var s=document.createElement('script');s.src='./lib/xlsx.full.min.js';document.head.appendChild(s)"></script>
