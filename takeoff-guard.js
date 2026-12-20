@@ -105,6 +105,32 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
     if (heavy.length) push(heavy.length >= 3 ? 'bad' : 'mid', 'spec', 0, `有 ${heavy.length} 种主构件截面（箱型/大 H 型钢）网站没读懂（${heavy.slice(0, 5).map(t => '“' + t.slice(0, 24) + '”').join('、')}${heavy.length > 5 ? ' 等' : ''}），用这些规格的柱/梁可能整批没算或按估算算了，请核对构件表。`, { dir: 'unknown' });
     if (light.length) push('mid', 'spec:light', 0, `另有 ${light.length} 种零星规格写法没读懂（${light.slice(0, 4).map(t => '“' + t.slice(0, 20) + '”').join('、')}${light.length > 4 ? ' 等' : ''}），多是拉条、加劲肋、板件，影响一般不大。`, { dir: 'unknown' });
     if (byN.size) checked.push('规格读取'); }
+  // ⑨ 写法与图示对数：图上每种主构件截面文字、每个构件表编号（含括号里、带说明的写法）出现了几处，和清单里实际算进去的量对。
+  //   图上写了好几处、清单里却是 0 kg，就是这批构件没读到（写法没见过、或图形没配上），按“处数×同图构件常见长度×每米重”估个吨数报红。
+  //   只报警、不自动补进总量。
+  { const CT = R?.crossTally; if (CT) {
+    const wSpec = new Map(), wId = new Map(), lenBy = new Map(), allLen = [], wKind = [], nId = new Map();
+    const strip = k => k.replace(/^[2-4](?=[A-Z□口Φ\[∠])/, '');
+    for (const r of rows) { if (!counted(r)) continue; const w = wOf(r); if (!(w > 0)) continue;
+      if (r.spec?.wPerM) wKind.push([r.spec.kind, r.spec.wPerM / (r.spec.mult || 1), r.spec.wPerM]);
+      const k = normSpec(r.specText || r.spec?.text); if (k) { wSpec.set(k, (wSpec.get(k) || 0) + w); wSpec.set(strip(k), (wSpec.get(strip(k)) || 0) + w); }
+      const id = String(r.tbId || r.id || '').replace(/[（(*].*$/, '').trim(); wId.set(id, (wId.get(id) || 0) + w); nId.set(id, (nId.get(id) || 0) + (+r.n || 0));
+      if (r.len > 500 && r.len < 40000) { const g = String(r.grp || ''); (lenBy.get(g) || lenBy.set(g, []).get(g)).push(r.len); allLen.push(r.len); } }
+    const med = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+    const typLen = views => { const a = views.flatMap(v => lenBy.get(v) || []); return med(a.length >= 3 ? a : allLen); };
+    const perM = t => { try { const sp = R.parseSpecFn ? R.parseSpecFn(t) : null; return sp?.wPerM || 0; } catch (e) { return 0; } };
+    const hitS = [];
+    for (const o of CT.specs) { if (o.n < 4) continue; const k = o.key; if (!heavySpec(strip(k))) continue; if ((wSpec.get(k) || 0) > 0 || (wSpec.get(strip(k)) || 0) > 0) continue;
+      if (o.ok && o.w > 0 && wKind.some(([kd, w1, wa]) => kd === o.kind && Math.abs(wa - o.w) <= 0.02 * o.w)) continue; // 同一截面换了种写法（口250x6 = 口250x250x6）
+      const L = typLen(o.views), est = o.n * L * (o.w || perM(o.text) || 0) / 1000; hitS.push({ o, est }); }
+    for (const { o, est } of hitS.sort((a, b) => b.est - a.est).slice(0, 6))
+      push('bad', 'cross', est, `写法和图示对不上：图上写了 ${o.n} 处“${o.text}”${o.ok ? '' : '（这种写法网站没读懂）'}，在${o.views.slice(0, 3).map(v => '「' + v + '」').join('、') || '图上'}，清单里这个截面却是 0 kg${est > 0 ? `，按每处一根、同图构件常见长度估，至少少 ${t1(est)} t（一张图代表几榀时会更多）` : ''}。请看这几处画的是什么构件。`, { key: 'cross:' + o.key, impact: est || 20000 });
+    const hitI = [];
+    for (const o of CT.ids) { const have = nId.get(o.id) || 0; if (o.n < 4 || have >= 0.5 * o.n) continue; /* 别的写法出现的处数，清单里连一半都没有 */ const tb = R.specMap?.get?.(o.id)?.[0]; const pre = o.id.replace(/\d.*$/, '');
+      const L = med(rows.filter(r => counted(r) && String(r.id || '').startsWith(pre) && r.len > 500).map(r => r.len)) || typLen(o.views), est = (o.n - have) * L * (tb?.spec?.wPerM || 0) / 1000; hitI.push({ o, est, tb, have }); }
+    for (const { o, est, tb, have } of hitI.sort((a, b) => b.est - a.est).slice(0, 6))
+      push(est >= 5000 ? 'bad' : 'mid', 'cross', est, `写法和图示对不上：构件表编号 ${o.id}${tb?.spec?.text ? `（${tb.spec.text}）` : ''}在图上以“${o.sample}”这类写法出现了 ${o.n} 处，清单里这个编号只算了 ${have} 根${est > 0 ? `，按差的根数估约少 ${t1(est)} t` : ''}。请核对这种写法指的是不是另一批构件。`, { key: 'crossId:' + o.id, impact: est || 5000 });
+    checked.push('写法与图示对数'); } }
   // 汇总“可能少算”：同一系统的几条统计类提示（单方、梁柱比）说的是同一个缺口，只取最大；
   //   不同刚架编号缺的是不同的构件，可以相加；两者之间也可能是同一个缺口，取较大者。只算“少算”方向的。
   const sysGap = new Map();
