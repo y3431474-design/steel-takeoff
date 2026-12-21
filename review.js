@@ -265,3 +265,26 @@ export function checkLengths(E,rows){
    }
  }
 }
+
+// v71：证据够的主体直接计入（编号、截面、根数、长度都来自图上），只把真正靠推算的留在“需要你评估”。
+// 冲突照样提示（写进备注最前面），但不再因为“别的图同号截面不同”就整批挂起。
+const GUESS=/推算值|推断|暂按|建议值|经验|按.*倍估|估算|按系数|常用规格|近似|取平均|没找到|没写.*按/;
+export function autoInclude(rows){
+ const out=[];
+ for(const r of rows){
+  if(r.inc||!r.evalItem||r.st!=='q'||!(r.n>0)||!r.spec)continue;
+  const a=r.key.split('|'),k=a[0],why=r.evalItem.why||'',rem=r.remark||'';
+  let ok=false;
+  if(k==='GRID'&&r.len>0)ok=true;                                   // 吊车梁：布置图逐跨定位、编号配上截面
+  else if(k==='L'&&/^异常长线/.test(why)&&r.len>36000&&/^(GDL|DCL|DL)-?\d/.test(r.id))ok=true; // 吊车梁按通长线画、量出全长
+  else if(k==='LAT'&&a[2]==='limb'&&r.len>0)ok=true;                // 格构柱主肢：立面画出、截面写明（疑点照提示）
+  else if(k==='F'&&r.len>0&&/量长度/.test(rem)&&!GUESS.test(rem.replace(/计算使用推算值/,'')))ok=true; // 刚架立面按截面文字旁双线轮廓量长
+  else if((k==='BA'||k==='BAP'||k==='AW')&&a[1]!=='0'&&!/按同图|最多的|默认/.test(rem))ok=true; // 锚栓：详图读到直径、孔数×柱脚个数
+  else if(/^(同号异截面|四数箱形)/.test(why)&&!/推算|推断|假定|估|借用/.test(why)&&r.len>0&&!GUESS.test(rem)&&!r.tbd&&!r._craneEst&&!r.guardFill&&!r.spec?.est&&!r.tb?.fuzzyOf)ok=true; // 图上画了、就地写了截面，只是别处同号截面不同
+  if(!ok)continue;
+  r.inc=true;r.st='ok';r.pend=false;r.autoWhy=why;delete r.evalItem;
+  r.remark='【直接计入，请留意：'+why.trim()+'】'+rem;
+  out.push(r);
+ }
+ return out;
+}
