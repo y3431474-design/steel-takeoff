@@ -54,7 +54,7 @@ export function flagEstimates(rows,R){
     const suspect=failures.has(r.id),est=r.tb?.est || r.spec.est || r._craneEst;
     if(!suspect && !est)continue;
     r.st='q';
-    const note=suspect?'同号有未解析规格，按推算计入，须核对范围。':'估算截面，已计入推算。';
+    const note=suspect?'同号有未解析规格，待核对范围。':'估算截面，待确认。';
     if(!(r.remark||'').includes(note))r.remark=[r.remark,note].filter(Boolean).join(' ');
   }
 }
@@ -115,7 +115,7 @@ export function standardRows(cats,unit){
   }
   const end=rows.length;
   rows.push(['总计',...[...'BCDEFGHI'].map(c=>formula(end>1?'SUM('+c+'2:'+c+end+')':'0'))]);
-  rows.push(['重量已含推算与规则。仅有个数或米数的手算行，应按单位核对。待定用途需核对图纸。']);
+  rows.push(['仅含已计主体及已确认的推算和规则件。仅有个数或米数的手算行，应按单位核对。待定用途需核对图纸。']);
   return rows;
 }
 // 启发式复核队列。比例阈值只决定是否提示，绝不改变计量、单价或归类。

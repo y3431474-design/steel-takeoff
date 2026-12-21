@@ -602,11 +602,11 @@ dialog h2 { font-size:17px }
 
   <section class="stats card" aria-label="工程量概览">
     <div class="kpis">
-      <div class="kpi"><span>总重<small>含推算项</small></span><b id="kW">—</b></div>
+      <div class="kpi"><span>总重<small>仅已计入项</small></span><b id="kW">—</b></div>
       <div class="kpi"><span>总展开面积</span><b id="kA">—</b></div>
       <div class="kpi"><span>识别构件</span><b id="kN">—</b></div>
       <div class="kpi"><span>可信度<small>已识别重量占比</small></span><b id="kQ">—</b></div>
-      <div class="kpi"><span>按规则推算<small>已计入总重</small></span><b id="kP">—</b></div>
+      <div class="kpi"><span>已确认推算<small>含规则件</small></span><b id="kP">—</b></div>
     </div>
     <button type="button" id="reviewJump" class="info" aria-controls="review">
       <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg> <b id="level">复核提示</b>
@@ -674,7 +674,7 @@ dialog h2 { font-size:17px }
       <div class="reading">
         <h2>推算依据与未计入项</h2>
         <small id="kD"></small>
-        <div id="pend" class="chk"><p class="note">导入后列出推算依据。推算重量已计入总重。</p></div>
+        <div id="pend" class="chk"><p class="note">导入后列出推算依据。推算项在“需要你评估”中确认后计入。</p></div>
       </div>
     </div>
     <div class="panel" id="coverage" role="tabpanel" aria-labelledby="coverageTab" tabindex="0" hidden>
@@ -806,7 +806,7 @@ dialog h2 { font-size:17px }
     }
     const first = lv => document.querySelector('#review .' + lv + ':not([hidden]), #pend p.' + lv);
     const bad = first('bad'), mid = first('mid');
-    const tone = bad || !t.hidden ? 'bad' : mid ? 'mid' : partial || g.hidden ? 'info' : 'ok';
+    const tone = bad || !t.hidden || window.__S?.pending?.off ? 'bad' : mid ? 'mid' : partial || g.hidden ? 'info' : 'ok';
     const lead = bad || (!t.hidden ? t : mid || g);
     $('reviewJump').className = tone;
     $('level').textContent = {bad:'重点复核',mid:'请核对',info:'核验说明',ok:'复核摘要'}[tone];
@@ -816,13 +816,13 @@ dialog h2 { font-size:17px }
     $('benchFlag').hidden = b.hidden;
     $('benchFlag').className = 'flag ' + (b.classList.contains('bad') ? 'bad' : b.classList.contains('mid') ? 'mid' : 'info');
     $('benchFlag').textContent = '平米用钢量' + (b.classList.contains('bad') ? '异常' : b.classList.contains('mid') ? '待核对' : '对比');
-    $('tbdFlag').hidden = t.hidden;
+    $('tbdFlag').hidden = !window.__S?.pending?.off;
     $('signal').hidden = !['bad','mid'].includes(tone);
     $('signal').className = 'signal ' + tone;
   }
   const watch = (id, fn, options = {childList:true}) => new MutationObserver(fn).observe($(id), options);
   const notices = new MutationObserver(review);
-  for (const id of ['guard','bench','tbd','alerts','chk','pend']) notices.observe($(id), {childList:true});
+  for (const id of ['guard','bench','tbd','alerts','chk','pend','evalBox']) notices.observe($(id), {childList:true});
   watch('tb', () => $('rowCount').textContent = $('tb').querySelectorAll('tr[data-i]').length || '');
   watch('covlist', () => $('coverageCount').textContent = $('covlist').querySelectorAll('tr:has(td)').length || '');
   watch('status', () => {
