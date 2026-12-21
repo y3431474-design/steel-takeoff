@@ -4698,7 +4698,7 @@ export function analyze(db, opt = {}) {
     const FRID = /^(GJ|GJL|RF|KJ)-?\d/i; // 刚架/框架编号的立面由刚架模块算
     for (const tt of cand) { const id = tt.text.trim(), sh = sheetOf(tt.p); LD(id, 'sheet', sh); if (seen.has(id + '|' + sh) || FRID.test(id) || frameCnt?.[id]) continue;
       // 图名不在任何图框里（图框块炸开/缺边）：按其它格构柱图名所在图框的中位尺寸开窗
-      let S0 = sheets[sh]; if (!S0) { const oth = cand.map(u => sheets[sheetOf(u.p)]).filter(Boolean); if (!oth.length) continue; const md = a => a.sort((p, q) => p - q)[Math.floor(a.length / 2)];
+      const synth = !sheets[sh]; let S0 = sheets[sh]; if (!S0) { const oth = cand.map(u => sheets[sheetOf(u.p)]).filter(Boolean); if (!oth.length) continue; const md = a => a.sort((p, q) => p - q)[Math.floor(a.length / 2)];
         const w = md(oth.map(o => o.x1 - o.x0)), h = md(oth.map(o => o.y1 - o.y0)); S0 = { x0: tt.p[0] - w / 2, x1: tt.p[0] + w / 2, y0: tt.p[1] - 0.1 * h, y1: tt.p[1] + h }; }
       const W = (S0.x1 - S0.x0), x0 = Math.max(S0.x0, tt.p[0] - 0.25 * W), x1 = Math.min(S0.x1, tt.p[0] + 0.25 * W), y0 = tt.p[1], y1 = S0.y1;
       // 标高文字（同一视图：在图名上方、左右不远）→ 标高与图上 y 的比例
@@ -4708,7 +4708,9 @@ export function analyze(db, opt = {}) {
       const kOf = L0 => { const kk = []; for (let i = 0; i + 1 < L0.length; i++) { const dv = L0[i + 1].v - L0[i].v; if (dv > 0.5) kk.push((L0[i + 1].y - L0[i].y) / (dv * 1000)); }
         if (!kk.length) return null; kk.sort((a, b) => a - b); const k = kk[Math.floor(kk.length / 2)]; return k > 0 && !kk.some(q => Math.abs(q - k) > 0.03 * k) ? k : null; };
       let k = kOf(lv), lvBad = '';
-      if (!k && lv.length >= 3) for (let i = 0; i < lv.length && !k; i++) { const L1 = lv.filter((_, j) => j !== i), k1 = kOf(L1); if (k1) { k = k1; lvBad = `标高 ${lv[i].v} 和同图其它标高不成比例（可能写错），没用它定比例`; lv.splice(i, 1); } }
+      // 剔除写错的标高：剔除后至少还有 3 个标高，且彼此比例差 ≤1%（GPT 第3轮），否则整张不自动算
+      const kOf1 = L0 => { const k1 = kOf(L0); if (!k1) return null; for (let i = 0; i + 1 < L0.length; i++) { const dv = L0[i + 1].v - L0[i].v; if (dv > 0.5 && Math.abs((L0[i + 1].y - L0[i].y) / (dv * 1000) - k1) > 0.01 * k1) return null; } return k1; };
+      if (!k && lv.length >= 4) for (let i = 0; i < lv.length && !k; i++) { const L1 = lv.filter((_, j) => j !== i), k1 = kOf1(L1); if (k1) { k = k1; lvBad = `标高 ${lv[i].v} 和同图其它标高不成比例（可能写错），没用它定比例`; lv.splice(i, 1); } }
       if (!k) continue; // 标高间距和图上距离不成比例：不是同一个立面
       const yOfLv = v => lv[0].y + (v - lv[0].v) * 1000 * k;
       const segs = segsOf(x0, x1, y0, y1, sh);
@@ -4761,14 +4763,31 @@ export function analyze(db, opt = {}) {
       const parts = []; if (hdr) { const lenH = texts.find(u => /长度/.test(u.text || '') && Math.abs(u.p[1] - hdr.p[1]) < 1.5 * hdr.h && Math.abs(u.p[0] - hdr.p[0]) < 30 * hdr.h);
         for (const u of texts) { if (sheetOf(u.p) !== sh || u.p[1] >= hdr.p[1] || hdr.p[1] - u.p[1] > 60 * hdr.h || Math.abs(textCenter(u)[0] - textCenter(hdr)[0]) > 2.5 * hdr.h) continue; const sp = parseSpec((u.text || '').trim()); if (!sp) continue;
           const ln = lenH ? texts.find(v => Math.abs(v.p[1] - u.p[1]) < 0.6 * u.h && Math.abs(textCenter(v)[0] - textCenter(lenH)[0]) < 2.5 * hdr.h && /^\s*\d{2,5}\s*$/.test(v.text || '')) : null;
-          parts.push({ spec: sp, text: u.text.trim(), len: ln ? +ln.text.trim() : null }); } }
+          // 零件编号：同一行、规格左边最近的纯数字
+          const no = texts.filter(v => sheetOf(v.p) === sh && Math.abs(v.p[1] - u.p[1]) < 0.6 * u.h && v.p[0] < u.p[0] && u.p[0] - v.p[0] < 6 * hdr.h && /^\s*\d{1,3}\s*$/.test(v.text || '')).sort((a, b) => b.p[0] - a.p[0])[0];
+          parts.push({ spec: sp, text: u.text.trim(), len: ln ? +ln.text.trim() : null, no: no ? no.text.trim() : null, rowY: u.p[1] }); } }
+      // 零件块数（文字路）：立面里零件编号圈出现几次。范围 = 两肢外各放 1.5 m、柱底下 1 m 到肩梁上 1.5 m；
+      //   剖切符号（有“N-N”剖面图名、同一高度左右成对出现的数字）不算；材料表本身不算
+      const ex0 = Math.min(cA, cB) - 1500 * k, ex1 = Math.max(cA, cB) + 1500 * k, ey0 = Math.max(loA, loB) - 1000 * k, ey1 = Math.min(hiA, hiB) + 1500 * k;
+      const inEl = u => sheetOf(u.p) === sh && u.p[0] >= ex0 && u.p[0] <= ex1 && u.p[1] >= ey0 && u.p[1] <= ey1 && !(hdr && u.p[1] < hdr.p[1] && hdr.p[1] - u.p[1] < 60 * hdr.h && Math.abs(u.p[0] - hdr.p[0]) < 30 * hdr.h);
+      const secNo = new Set(texts.filter(u => sheetOf(u.p) === sh).map(u => /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(u.text || '')).filter(m => m && m[1] === m[2]).map(m => m[1]));
+      const nums = texts.filter(u => /^\s*\d{1,3}\s*$/.test(u.text || '') && inEl(u));
+      const isSecMark = u => { const v = u.text.trim(); return secNo.has(v) && nums.some(w => w !== u && w.text.trim() === v && Math.abs(w.p[1] - u.p[1]) < 0.6 * u.h && Math.abs(w.p[0] - u.p[0]) > 0.8 * Math.abs(cB - cA)); };
+      for (const q of parts) q.nEl = q.no ? nums.filter(u => u.text.trim() === q.no && !isSecMark(u)).length : 0;
+      // 图形路：两肢之间的水平横缀条（长度 ≥ 60% 肢间净距，按高度去重）
+      const horiz = []; for (const q of segs) { if (Math.abs(q.a[1] - q.b[1]) > 1 || Math.min(q.a[0], q.b[0]) > xl + 60 * k || Math.max(q.a[0], q.b[0]) < xr - 60 * k) continue; if (Math.abs(q.b[0] - q.a[0]) < 0.6 * (xr - xl)) continue;
+        const y = q.a[1]; if (y < Math.max(loA, loB) - 100 * k || y > Math.min(hiA, hiB) + 100 * k) continue; if (!horiz.some(h => Math.abs(h - y) < 200 * k)) horiz.push(y); }
+      // 图名不在图框里、按中位尺寸开的窗只是候选：还要有属于这个编号的零件材料表，才自动计量
+      if (synth && !parts.length) { LD(id, 'synth window without part table'); continue; }
       const angs = parts.filter(q => /^(L|T|CH)$/.test(q.spec.kind) && q.len).sort((a, b) => b.len - a.len);
       const dgL = dg.map(o => o.L).sort((a, b) => a - b)[Math.floor(dg.length / 2)];
       const lac = angs.find(q => Math.abs(q.len - dgL) <= Math.max(50, 0.05 * dgL)) || angs[0] || null;
       lattice.push({ id, title: `${id} ${texts.find(u => SCALE.test(u.text || '') && Math.abs(u.p[1] - tt.p[1]) < 1.2 * tt.h && u.p[0] > tt.p[0])?.text.trim() || ''}`.trim(), sheet: sh, p: tt.p, k,
         limbs: [{ spec: spA, text: sA?.u.text.trim() || spA.text, len: Hlimb }, { spec: spB, text: sB?.u.text.trim() || spB.text, len: Hlimb }], dLimb: Math.round(dLimb), bot: bot.v, top: top.v, hNote,
         lacing: lac ? { spec: lac.spec, text: lac.text, len: lac.len, n: dg.length, gLen: Math.round(dgL), src: '材料表单长' } : { spec: null, text: '', len: Math.round(dgL), n: dg.length, src: '图上量' },
-        plates: parts.filter(q => q.spec.kind === 'PL' && q.len).map(q => ({ text: q.text, len: q.len, kg: Math.round(q.spec.wPerM * q.len / 1000 * 10) / 10 })) }); }
+        plates: parts.filter(q => q.spec.kind === 'PL' && q.len).map(q => ({ no: q.no, text: q.text, len: q.len, nEl: q.nEl, kg: Math.round(q.spec.wPerM * q.len / 1000 * 10) / 10 })),
+        // 其它角钢（横缀条、附加缀条）：零件编号在立面里的块数（文字路）和两肢间水平杆数（图形路）
+        angles: parts.filter(q => /^(L|T|CH)$/.test(q.spec.kind) && q.len && q !== lac).map(q => ({ no: q.no, spec: q.spec, text: q.text, len: q.len, nEl: q.nEl })), nHoriz: horiz.length, lacNEl: lac ? lac.nEl : 0 }); }
     // 实例数：各平面视图里这个编号出现几次（不含详图图名、材料表/构件表行），取最多的一张
     for (const L of lattice) { const per = new Map();
       for (const t of texts) { if ((t.text || '').trim() !== L.id || cand.includes(t)) continue; const tt = titleOf(t.p); if (!tt || tt.detail || /详图|大样|节点|立面|剖面/.test(tt.text || '')) continue;
@@ -4781,9 +4800,10 @@ export function analyze(db, opt = {}) {
       for (const t of texts) { if ((t.text || '').trim() !== L.id || cand.includes(t)) continue; const tt = titleOf(t.p); const m = /([A-Z]{1,3}-?\d{1,2}[A-Za-z]?)\s*(详图|立面)/.exec(tt?.text || ''); if (!m) continue;
         const fid = nidF(m[1]); if (!(frameCnt[fid] > 0)) continue; fr.set(fid, (fr.get(fid) || 0) + 1); }
       const nF = [...fr].reduce((a, [f, c]) => a + c * frameCnt[f], 0); L.nFrame = nF; L.nFrameBy = [...fr].map(([f, c]) => `${f}立面每榀${c}根×${frameCnt[f]}榀`);
-      if (nF > L.n) { L.nPlan = L.n; L.n = nF; L.nFrom = '刚架立面'; }
-      else L.nPlan = L.n;
-      L.nWarn = nF > 0 && L.nPlan > 0 && L.nPlan !== nF ? `平面数 ${L.nPlan} 与刚架立面推出的 ${nF} 不一致，取大值，请核对` : ''; }
+      // 刚架立面能逐榀定位柱位，优先用它；平面数更多时多出的不自动补（GPT 第3轮：确认柱位才补），列待核
+      L.nPlan = L.n; L.nExtra = 0;
+      if (nF > 0) { L.n = nF; L.nFrom = '刚架立面'; if (L.nPlan > nF) L.nExtra = L.nPlan - nF; }
+      L.nWarn = nF > 0 && L.nPlan > 0 && L.nPlan !== nF ? `平面图标了 ${L.nPlan} 处，刚架立面逐榀数出 ${nF} 根，按刚架立面计${L.nExtra ? `，多出的 ${L.nExtra} 根找不到对应柱位，列待核没计入` : ''}` : ''; }
   }
   return { lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
 }

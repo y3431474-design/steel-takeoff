@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v65（2026-12-21）';
+const RULES_VERSION = 'v66（2026-12-21）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v66', '2026-12-21', '格构柱附件（GPT 第3轮复核，通用规则）：①格构柱详图的零件材料表没有数量列时，块数按立面里该零件编号出现的次数（剖切符号、材料表本身不算），肩梁、缀板、隔板、加劲板按“规格 × 单长 × 块数”计入，横缀条等其它角钢同样按编号数计入并和图上两肢间水平杆数核对；数不到编号的板件列待核；②斜缀条的图上根数和立面编号数两路核对，对不上提示；③量过板件的格构柱不再按比例估连接板；④根数以刚架立面逐榀柱位为准，平面多出的不自动补、列待核；⑤剔除写错的标高要求剩下至少 3 个标高、比例差 ≤1%；图名不在图框里时必须有这个编号的零件材料表才自动计量；⑥另一面缀条没有“双面”证据仍不计入。'],
   ['v65', '2026-12-21', '格构柱根数和容错（韶关17 验证，通用规则）：①格构柱编号标在刚架立面（XX详图）柱脚下的，按“立面里出现几次 = 每榀几根 × 该刚架榀数”算根数，和平面图标注数取大，两者不一致提示（韶关17 推出 315 根，和手算件数一致）；②格构柱立面里有一个标高文字写错（和同图其它标高不成比例）时去掉它再定比例并提示，不再整张放弃；③两肢可以不一样宽；④图名不在任何图框里时按同类图框的中位尺寸取范围；⑤完整性核对里格构柱的“待核”说明行不再当成漏算。'],
   ['v64', '2026-12-21', '格构柱和漏读写法（韶关16/17/19/20 暴露的问题，GPT 6.3 Astra 两轮复核，通用规则）：①格构柱（双肢柱）详图：图名只写“编号 + 比例”（GGZ1 1:200）也认；两肢之间有连续缀条（斜线一串）才判为双肢，肢截面取两肢旁的截面文字、下柱高取标高文字（和图上量的长度核对），两肢计入；缀条按图上一面画的根数 × 零件材料表单长计入，另一面缀条和缀板/肩梁板件块数图上看不出，列“待核”不计入；根数取平面图里这个编号标得最多的那张；②零件材料表（表头有“零件编号/零件规格”）里的规格不再当构件的截面（以前格构柱 GGZ 全被当成钢板）；③以“详/规格详/做法详…”开头的引注（“详17#地脚锚栓平面布置图”）不再当图名；④没有单独的柱脚/锚栓平面时，柱脚编号标在“柱网平面布置图”上的按柱脚平面数锚栓（韶关20 锚栓 0→54 t）；⑤热轧 HW/HM/HN 只写名义尺寸（HW150X150）按 GB/T 11263-2017 补厚度；没写 H 的四个数“500x250x10x14”按焊接 H 认，但列入“读图异常”，写明若是箱型的单重，请核对；⑥可信度：楼层面积超过占地 30% 时不再整项跳过，改按占地单查柱、檩条、支撑。'],
   ['v62', '2026-12-21', '新图首跑不再整批漏（广州3/4、韶关20 暴露的问题，按通用规则改，不针对某张图）：①编号家族：构件表只写基本编号（GDL-60、GDL-40a），平面上写成“基本编号+型号后缀”（GDL-60Z、GDL-40B1F：Z 中间跨、B 边跨、F 镜像）时，归到表里的基本编号计算，图上带后缀的写法也计入“写法与图示对数”；②檩条分区表随平面一起转了 90° 时（檩条画成竖线、表头竖写）也能读，分区格子线画在标注层（轴线延长线）上也能认，格子线认不全时按相邻编号中点分界、保证一根檩条不被几个分区重复计；③图形一路：吊车梁平面图上按吊车梁图层直接量线长，和按编号算出的吊车梁对数，明显偏少（每米不到 50 kg）时报红并估吨数；④构件表里有、图上没找到的编号，提醒里写出图上类似写法的处数和估计吨数；⑤图里嵌了很大的 OLE 对象（图片、表格）时网站读图会内存溢出打不开（韶关20），现在跳过这类嵌入对象。回归：合肥40~73、大连、璧山、广州1/2 共 17 套里 14 套结果完全不变，合肥43/44 屋面檩条、合肥54 雨篷檩条因第②条多读到转 90° 的那部分，分项都更接近手算。'],
@@ -958,13 +959,26 @@ function build() {
     S.rows.push({ key: `LAT|${L.id}|limb`, grp, id: `${L.id}（格构柱下柱两肢）`, tb: null, spec: sp, specText: limbTxt, mat: '', len: L.limbs[0].len, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: n > 0, catFix: '钢柱', sumFix: '格构柱', lattice: true,
       remark: `详图「${L.title}」：两组竖向杆件（肢距 ${L.dLimb} mm）之间有连续缀条，判为双肢格构柱；肢截面 ${L.limbs.map(q => q.text).join(' / ')}；下柱高 ${L.limbs[0].len} mm（标高 ${L.bot} ~ ${L.top}${L.hNote ? '，' + L.hNote : ''}）；` +
         (n ? (L.nFrom === '刚架立面' ? `根数 ${n} 按刚架立面里标的 ${L.id}：${(L.nFrameBy || []).join('、')}` : `根数 ${n} 按「${L.nFrom}」里 ${L.id} 的标注数（各平面：${(L.nViews || []).slice(0, 4).join('、')}）`) + (L.nWarn ? `；⚠ ${L.nWarn}` : '') + '；上柱单肢在刚架立面里算，不在这里重复' : '平面图和刚架立面上都没数到这个编号，没计入，请核对根数') });
+    if (L.nExtra > 0) S.rows.push({ key: `LAT|${L.id}|extra`, grp, id: `${L.id} 平面多出的 ${L.nExtra} 根（待核）`, tb: null, spec: sp, specText: limbTxt, mat: '', len: L.limbs[0].len, n: L.nExtra, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', lattice: true,
+      remark: `平面图标了 ${L.nPlan} 处 ${L.id}，刚架立面逐榀只数出 ${L.n} 根；多出的找不到对应的刚架柱位，没计入，确认后按上一行补` });
     const lc = L.lacing; if (lc && lc.n) { const lsp = lc.spec || null;
       S.rows.push({ key: `LAT|${L.id}|lace`, grp, id: `${L.id} 缀条（图上一面）`, tb: null, spec: lsp, specText: lc.text || '', mat: '', len: lc.len, n: n * lc.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n && lsp ? 'ok' : 'info', inc: !!(n && lsp), catFix: '钢柱', sumFix: '格构柱', lattice: true,
-        remark: `详图里两肢之间画了 ${lc.n} 根斜缀条（一面）；${lsp ? `规格、单长取零件材料表 ${lc.text} 长 ${lc.len}` : '材料表里没找到缀条角钢，规格待核'}${lc.gLen ? `（图上量约 ${lc.gLen}）` : ''}` });
+        remark: `详图里两肢之间画了 ${lc.n} 根斜缀条（一面）${L.lacNEl ? (Math.abs(L.lacNEl - lc.n) <= 1 ? `，和立面里缀条编号数 ${L.lacNEl} 对得上` : `，⚠ 立面里缀条编号出现 ${L.lacNEl} 次，和图上根数对不上，按图上根数`) : ''}；${lsp ? `规格、单长取零件材料表 ${lc.text} 长 ${lc.len}` : '材料表里没找到缀条角钢，规格待核'}${lc.gLen ? `（图上量约 ${lc.gLen}）` : ''}` });
       S.rows.push({ key: `LAT|${L.id}|lace2`, grp, id: `${L.id} 缀条另一面（待核）`, tb: null, spec: lsp, specText: lc.text || '', mat: '', len: lc.len, n: n * lc.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', sumFix: '格构柱', lattice: true,
         remark: '双肢柱两个侧面通常都有缀条，但立面只画了一面、图上看不出另一面，没计入；确认后可按上一行同样根数补' }); }
-    if (L.plates?.length) S.rows.push({ key: `LAT|${L.id}|pl`, grp, id: `${L.id} 缀板/肩梁板件（待核）`, tb: null, spec: null, specText: '', mat: '', len: null, n: 0, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', lattice: true,
-      remark: `零件材料表里的板件（没有数量列，块数待核，没计入）：${L.plates.map(q => `${q.text} 长${q.len}（单块 ${q.kg} kg）`).join('；')}` }); }
+    // 板件（肩梁、缀板、隔板、加劲板）：零件材料表给规格和单长，块数取立面里该零件编号圈出现的次数；数不到的列待核
+    const plC = (L.plates || []).filter(q => q.nEl > 0), plU = (L.plates || []).filter(q => !(q.nEl > 0));
+    if (plC.length) { const kg = plC.reduce((a, q) => a + q.kg * q.nEl, 0), list = plC.map(q => `${q.no}号 ${q.text} 长${q.len}×${q.nEl}`);
+      const sp = { kind: 'SUM', dims: { parts: [] }, text: `${L.id}板件：${list.slice(0, 2).join('，')}${list.length > 2 ? ' 等' : ''}`, A: 0, wPerM: kg, sPerM: 0 };
+      S.rows.push({ key: `LAT|${L.id}|plc`, grp, id: `${L.id} 肩梁/缀板/加劲板（按详图编号数块）`, tb: null, spec: sp, specText: sp.text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: n > 0, catFix: '钢柱', sumFix: '格构柱', lattice: true,
+        remark: `零件材料表给规格、单长，块数按立面里零件编号出现的次数（剖切符号、材料表不算）：${list.join('；')}；每根约 ${kg.toFixed(1)} kg` });
+      const lr = S.rows.find(r => r.key === `LAT|${L.id}|limb`); if (lr) lr.latMeasured = true; }
+    if (plU.length) S.rows.push({ key: `LAT|${L.id}|pl`, grp, id: `${L.id} 板件（立面里没数到块数，待核）`, tb: null, spec: null, specText: '', mat: '', len: null, n: 0, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', lattice: true,
+      remark: `零件材料表里有、立面里没找到编号的板件（可能只在剖面/柱脚详图里，没计入）：${plU.map(q => `${q.no ? q.no + '号 ' : ''}${q.text} 长${q.len}（单块 ${q.kg} kg）`).join('；')}` });
+    // 其它角钢（横缀条、附加缀条）：文字路 = 立面编号数，图形路 = 两肢间水平杆数；横缀条两者不一致时提示
+    for (const a of (L.angles || [])) { if (!(a.nEl > 0)) continue; const hz = Math.abs(a.nEl - (L.nHoriz || 0)) <= 1;
+      S.rows.push({ key: `LAT|${L.id}|ang|${a.no}`, grp, id: `${L.id} 横缀条/附加角钢（${a.no}号）`, tb: null, spec: a.spec, specText: a.text, mat: '', len: a.len, n: n * a.nEl, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: n > 0, catFix: '钢柱', sumFix: '格构柱', lattice: true,
+        remark: `零件材料表 ${a.no}号 ${a.text} 长 ${a.len}，立面里编号出现 ${a.nEl} 次（一面）；两肢间水平杆图上画了 ${L.nHoriz || 0} 根${hz ? '，两路对得上' : '，⚠ 和编号数对不上（可能是斜向附加杆或编号只标了一部分），请核对'}` }); } }
   // 刚架梁柱节点按节点详图逐块量（端板、端板加劲肋）：每个节点一行，个数 = 刚架立面里这个节点的索引数 × 榀数；
   //   推算的（块数按常用构造、立面里没找到侧面的）另起一行；刚架梁、刚架柱的节点板比例里扣掉这部分（见节点核销）
   for (const nd of (R.frameNodes?.nodes || [])) { if (!nd.uses) continue;
@@ -1369,7 +1383,7 @@ function partsFor(r, P = rules()) {
       out.push(b, j); }
   }
   // 没有逐个节点规则的主构件：按深化清单经验比例估连接板、加劲肋、端板
-  if (!r.colBase && !r.brk && r.st !== 'info' && r.len && /^(H|H2|CH|I|BOX|T)$/.test(r.spec.kind) && !out.some(p => !p.stud && !p.bolt)) {
+  if (!r.colBase && !r.brk && !r.latMeasured && r.st !== 'info' && r.len && /^(H|H2|CH|I|BOX|T)$/.test(r.spec.kind) && !out.some(p => !p.stud && !p.bolt)) {
     const isCol = isColId(r.id) || /柱/.test(r.cat || '');
     const isRafter = !isCol && (r.frame || /钢架|刚架/.test(r.grp + '|' + (r.cat || '') + '|' + (r.tb?.name || '')) || !!d.hs); // 刚架立面里的梁（图名只写 GJ12 这种编号、等截面的）也是刚架梁
     const isBox = r.spec.kind === 'BOX';
