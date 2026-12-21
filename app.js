@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v68（2026-12-21）';
+const RULES_VERSION = 'v69（2026-12-21）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v69', '2026-12-21', '图示和文字两路核对：① 刚架立面里另用图形单独数柱——柱脚落在底标高、两条通长竖线围成的双线轮廓就是一根柱（同一根柱的外皮、翼缘内侧线、十字柱另一肢、格构柱两肢并成一根），截面文字配上的、旁边竖写了截面的、别的图里按编号已算了同样高同样宽的都不报，剩下的报“疑似漏柱”：截面按同一张立面里画得一样宽的柱推算，放进“需要你评估”，勾选才计入；推不出截面的只报不算。② 吊车柱上下两段截面高差得多（如下柱 H850、上柱 H500）：分界取图上宽度真正变过来的位置（肩梁顶，下柱自己的翼缘线到头处），不再取肩梁里第一块横板——肩梁那一段画的是下柱的宽度，归下柱。③ Excel 新增“两路核对”页：刚架立面里每种截面，文字路写了几处、图形路配上几根、总长和重量，对不上的标出来；另列图形路数到、旁边没写截面的柱及处理结果。'],
   ['v68', '2026-12-21', '图上编号和构件表只差一个字母（表写 GKLX9545、图上写 GKL9545；表写 GL8525、图上写 GKL8525）：数字完全相同（3 位以上）、字母只多或少一个、表里只有这一个候选时，按表里那个编号的截面估，放进“需要你评估”由你确认后计入，不再悄悄丢掉。柱间支撑立面里中间高度那排系杆：原来柱顶那排先被判重复去掉后，中间那排会被误当成“最上面一排”一起删掉，改为按图上所有画出的水平杆判断哪排在最上面。刚架立面里柱的截面文字写在柱内侧 2.5~5 m 处（边柱文字写进跨内）也认，但要求截面高对得上、旁边没有截面也对得上的更近文字。交叉支撑两路核对：同图同图层画了交叉斜线但没写编号的格子，按那张图唯一的交叉撑编号估，放进“需要你评估”。屋面隅撑：构件表列了隅撑和规格、屋面图上没画、也没按别的办法算过时，按屋面檩条根数×2、单根约 1.05 m 估，放进“需要你评估”（根数、长度可改）。'],
   ['v67', '2026-12-21', '“需要你评估”清单（通用）：网站读不全、但能估出量的项不再直接不算，统一放到复核提示最前面和 Excel 提醒页最前面，默认不计入，勾“计入”后才计入，数量、长度可直接改；同一类的小项合成一条。包括：①平面上只有编号、量不到柱高的柱，按所在平面写的楼层/梁顶标高估柱高；②格构柱另一面缀条、平面比立面多出的根数、零件表里数不出块数的板件；③其余有规格、量不到长度的编号（请填长度）；④组合写法“2[25b+L75x6”（双槽钢+缀条）能读了：主材按双槽钢通长计入，缀条按两面斜缀条估、列入待评估。'],
   ['v66', '2026-12-21', '格构柱附件（GPT 第3轮复核，通用规则）：①格构柱详图的零件材料表没有数量列时，块数按立面里该零件编号出现的次数（剖切符号、材料表本身不算），肩梁、缀板、隔板、加劲板按“规格 × 单长 × 块数”计入，横缀条等其它角钢同样按编号数计入并和图上两肢间水平杆数核对；数不到编号的板件列待核；②斜缀条的图上根数和立面编号数两路核对，对不上提示；③量过板件的格构柱不再按比例估连接板；④根数以刚架立面逐榀柱位为准，平面多出的不自动补、列待核；⑤剔除写错的标高要求剩下至少 3 个标高、比例差 ≤1%；图名不在图框里时必须有这个编号的零件材料表才自动计量；⑥另一面缀条没有“双面”证据仍不计入。'],
@@ -926,6 +927,28 @@ function build() {
   for (const r of S.rows) { const fz = (S.R.specMap?.get(r.id) || [])[0]?.fuzzyOf; if (!fz || !r.inc || r.st === 'dup') continue;
     r.inc = false; r.st = 'ok'; r.remark = (r.remark ? r.remark + '；' : '') + `需要你评估：编号和构件表 ${fz} 差一个字母，确认是同一构件后勾选计入`;
     r.evalItem = { group: '图上编号和构件表差一个字母', unit: '根', what: `${r.id} → 按 ${fz}（${r.specText}）`, why: `图上写“${r.id}”，构件表里没有；表里只差一个字母的是 ${fz}，可能是同一构件少写/多写了字母`, how: `按 ${fz} 的截面、图上量到的长度和根数算（${r.grp}）`, gwhy: '图上的编号构件表里没有，表里有一个数字完全相同、只差一个字母的编号，可能是同一构件少写或多写了字母', ghow: '按表里那个编号的截面、图上量到的长度和根数算' }; }
+  // 疑似漏柱（图形路）：刚架立面里画了柱的双线轮廓、柱脚落在底标高，但旁边没有任何截面文字，文字路配不上。
+  //   截面按“同一张立面（找不到再全图）里画的宽度一样（±4%）的已配上的柱”推算，列进“需要你评估”，勾选才计入；推不出截面的只在提醒和“两路核对”页里报
+  { const nidK = s0 => String(s0 || '').toUpperCase().replace(/[-－_\s]/g, '').replace(/^([A-Z]+)0+(\d)/, '$1$2');
+    const fps = (S.R.frameParts || []).filter(f => f.vert && f.len && f.spec?.wPerM && f.depth && !f.brace);
+    for (const fm of (S.R.frameColMiss || [])) { const nF = (S.R.frameCnt || {})[nidK(fm.frame)] || 0; if (!nF) continue; const t0 = (S.R.frameParts || []).find(f => f.frame === fm.frame)?.title, grp = t0 ? gname(t0) : fm.title;
+      for (const c of fm.cols) { const okW = f => Math.abs(f.depth - c.w) <= 0.04 * c.w + 10;
+        const pick = arr => { const m = new Map(); for (const f of arr) m.set(f.spec.text, (m.get(f.spec.text) || 0) + 1); const t = [...m].sort((a, b) => b[1] - a[1])[0]; return t ? arr.find(f => f.spec.text === t[0]) : null; };
+        const ref = pick(fps.filter(f => f.frame === fm.frame && okW(f))) || pick(fps.filter(okW));
+        c.ref = ref ? ref.spec.text : null; c.nF = nF;
+        // 别的视图里按编号已经算了同样高、同样宽的柱（如平面图编号 GKZ1、立面只画不写）：图形路数到的就是它，不报
+        const hOf = r => { const d = r.spec.dims || {}; return d.h || d.H || (d.hs ? Math.max(...d.hs) : 0); }, colLike = r => /柱/.test(r.cat || defaultCat(r.id, r.tb, r.spec) || '') || /柱/.test(r.evalItem?.what || '');
+        const cov = S.rows.find(r => r.inc && !r.frame && r.spec && r.len > 0 && colLike(r) && hOf(r) && Math.abs(hOf(r) - c.w) <= 0.06 * c.w + 10 && Math.abs(r.len - c.len) <= Math.max(300, 0.05 * c.len));
+        if (cov) { c.cov = cov.id; continue; }
+        // 平面图上只标了编号、量不出柱高、已列进“需要你评估”的柱，截面高和这里画的宽度一样：多半就是它，图形路量到的柱高写进那一项给你参考，不另列
+        const ev = S.rows.find(r => r.evalItem && !r.inc && r.spec && colLike(r) && hOf(r) && Math.abs(hOf(r) - c.w) <= 0.06 * c.w + 10);
+        if (ev) { c.cov = ev.id; c.covEval = true; const note = `；刚架立面「${fm.title}」里画了宽 ${c.w}、高 ${c.len} 的柱（× ${nF} 榀）、没写截面，多半就是它，柱高可参考`;
+          if (!ev.evalItem.how.includes(`「${fm.title}」里画了宽 ${c.w}`)) ev.evalItem.how += note; continue; }
+        if (!ref) continue;
+        S.rows.push({ key: `EVAL|FCM|${fm.frame}|${c.x}`, grp, id: `${fm.frame} 疑似漏柱`, tb: null, spec: ref.spec, specText: ref.spec.text, mat: '', len: c.len, n: nF, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: '钢柱',
+          evalItem: { group: '立面画了柱、没写截面', unit: '根', what: `${fm.title} 宽 ${c.w} 的柱 → 按 ${ref.spec.text}`, why: `「${fm.title}」里画了一根宽 ${c.w}、高 ${c.len} 的柱，旁边没写截面，文字路数不到它`, how: `截面按同图里画得一样宽的 ${ref.spec.text} 推算，长 ${c.len}，× ${nF} 榀`,
+            gwhy: '刚架立面里画了柱的轮廓（柱脚落在底标高），但旁边没写截面，按文字数不到它', ghow: '截面按同一张立面里画得一样宽的柱推算，长度按图量' },
+          remark: `需要你评估：图上画了柱、没写截面，截面按 ${ref.spec.text} 推算，确认后勾选计入` }); } } }
   // 其余量不到长度、又有规格的编号：也列进“需要你评估”（长度空着，用户填了长度、勾选才计入），不悄悄丢掉
   { const has = new Set(S.rows.filter(r => r.evalItem || (r.inc && r.st !== 'x')).map(r => r.id)); const by = new Map();
     for (const r of S.rows) { if (r.st !== 'x' || !(r.n > 0) || !r.spec || !r.spec.wPerM || has.has(r.id) || r.id === '未注明') continue; const o = by.get(r.id); if (!o || r.n > o.n) by.set(r.id, r); }
@@ -2268,6 +2291,22 @@ $('xlsx').onclick = async () => {
     s5.push([]); s5.push(['三、图中提到但布置图没有数量的构件']);
     for (const m of (S.R.mentions || [])) s5.push([m.name, mentionCovered(m, true) ? '已给建议值（推算待确认）' : mentionCovered(m) ? '已随清单里的同类构件计入或估算' : '✗ 未处理', m.sample, m.title]);
     const ws5 = X.utils.aoa_to_sheet(s5); ws5['!cols'] = [16, 22, 12, 10, 26, 10, 12, 10, 12, 10, 12, 40, 50].map(w => ({ wch: w })); X.utils.book_append_sheet(wb, ws5, '完整性核对'); }
+  // 按截面两路核对：刚架立面里每种截面，文字路（立面里写了几处截面文字）和图形路（配上了几根双线轮廓、量了多长）分开数，再对一对；
+  //   另列图形路数到、文字路没有的“疑似漏柱”
+  if ((S.R.frameTxt || []).length) { const nidK = s0 => String(s0 || '').toUpperCase().replace(/[-－_\s]/g, '').replace(/^([A-Z]+)0+(\d)/, '$1$2'), fc = S.R.frameCnt || {};
+    const by = new Map(), get = t => by.get(t) || by.set(t, { tN: 0, gN: 0, L: 0, un: 0, frames: new Set() }).get(t);
+    for (const f of S.R.frameTxt) { const n = fc[nidK(f.frame)] || 0; if (!n) continue; for (const t of f.texts) { const e = get(t); e.tN += n; e.frames.add(f.frame); } for (const t of f.unmatched) get(t).un += n; }
+    for (const f of (S.R.frameParts || [])) { if (f.brace || !f.len || !f.spec) continue; const n = fc[nidK(f.frame)] || 0; if (!n) continue; const e = get(f.text || f.spec.text); e.gN += n; e.L += f.len * n; }
+    const s9 = [['按截面两路核对（刚架立面）：文字路 = 立面里写了几处截面文字 × 榀数；图形路 = 配上双线轮廓的根数 × 榀数、量出的总长。两路对不上的要看一下。'], [],
+      ['截面', '文字路：写了几处', '图形路：配上几根', '图形路总长(m)', '每米重(kg)', '重量(t)', '核对结果', '出现在哪些刚架']];
+    for (const [t, e] of [...by].sort((a, b) => b[1].L - a[1].L)) { const sp = parseSpec(t), wpm = sp?.wPerM || 0;
+      const st = e.un > 0 ? `✗ 有 ${e.un} 处写了截面、没找到对应的轮廓，没算` : e.gN === e.tN ? '✓ 对得上' : e.gN > e.tN ? `! 图形路多 ${e.gN - e.tN} 根（一处文字配了几段线，看是否重复）` : `✗ 文字路多 ${e.tN - e.gN} 处`;
+      s9.push([t, e.tN, e.gN, +(e.L / 1000).toFixed(1), +wpm.toFixed(1), +(e.L / 1000 * wpm / 1000).toFixed(2), st, [...e.frames].slice(0, 8).join('、')]); }
+    const fcm = (S.R.frameColMiss || []).flatMap(f => f.cols.map(c => ({ f, c, n: fc[nidK(f.frame)] || 0 }))).filter(o => o.n);
+    s9.push([]); s9.push([`图形路数到、立面旁边没写截面的柱 ${fcm.length} 处（${fcm.reduce((a, o) => a + o.n, 0)} 根），其中别处没算到的（疑似漏柱）${fcm.filter(o => !o.c.cov).length} 处`]);
+    s9.push(['刚架', '画的宽度(mm)', '柱高(mm)', '榀数', '推算截面', '处理']);
+    for (const o of fcm) s9.push([o.f.title, o.c.w, o.c.len, o.n, o.c.cov ? '' : o.c.ref || '', o.c.covEval ? `截面高和“需要你评估”里的 ${o.c.cov}（平面图只标编号、量不出柱高）一样，多半是它，柱高已写进那一项供参考` : o.c.cov ? `别的图里按编号 ${o.c.cov} 已算了同样尺寸的柱，应是同一根，不重复算` : o.c.ref ? '已列进“需要你评估”，确认后勾选计入' : '推不出截面，请看图补上']);
+    const ws9 = X.utils.aoa_to_sheet(s9); ws9['!cols'] = [24, 14, 14, 14, 10, 10, 40, 40].map(w => ({ wch: w })); X.utils.book_append_sheet(wb, ws9, '两路核对'); }
   { const s6 = [['计算规则版本', RULES_VERSION], ['图纸文件', S.file || ''], ['说明', '同一张图纸、同一个规则版本、同样的参数，每次算出来结果完全一样。结果变了，一定是规则版本或参数变了，见下面的更新记录。'], [], ['本次参数'], ['长度口径', $('lenMode').selectedOptions[0].text], ['面积口径', $('areaMode').selectedOptions[0].text], ['推算项', '全部计入总量（依据见“提醒”页）'], [], ['版本', '日期', '更新内容（会影响结果）']];
     for (const c of CHANGELOG) s6.push(c);
     const ws6 = X.utils.aoa_to_sheet(s6); ws6['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 90 }]; X.utils.book_append_sheet(wb, ws6, '版本说明'); }
