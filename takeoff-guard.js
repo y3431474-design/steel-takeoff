@@ -50,6 +50,13 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
       const lv = k < g.red && full ? 'bad' : 'mid', gap = (g.med - k) * base;
       push(lv, s, gap, `${g.name}只有 ${k.toFixed(1)} ${g.unit}，同类厂房一般 ${g.min}~ 以上（中位 ${g.med}）。${lv === 'bad' ? '很可能整批没算到或被当重复删了' : '可能有一部分没算到'}，按中位数估约少 ${t1(gap)} t。`, { gapMin: Math.max(0, (g.min - k) * base) });
     }
+  } else if (!single && area >= 8000 && tot > 50000) {
+    // 楼层面积超过占地 30%（带大面积楼层/辅房）：不再整项跳过（v63，韶关17 少了 37% 也没报）。改按占地面积单算柱、檩条、支撑——
+    //   有楼层只会让这几类更多，所以按占地比还偏低就一定偏少；梁和楼层关系大，不在这里比。低于红线报红，其余只报黄
+    checked.push('单方用钢量（按占地，楼层大）');
+    for (const s of ['col', 'purlin', 'brace']) { const g = GUARD_REF[s], k = W[s] / area; if (k >= g.mid) continue;
+      const lv = k < g.red ? 'bad' : 'mid', gap = (g.med - k) * area;
+      push(lv, s, gap, `${g.name}只有 ${k.toFixed(1)} kg/m²（按占地 ${Math.round(area)} m² 算；这栋楼层面积大，正常应比单层厂房更高），同类厂房一般 ${g.min}~ 以上（中位 ${g.med}）：${lv === 'bad' ? '很可能整批没算到（如格构柱、柱详图被当成别的图）' : '可能有一部分没算到'}，按中位数估约少 ${t1(gap)} t。`); }
   } else if (!single) skipped.push(area < 8000 ? '单方用钢量（面积没量到或项目太小）' : '单方用钢量（楼层面积超过占地 30%，不按单层厂房比）');
   // ② 梁柱比例（和面积无关，小项目也查）
   if (W.col > 20000 && W.beam > 0 && (single || !area)) { checked.push('梁柱比');
@@ -66,7 +73,14 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
     const g = GUARD_REF.crane, k = W.crane / Lr;
     if (k < g.mid) { const lv = k < g.red ? 'bad' : 'mid', gap = (g.med - k) * Lr;
       push(lv, 'crane', gap, `吊车梁只有 ${k.toFixed(0)} kg/m（轨道线 ${crane.lines || '?'} 条共 ${Lr.toFixed(0)} m${fp?.craneT ? `，吊车 ${fp.craneT} t` : ''}），同类一般 ${g.min}~ 以上：吊车梁截面可能没读懂（被按图集估小了）或整批没算，按中位数估约少 ${t1(gap)} t。`); }
-  } else if (fp?.craneT > 0) skipped.push('吊车梁每米重量（吊车梁平面的轨道线没认出来）');
+  } else if (fp?.craneT > 0 && !(R?.craneGraph?.L > 30000)) skipped.push('吊车梁每米重量（吊车梁平面的轨道线没认出来）');
+  // ③b 图形一路：吊车梁平面图上吊车梁图层的线量出来的总长（不看文字），和文字一路算出的吊车梁对数
+  { const Lg = (R?.craneGraph?.L || 0) / 1000; if (Lg > 30) { checked.push('吊车梁图形对数');
+    const g = GUARD_REF.crane, k = W.crane / Lg;
+    // 图层上的线可能含图块里的示意线，长度偏多，估差额按同类下限（每米 ${g.min} kg）算，宁可估少
+    //   只在明显偏少（低于红线）时报：图层线里混有示意线、走道线时每米重量会被摊薄，黄线一档容易误报（合肥68号 64 kg/m 实际没漏）
+    if (k < g.red) { const lv = 'bad', gap = Math.max(0, g.min * Lg - W.crane);
+      push(lv, 'crane', gap, `吊车梁平面图上吊车梁的线一共约 ${Lg.toFixed(0)} m（${R.craneGraph.n} 条，不看文字直接量的），清单里吊车梁却只有 ${t1(W.crane)} t（${k.toFixed(0)} kg/m，同类一般 ${g.min}~ 以上）：多半是编号写法没对上构件表，整批没算到，按同类下限估约少 ${t1(gap)} t。`); } } }
   // ④ 刚架完整性：平面上数到榀数的刚架，立面里柱和梁都要算到
   const fc = R?.frameCnt || {}, fr = new Map();
   for (const r of rows) { if (!r.frame || !r.id) continue; const part = /柱/.test(r.cat || '') ? 'col' : /梁/.test(r.cat || '') ? 'beam' : ''; if (!part) continue; // 只认明确是柱或梁的行，节点板、支撑等不算
