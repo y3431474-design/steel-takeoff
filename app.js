@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v67（2026-12-21）';
+const RULES_VERSION = 'v68（2026-12-21）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v68', '2026-12-21', '图上编号和构件表只差一个字母（表写 GKLX9545、图上写 GKL9545；表写 GL8525、图上写 GKL8525）：数字完全相同（3 位以上）、字母只多或少一个、表里只有这一个候选时，按表里那个编号的截面估，放进“需要你评估”由你确认后计入，不再悄悄丢掉。柱间支撑立面里中间高度那排系杆：原来柱顶那排先被判重复去掉后，中间那排会被误当成“最上面一排”一起删掉，改为按图上所有画出的水平杆判断哪排在最上面。'],
   ['v67', '2026-12-21', '“需要你评估”清单（通用）：网站读不全、但能估出量的项不再直接不算，统一放到复核提示最前面和 Excel 提醒页最前面，默认不计入，勾“计入”后才计入，数量、长度可直接改；同一类的小项合成一条。包括：①平面上只有编号、量不到柱高的柱，按所在平面写的楼层/梁顶标高估柱高；②格构柱另一面缀条、平面比立面多出的根数、零件表里数不出块数的板件；③其余有规格、量不到长度的编号（请填长度）；④组合写法“2[25b+L75x6”（双槽钢+缀条）能读了：主材按双槽钢通长计入，缀条按两面斜缀条估、列入待评估。'],
   ['v66', '2026-12-21', '格构柱附件（GPT 第3轮复核，通用规则）：①格构柱详图的零件材料表没有数量列时，块数按立面里该零件编号出现的次数（剖切符号、材料表本身不算），肩梁、缀板、隔板、加劲板按“规格 × 单长 × 块数”计入，横缀条等其它角钢同样按编号数计入并和图上两肢间水平杆数核对；数不到编号的板件列待核；②斜缀条的图上根数和立面编号数两路核对，对不上提示；③量过板件的格构柱不再按比例估连接板；④根数以刚架立面逐榀柱位为准，平面多出的不自动补、列待核；⑤剔除写错的标高要求剩下至少 3 个标高、比例差 ≤1%；图名不在图框里时必须有这个编号的零件材料表才自动计量；⑥另一面缀条没有“双面”证据仍不计入。'],
   ['v65', '2026-12-21', '格构柱根数和容错（韶关17 验证，通用规则）：①格构柱编号标在刚架立面（XX详图）柱脚下的，按“立面里出现几次 = 每榀几根 × 该刚架榀数”算根数，和平面图标注数取大，两者不一致提示（韶关17 推出 315 根，和手算件数一致）；②格构柱立面里有一个标高文字写错（和同图其它标高不成比例）时去掉它再定比例并提示，不再整张放弃；③两肢可以不一样宽；④图名不在任何图框里时按同类图框的中位尺寸取范围；⑤完整性核对里格构柱的“待核”说明行不再当成漏算。'],
@@ -917,6 +918,10 @@ function build() {
   { const planInc = new Set(S.rows.filter(r => r.inc && !r.detail && r.st !== 'x').map(r => r.id));
     for (const r of S.rows) if (r.detail && /构件图|构件详图/.test(r.grp) && !/钢架|刚架|框架|轴/.test(r.grp) && r.inc && r.st !== 'x' && planInc.has(r.id) && r.id !== '未注明') { r.inc = false; r.st = 'dup'; r.remark = '构件详图中的同编号构件，已在布置图中按根数计入，不重复计'; } }
   for (const r of S.rows) if (r.st === 'x' && (r.detail || /未归属/.test(r.grp)) && incId.has(r.id)) { r.st = 'info'; r.remark = '详图/表格中的引用编号，该构件已在布置图中计入'; }
+  // 图上编号和构件表差一个字母（GKL9545 ↔ 表里 GKLX9545）：截面是按相近编号借的，列进“需要你评估”，用户确认是同一构件才计入
+  for (const r of S.rows) { const fz = (S.R.specMap?.get(r.id) || [])[0]?.fuzzyOf; if (!fz || !r.inc || r.st === 'dup') continue;
+    r.inc = false; r.st = 'ok'; r.remark = (r.remark ? r.remark + '；' : '') + `需要你评估：编号和构件表 ${fz} 差一个字母，确认是同一构件后勾选计入`;
+    r.evalItem = { group: '图上编号和构件表差一个字母', unit: '根', what: `${r.id} → 按 ${fz}（${r.specText}）`, why: `图上写“${r.id}”，构件表里没有；表里只差一个字母的是 ${fz}，可能是同一构件少写/多写了字母`, how: `按 ${fz} 的截面、图上量到的长度和根数算（${r.grp}）`, gwhy: '图上的编号构件表里没有，表里有一个数字完全相同、只差一个字母的编号，可能是同一构件少写或多写了字母', ghow: '按表里那个编号的截面、图上量到的长度和根数算' }; }
   // 其余量不到长度、又有规格的编号：也列进“需要你评估”（长度空着，用户填了长度、勾选才计入），不悄悄丢掉
   { const has = new Set(S.rows.filter(r => r.evalItem || (r.inc && r.st !== 'x')).map(r => r.id)); const by = new Map();
     for (const r of S.rows) { if (r.st !== 'x' || !(r.n > 0) || !r.spec || !r.spec.wPerM || has.has(r.id) || r.id === '未注明') continue; const o = by.get(r.id); if (!o || r.n > o.n) by.set(r.id, r); }
@@ -1221,7 +1226,9 @@ function build() {
       const allY = rs.flatMap(r => r.pieces.map(yOf)).filter(y => y != null); if (!allY.length) continue;
       const tol = 500;
       // 顶排按“局部最高”判断：一张立面图可能分两段画（左半段、右半段上下错开），整张图的最高处只代表其中一段
-      const hzP = rs.flatMap(r => r.pieces).filter(p => yOf(p) != null);
+      // 判断“上面还有没有系杆”要看图上所有画出的水平构件（包括已按别的规则不计的那一排）：只看还计入的行，
+      //   柱顶那排先被别的规则去掉后，中间那排就会被误当成“最上面一排”一起删掉
+      const hzP = S.rows.filter(r => r.grp === g && (r.pieces || []).length).flatMap(r => r.pieces).filter(p => yOf(p) != null);
       const isTop = p => { const y = yOf(p); if (y == null) return false; const x0 = Math.min(p.p0[0], p.p1[0]), x1 = Math.max(p.p0[0], p.p1[0]);
         return !hzP.some(q => yOf(q) - y > tol && Math.min(q.p0[0], q.p1[0]) < x1 - 1 && Math.max(q.p0[0], q.p1[0]) > x0 + 1); };
       // 屋面平面里同编号系杆按“一条线”分组（同走向、同一垂直坐标）：立面顶排的根数、总跨度要和屋面某条线对得上（相差 20% 以内）才算同一批
@@ -1862,7 +1869,7 @@ function evalItems() { const one = S.rows.filter(r => r.evalItem).map(r => { con
   for (const o of one) { const k = o.r.evalItem.group; if (!k) { out.push({ r: o.r, w: o.w, rs: [o.r] }); continue; } let e = g.get(k);
     if (!e) { e = { w: 0, rs: [], g: k }; g.set(k, e); out.push(e); } e.w += o.w; e.rs.push(o.r); }
   for (const e of g.values()) { const rs = e.rs, all = rs.every(r => r.inc); e.r = { key: 'G|' + e.g, inc: all, len: 1, n: rs.length, spec: { kind: 'SUM' }, group: true,
-      evalItem: { what: `${e.g}（${rs.length} 种）`, why: rs[0].evalItem.why, how: `${rs[0].evalItem.how.replace(/（.*?）/, '')}；包括：${rs.slice(0, 6).map(r => r.evalItem.what).join('、')}${rs.length > 6 ? ` 等 ${rs.length} 项` : ''}` } }; }
+      evalItem: (() => { const ws = [...new Set(rs.map(r => r.evalItem.what))], e0 = rs[0].evalItem; return { what: `${e.g}（${ws.length} 种）`, why: e0.gwhy || e0.why, how: `${(e0.ghow || e0.how).replace(/（.*?）/, '')}；包括：${ws.slice(0, 6).join('、')}${ws.length > 6 ? ` 等 ${ws.length} 项` : ''}` }; })() }; }
   return out.sort((a, b) => b.w - a.w); }
 function renderEval() { const el = $('evalBox'); if (!el) return; const it = evalItems(); const fl = $('tbdFlag');
   if (!it.length) { el.hidden = true; el.innerHTML = ''; return; }

@@ -1261,6 +1261,15 @@ export function analyze(db, opt = {}) {
     if (best && levels['屋面'] === undefined && levels['柱顶'] === undefined) { levels['屋面'] = best[0]; levels._roofGuessed = true; }
   }
 
+  // 图上编号和构件表差一个字母（表写 GKLX9545，平面写 GKL9545；表写 GL8525，平面写 GKL8525）：数字完全相同（≥3 位）、
+  //   字母只多或少一个、表里只有这一个候选时，先按表里那个编号的截面估，但单独成项（fuzzyOf），由用户确认后才计入
+  { const keyRe = /^([A-Z]{1,6})-?(\d{3,})$/, oneOff = (a, b) => { if (Math.abs(a.length - b.length) !== 1) return false; const [s1, l1] = a.length < b.length ? [a, b] : [b, a];
+      for (let i = 0; i < l1.length; i++) if (l1.slice(0, i) + l1.slice(i + 1) === s1) return true; return false; };
+    const byDig = new Map(); for (const k of specMap.keys()) { const m = keyRe.exec(k); if (!m) continue; if (!byDig.has(m[2])) byDig.set(m[2], []); byDig.get(m[2]).push([k, m[1]]); }
+    const seen = new Map(); for (const t of texts) { const s0 = (t.text || '').trim(); if (specMap.has(s0)) continue; const m = keyRe.exec(s0); if (!m || !byDig.has(m[2])) continue; seen.set(s0, (seen.get(s0) || 0) + 1); }
+    for (const [s0] of seen) { const m = keyRe.exec(s0); if ((byDig.get(m[2]) || []).some(([k, L]) => L === m[1])) continue;
+      const c = byDig.get(m[2]).filter(([k, L]) => oneOff(L, m[1])); if (c.length !== 1) continue; const k = c[0][0];
+      specMap.set(s0, specMap.get(k).map(a => Object.assign({}, a, { fuzzyOf: k, remark: `图上写“${s0}”，构件表里没有这个编号；表里只差一个字母的是 ${k}（${a.spec?.text || ''}），先按它的截面估` }))); } }
   // 3) 构件编号标注（在表外的编号）
   const tableIdKeys = new Set();
   for (const arr of specMap.values()) for (const a of arr) tableIdKeys.add(a.p.join(','));
