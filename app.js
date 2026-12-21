@@ -1,14 +1,14 @@
 import {collectEvidence,sharedAxes} from './evidence.js';
 import {checkLengths,coverageByClass,installCrane,expandAxes,addMeasuredOptions,applyReview,autoInclude,reviewGroups,ruleOptions,approvable} from './review.js';
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v71 候选（2026-12-21）';
+const RULES_VERSION = 'v71（2026-12-21）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
-  ['v71','2026-12-21','证据够的主体直接计入：吊车梁逐跨定位、格构柱主肢、刚架立面按双线轮廓量出的柱、详图读到直径的锚栓及其锚板垫板、只是“别处同号截面不同”的已画已注构件，不再挂进“需要你评估”，冲突写在备注最前面提示。靠推算的（比例附件、节点板件推算、借用近似编号、柱高推算、无编号线借规格、吊车附属件、新补候选等）仍要你确认。'],
+  ['v71','2026-12-21','证据够的主体直接计入：吊车梁逐跨定位、格构柱主肢、刚架立面按双线轮廓量出的柱、详图读到直径的锚栓及其锚板垫板、只是“别处同号截面不同”的已画已注构件，不再挂进“需要你评估”，冲突写在备注最前面提示。连接板、加劲肋、柱脚和节点规则件等附件默认计入，在“需要你评估”里单独列出，可去掉勾。靠推算的（节点板件推算、借用近似编号、柱高推算、无编号线借规格、吊车附属件、新补候选等）仍要你确认。'],
   ['v70','2026-12-21','独立扫描图形和文字，按视图核对，保留尺寸来源及冲突。补并列轴、双杆与镜像候选，柱脚局部配径，分开箱形板厚。推算与规则件须主动确认。'],
   ['v69', '2026-12-21', '图示和文字两路核对：① 刚架立面里另用图形单独数柱——柱脚落在底标高、两条通长竖线围成的双线轮廓就是一根柱（同一根柱的外皮、翼缘内侧线、十字柱另一肢、格构柱两肢并成一根），截面文字配上的、旁边竖写了截面的、别的图里按编号已算了同样高同样宽的都不报，剩下的报“疑似漏柱”：截面按同一张立面里画得一样宽的柱推算，放进“需要你评估”，勾选才计入；推不出截面的只报不算。② 吊车柱上下两段截面高差得多（如下柱 H850、上柱 H500）：分界取图上宽度真正变过来的位置（肩梁顶，下柱自己的翼缘线到头处），不再取肩梁里第一块横板——肩梁那一段画的是下柱的宽度，归下柱。③ Excel 新增“两路核对”页：刚架立面里每种截面，文字路写了几处、图形路配上几根、总长和重量，对不上的标出来；另列图形路数到、旁边没写截面的柱及处理结果。'],
   ['v68', '2026-12-21', '图上编号和构件表只差一个字母（表写 GKLX9545、图上写 GKL9545；表写 GL8525、图上写 GKL8525）：数字完全相同（3 位以上）、字母只多或少一个、表里只有这一个候选时，按表里那个编号的截面估，放进“需要你评估”由你确认后计入，不再悄悄丢掉。柱间支撑立面里中间高度那排系杆：原来柱顶那排先被判重复去掉后，中间那排会被误当成“最上面一排”一起删掉，改为按图上所有画出的水平杆判断哪排在最上面。刚架立面里柱的截面文字写在柱内侧 2.5~5 m 处（边柱文字写进跨内）也认，但要求截面高对得上、旁边没有截面也对得上的更近文字。交叉支撑两路核对：同图同图层画了交叉斜线但没写编号的格子，按那张图唯一的交叉撑编号估，放进“需要你评估”。屋面隅撑：构件表列了隅撑和规格、屋面图上没画、也没按别的办法算过时，按屋面檩条根数×2、单根约 1.05 m 估，放进“需要你评估”（根数、长度可改）。'],
@@ -1939,8 +1939,8 @@ function approvedPartOptions(){
   S.partOptions=ruleOptions(S.rows,r=>rawPartsFor(r,P),partCat);
   S.approvedParts=new Map();
   for(const opt of S.partOptions){
-    opt.inc=S.partOK.get(opt.id)===opt.signature;
-    if(!opt.inc){S.partOK.delete(opt.id);continue;}
+    opt.inc=S.partOK.get(opt.id)!=='off'; // v71：比例/规则附件默认计入并单独列出，你去掉勾才不计
+    if(!opt.inc)continue;
     for(const {r,p} of opt.lines){
       const ps=S.approvedParts.get(r)||[];
       ps.push(p);S.approvedParts.set(r,ps);
@@ -1992,7 +1992,7 @@ function renderEval(){
   el.querySelectorAll('[data-one]').forEach(x=>x.onchange=()=>{const r=S.rows.find(r=>r.key===x.dataset.one);if(r){save(r,{inc:!!x.checked&&approvable(r)});renderTable();renderSide();draw();}});
   el.querySelectorAll('[data-num],[data-len]').forEach(x=>x.onchange=()=>{const r=S.rows.find(r=>r.key===(x.dataset.num||x.dataset.len));if(!r)return;
     const v=Number.isFinite(+x.value)?Math.max(0,+x.value):0;save(r,{[x.dataset.num?'n':'len']:x.dataset.num?Math.round(v):v,inc:false});renderTable();renderSide();draw();});
-  el.querySelectorAll('[data-rule]').forEach(x=>x.onchange=()=>{const o=ops[+x.dataset.rule];if(x.checked)S.partOK.set(o.id,o.signature);else S.partOK.delete(o.id);renderTable();renderSide();});
+  el.querySelectorAll('[data-rule]').forEach(x=>x.onchange=()=>{const o=ops[+x.dataset.rule];if(x.checked)S.partOK.delete(o.id);else S.partOK.set(o.id,'off');renderTable();renderSide();});
 }
 function reviewSheets(X,wb){
   const put=(name,widths,data)=>{
