@@ -448,7 +448,9 @@ function frameMembersOf(segs, labels, k = 1) {
     const bW = lb.sp.kind === 'H' || lb.sp.kind === 'CROSS' ? (dd.b || 0) : 0; // 侧面（弱轴）画法：看到的是翼缘宽 b，中间有腹板线
     const alts = lb.sp.kind === 'CROSS' ? [dd.h, dd.h2, dd.b].filter(Boolean) : [];
     // 截面文字统一排成一行写在刚架上方（每段梁一个，用短竖线分段）：离构件可能 10 m 以上（雨篷外挑梁比屋面梁低很多），放宽到 16 m
-    const maxDist = (lb.vert ? 2500 : lb.row ? 16000 : 9000) * k;
+    // 柱的截面文字一般贴着柱写（2.5 m 内）；也有写在柱内侧 2.5~5 m 处的（边柱文字写到跨内）：这时要求截面高对得上（lev 2），
+    //   且这根柱旁边没有离它更近的别的竖写截面文字（那根柱另有文字），免得一根柱配上两份文字
+    const maxDist = (lb.vert ? 5000 : lb.row ? 16000 : 9000) * k, nearV = 2500 * k;
     const isThin = g => g.w1 - g.w0 <= 25 * k;
     let best = null;
     for (let i = 0; i + 1 < G.length; i++) for (const j of [i + 1, i + 2]) {
@@ -466,6 +468,9 @@ function frameMembersOf(segs, labels, k = 1) {
       else if (j === i + 1 && d >= 0.6 * hmin && d <= 1.5 * hmax) lev = 1;
       else if (j === i + 2 && bW && d >= 0.6 * bW && d <= 1.5 * bW) { lev = 1; weak = true; } // 侧面画法、画的宽度和标注翼缘宽不一致（图面没跟着改）
       if (!lev) continue;
+      if (lb.vert && dist > nearV) { if (lev !== 2 || weak) continue; const wc = (g1.w0 + g2.w1) / 2, qq = g1.hs[0].q, y0 = Math.min(qq.a[1], qq.b[1]), y1 = Math.max(qq.a[1], qq.b[1]);
+        if (labels.some(o => { if (o === lb || !o.vert || o.c[1] < y0 || o.c[1] > y1 || Math.abs(o.c[0] - wc) >= Math.abs(w0 - wc)) return false;
+          const [a0, a1] = o.sp ? depthRange(o.sp) : [0, 0]; return d >= 0.88 * a0 - 30 && d <= 1.12 * a1 + 30; })) continue; } // 只有截面高也对得上这根柱的更近文字才算“竞争”
       const sc = dist + (lev === 2 ? 0 : 3000 * k) + (j === i + 2 ? 50 * k : 0);
       if (!best || sc < best.sc) best = { sc, g1, g2, gm: j === i + 2 ? G[i + 1] : null, d, lev, dist, H, s0, weak };
     }
@@ -2269,6 +2274,22 @@ export function analyze(db, opt = {}) {
     }
     unmatched.splice(i, 1);
   }
+  // b2) 两路核对：交叉支撑的图形路。同一张图、同一图层里，已按编号认出的交叉撑旁边，还画了没写编号的交叉斜线（一对反向斜线在各自中段相交，
+  //   长度和已认出的同编号斜线差不多）：常见于“只标一格、其余同”的屋面支撑。这张图这一图层的交叉撑只用一个编号时，按那个编号估，
+  //   单独标 xUnl，网页放进“需要你评估”，确认后才计入
+  { const byTL = new Map(); for (const o of pieces) { if (o.how !== 'x' || !o.title) continue; const k = o.title.text + '|' + o.layer; (byTL.get(k) || byTL.set(k, { title: o.title, layer: o.layer, ids: new Set(), Ls: [], sheet: o.sheet, label: o.label }).get(k)); const g = byTL.get(k); g.ids.add(o.id); g.Ls.push(o.len); }
+    for (const g of byTL.values()) { if (g.ids.size !== 1 || g.Ls.length < 4) continue; const id = [...g.ids][0]; const Ls = g.Ls.slice().sort((a, b) => a - b), lo = Ls[0] * 0.8, hi = Ls[Ls.length - 1] * 1.2;
+      const free = xSegs.filter(q => !usedS.has(q) && q.layer === g.layer && q.L >= lo && q.L <= hi && titleOf(q.a) === g.title);
+      const used2 = new Set(); let nX = 0;
+      for (let i = 0; i < free.length; i++) { const A = free[i]; if (used2.has(A)) continue;
+        for (let j = i + 1; j < free.length; j++) { const B = free[j]; if (used2.has(B)) continue; let da = Math.abs(A.ang - B.ang); da = Math.min(da, Math.PI - da); if (da < 0.3) continue;
+          const d1 = [A.b[0] - A.a[0], A.b[1] - A.a[1]], d2 = [B.b[0] - B.a[0], B.b[1] - B.a[1]], den = d1[0] * d2[1] - d1[1] * d2[0]; if (Math.abs(den) < 1e-9) continue;
+          const w = [B.a[0] - A.a[0], B.a[1] - A.a[1]], t = (w[0] * d2[1] - w[1] * d2[0]) / den, u = (w[0] * d1[1] - w[1] * d1[0]) / den;
+          if (t < 0.3 || t > 0.7 || u < 0.3 || u > 0.7) continue;
+          used2.add(A); used2.add(B); nX++;
+          for (const q of [A, B]) { usedS.add(q); pieces.push({ id, len: q.L, axisLen: q.L, clearLen: q.L, ends: ['free', 'free'], segCount: 1, run: null, label: g.label, sheet: g.sheet, title: g.title, layer: g.layer, p0: q.a, p1: q.b, how: 'xUnl' }); }
+          break; } }
+      if (nX) warnings.push(`「${g.title.text}」图层「${g.layer}」里有 ${nX} 格交叉支撑没写编号（同图同图层写了编号的 ${g.Ls.length / 2 | 0} 格都是 ${id}），按 ${id} 估了 ${nX * 2} 根，放在“需要你评估”里`); } }
   // 从一根（已配编号或未注明的）构件线里切出 [a2,b2] 一段改归别的编号：按这根线最初的长度和端点范围折算，切几次都准
   // 从一根线（已标注的构件或无编号线）上切出 [a2,b2] 这一段改成别的编号。xa..xb 是这根线自身的范围（同一坐标），flip=坐标方向和线的正方向相反。
   // 已经切走的部分不重复切：图上同一道斜杠、同一个编号常画了两遍（重叠的重复图元），重复切会把整排吃掉、同一跨算好几次
