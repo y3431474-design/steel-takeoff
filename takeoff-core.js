@@ -51,6 +51,10 @@ export function parseSpec(raw) {
   if (m) { const one = parseSpec1(m[2]); if (one) { const k = +m[1]; return Object.assign({}, one, { text: cleanText(raw).trim(), mult: k, A: one.A * k, wPerM: one.wPerM * k, sPerM: one.sPerM * k }); } }
   // “Φ32X2.5+Φ12”（撑杆=套管+拉条）等用“+”连起来的组合：各部分都能识别时，单重、面积相加
   //   构件表里的十字柱“十字 H600x350x16x20+H500x300x16x20”（主 H + 另一向剖开的 H）：去掉“十字”前缀后同样按两部分相加
+  // “2[25b+L75x6”（双槽钢 + 缀条角钢的格构式支撑/柱）：主材按几肢型钢通长算；缀条角钢没有根数、不是通长，单独记下（lace），
+  //   网站把它列进“需要你评估”（按两面斜缀条估），不直接按通长加进单重
+  { const mm = /^([2-4]\s*(?:[C\[\u3014]|槽钢|(?:WH|BH|HN|HW|HM|H|I)\d)[^+]*)\+\s*((?:2\s*)?[L∠]\s*\d+[xX×*]\d+(?:[xX×*]\d+)?)$/i.exec(t0.replace(/\s+/g, ''));
+    if (mm) { const main = parseSpec(mm[1]), lace = parseSpec1(mm[2].replace(/^2/, '')); if (main && lace) return Object.assign({}, main, { text: cleanText(raw).trim(), lace, hint: `组合构件：主材按 ${mm[1]} 通长算；${mm[2]} 是缀条，没有根数，列进“需要你评估”` }); } }
   if (/\+/.test(t0)) { const parts = t0.replace(/^(十字形?柱?|十字型柱)\s*[:：]?\s*(?=(?:WH|BH|H)\s*\d)/i, '').split('+').map(x => parseSpec1(x)); if (parts.length > 1 && parts.every(Boolean)) {
     const r = { kind: 'SUM', dims: { parts }, text: cleanText(raw).trim(), A: 0, wPerM: 0, sPerM: 0 }; for (const q of parts) { r.A += q.A; r.wPerM += q.wPerM; r.sPerM += q.sPerM; } return r; } }
   return parseSpec1(t0);

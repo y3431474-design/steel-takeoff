@@ -1,11 +1,12 @@
 import { reconcile, moveColumn } from './node-ledger.js';
-const RULES_VERSION = 'v66（2026-12-21）';
+const RULES_VERSION = 'v67（2026-12-21）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.8, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v67', '2026-12-21', '“需要你评估”清单（通用）：网站读不全、但能估出量的项不再直接不算，统一放到复核提示最前面和 Excel 提醒页最前面，默认不计入，勾“计入”后才计入，数量、长度可直接改；同一类的小项合成一条。包括：①平面上只有编号、量不到柱高的柱，按所在平面写的楼层/梁顶标高估柱高；②格构柱另一面缀条、平面比立面多出的根数、零件表里数不出块数的板件；③其余有规格、量不到长度的编号（请填长度）；④组合写法“2[25b+L75x6”（双槽钢+缀条）能读了：主材按双槽钢通长计入，缀条按两面斜缀条估、列入待评估。'],
   ['v66', '2026-12-21', '格构柱附件（GPT 第3轮复核，通用规则）：①格构柱详图的零件材料表没有数量列时，块数按立面里该零件编号出现的次数（剖切符号、材料表本身不算），肩梁、缀板、隔板、加劲板按“规格 × 单长 × 块数”计入，横缀条等其它角钢同样按编号数计入并和图上两肢间水平杆数核对；数不到编号的板件列待核；②斜缀条的图上根数和立面编号数两路核对，对不上提示；③量过板件的格构柱不再按比例估连接板；④根数以刚架立面逐榀柱位为准，平面多出的不自动补、列待核；⑤剔除写错的标高要求剩下至少 3 个标高、比例差 ≤1%；图名不在图框里时必须有这个编号的零件材料表才自动计量；⑥另一面缀条没有“双面”证据仍不计入。'],
   ['v65', '2026-12-21', '格构柱根数和容错（韶关17 验证，通用规则）：①格构柱编号标在刚架立面（XX详图）柱脚下的，按“立面里出现几次 = 每榀几根 × 该刚架榀数”算根数，和平面图标注数取大，两者不一致提示（韶关17 推出 315 根，和手算件数一致）；②格构柱立面里有一个标高文字写错（和同图其它标高不成比例）时去掉它再定比例并提示，不再整张放弃；③两肢可以不一样宽；④图名不在任何图框里时按同类图框的中位尺寸取范围；⑤完整性核对里格构柱的“待核”说明行不再当成漏算。'],
   ['v64', '2026-12-21', '格构柱和漏读写法（韶关16/17/19/20 暴露的问题，GPT 6.3 Astra 两轮复核，通用规则）：①格构柱（双肢柱）详图：图名只写“编号 + 比例”（GGZ1 1:200）也认；两肢之间有连续缀条（斜线一串）才判为双肢，肢截面取两肢旁的截面文字、下柱高取标高文字（和图上量的长度核对），两肢计入；缀条按图上一面画的根数 × 零件材料表单长计入，另一面缀条和缀板/肩梁板件块数图上看不出，列“待核”不计入；根数取平面图里这个编号标得最多的那张；②零件材料表（表头有“零件编号/零件规格”）里的规格不再当构件的截面（以前格构柱 GGZ 全被当成钢板）；③以“详/规格详/做法详…”开头的引注（“详17#地脚锚栓平面布置图”）不再当图名；④没有单独的柱脚/锚栓平面时，柱脚编号标在“柱网平面布置图”上的按柱脚平面数锚栓（韶关20 锚栓 0→54 t）；⑤热轧 HW/HM/HN 只写名义尺寸（HW150X150）按 GB/T 11263-2017 补厚度；没写 H 的四个数“500x250x10x14”按焊接 H 认，但列入“读图异常”，写明若是箱型的单重，请核对；⑥可信度：楼层面积超过占地 30% 时不再整项跳过，改按占地单查柱、檩条、支撑。'],
@@ -891,6 +892,21 @@ function build() {
         if (Lref) for (const e of es) { e.inc = false; e.st = 'dup'; e.remark = `剖面里只画了 ${id} 的一截（${e.len} mm），整根柱已按平面根数和同区域柱高计入，这里不重复计`; }
         S.rows.push({ key: `XC|${id}`, grp: r0.grp, id, tb: r0.tb, spec: r0.spec, specText: r0.specText, mat: r0.mat, len: Lref ? Lref.L : L, n: extra, tbd: !!Lref, tbdUnit: '根', tbdOff: '', pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true,
           remark: Lref ? `平面上标了 ${id} 共 ${extra} 根、量不到长度；剖面里只画了一截（${Lref.L0} mm 等，长短不一），不是整根柱。柱长按同区域按标高算出的柱（${Lref.ids.join('、')}）（截面高相近）的中位数 ${Lref.L} mm 估（可信度：中，请按立面核对）` : `平面上标了 ${id}、量不到长度：柱长按剖面/立面里画得最多的 ${L} mm${cnt.size > 1 ? `（剖面里还有 ${[...cnt.keys()].filter(x => x !== L).join('、')} mm 的，长度不一，请按位置核对）` : ''}；根数按平面数（同一部楼梯/平台各层平面标的同一编号当作同一批柱，按标得最多的那一层：${[...per].map(([k, n]) => k.replace(/\|$/, '') + ' ' + n + ' 根').join('、')}，共 ${Np} 根），扣掉剖面/立面里已画出、已计入的 ${Ns} 根（只按根数扣，没有逐根对位置），其余 ${extra} 根列为推算，请对照平面位置核对` }); } } }
+  // 需要你评估（v67）：平面上只有柱编号、量不到柱高的柱，按所在平面里写的楼层/梁顶标高估柱高，单列“需要你评估”，默认不计入，用户勾选才计入。
+  //   柱数：各层平面数从低到高，上一层还出现的那部分柱伸到上一层（上层数 ≤ 下层数时），其余到本层最高标高；柱底取钢柱柱底（没有就取基础顶输入，再没有按 0）
+  { const R = S.R, va = R._viewAt, TT = R._titles || [], TX = R._texts || [];
+    const lvRe = /(?:梁顶|板顶|楼面|结构|楼板)(?:面)?标高[为:：]?\s*(-?\d+(?:\.\d+)?)\s*m?/;
+    const lvMemo = new Map(), lvOf = g => { if (lvMemo.has(g)) return lvMemo.get(g); let v = null; const vl = (R.viewLevels || {})[g]; if (vl !== undefined) v = [vl];
+      else if (va) { const ts = TT.filter(t => t.text === g); const vs = []; for (const t of TX) { const m = lvRe.exec(t.text || ''); if (!m) continue; const tt = va(t.p); if (tt && ts.includes(tt)) vs.push(+m[1]); } if (vs.length) v = vs; }
+      lvMemo.set(g, v); return v; };
+    const base0 = (R.steelBase || {})[''] ?? (isFinite(parseFloat($('lvBase')?.value)) ? parseFloat($('lvBase').value) : 0);
+    const xs = S.rows.filter(r => r.st === 'x' && r.n > 0 && isColId(r.id) && r.spec && /平面|布置/.test(r.grp) && !/立面|剖面|柱脚|地脚|锚栓|基础|屋面/.test(r.grp));
+    for (const id of new Set(xs.map(r => r.id))) { const fl = xs.filter(r => r.id === id).map(r => { const v = lvOf(r.grp); return v ? { r, top: Math.max(...v), n: r.n } : null; }).filter(Boolean).sort((a, b) => a.top - b.top);
+      if (!fl.length) continue; const bands = []; for (let i = 0; i < fl.length; i++) { const up = fl[i + 1] && fl[i + 1].n <= fl[i].n ? fl[i + 1].n : 0, end = fl[i].n - up; if (end > 0) bands.push({ n: end, top: fl[i].top, g: fl[i].r.grp }); if (!fl[i + 1] || fl[i + 1].n > fl[i].n) break; }
+      for (const b of bands) { const len = Math.round((b.top - base0) * 1000); if (!(len > 1000 && len < 40000)) continue; const r0 = fl[0].r;
+        S.rows.push({ key: `EVAL|COLH|${id}|${b.top}`, grp: r0.grp, id, tb: r0.tb, spec: r0.spec, specText: r0.specText, mat: r0.mat, len, n: b.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: '钢柱',
+          evalItem: { unit: '根', what: `${id} 柱（${r0.specText}）`, why: `平面图上只标了编号，没画柱身、没写柱高，网站量不出长度`, how: `柱高按「${b.g}」里写的标高 ${b.top} m 减柱底 ${base0} m 估为 ${(len / 1000).toFixed(2)} m${fl.length > 1 ? `（各层平面：${fl.map(f => `${f.r.grp} ${f.n} 处`).join('、')}，上层还有的按伸到上层算）` : ''}` },
+          remark: `需要你评估：平面上只有编号、量不到柱高；柱高按所在平面写的标高估 ${(len / 1000).toFixed(2)} m，默认没计入，确认后勾选计入` }); } } }
   // 编号只是点标注、但同一张图里已按分区表/推断计入的，不再算“没找到构件线”
   // 只有按檩条分区表、范围标注、整跨编号推出来的同编号构件，才说明这个编号只是“点标注”；直接配上线的同编号构件不算（否则没配上的支撑编号会被悄悄藏掉）
   const incKey = new Set(S.rows.filter(r => r.inc && r.st !== 'x' && (/^I\|/.test(r.key) || (r.pieces || []).some(p => /^(bay|range|leader|same)$/.test(p.how || '')))).map(r => r.grp + '|' + r.id));
@@ -901,6 +917,12 @@ function build() {
   { const planInc = new Set(S.rows.filter(r => r.inc && !r.detail && r.st !== 'x').map(r => r.id));
     for (const r of S.rows) if (r.detail && /构件图|构件详图/.test(r.grp) && !/钢架|刚架|框架|轴/.test(r.grp) && r.inc && r.st !== 'x' && planInc.has(r.id) && r.id !== '未注明') { r.inc = false; r.st = 'dup'; r.remark = '构件详图中的同编号构件，已在布置图中按根数计入，不重复计'; } }
   for (const r of S.rows) if (r.st === 'x' && (r.detail || /未归属/.test(r.grp)) && incId.has(r.id)) { r.st = 'info'; r.remark = '详图/表格中的引用编号，该构件已在布置图中计入'; }
+  // 其余量不到长度、又有规格的编号：也列进“需要你评估”（长度空着，用户填了长度、勾选才计入），不悄悄丢掉
+  { const has = new Set(S.rows.filter(r => r.evalItem || (r.inc && r.st !== 'x')).map(r => r.id)); const by = new Map();
+    for (const r of S.rows) { if (r.st !== 'x' || !(r.n > 0) || !r.spec || !r.spec.wPerM || has.has(r.id) || r.id === '未注明') continue; const o = by.get(r.id); if (!o || r.n > o.n) by.set(r.id, r); }
+    for (const [id, r0] of by) S.rows.push({ key: `EVAL|NOLEN|${id}`, grp: r0.grp, id, tb: r0.tb, spec: r0.spec, specText: r0.specText, mat: r0.mat, len: 0, n: r0.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: r0.catFix,
+      evalItem: { unit: '根', what: `${id}（${r0.specText}）`, why: `「${r0.grp}」里只找到编号，没量到长度，也推不出长度`, how: '长度没法估，请填上长度再勾选计入（根数按标得最多的那张图）' },
+      remark: '需要你评估：量不到长度，填长度并勾选后才计入' }); }
   for (const r of S.rows) r.cat = r.catFix || defaultCat(r.id, r.tb, r.spec);
   // “4-8轴钢架详图”：一张详图代表 4~8 轴共 5 榀，数量乘榀数
   for (const r of S.rows) { const m = r.grp.match(/^(\d+)\s*[-~～]\s*(\d+)\s*轴.*(钢架|刚架|框架)/); if (m && r.n > 0 && r.id !== '未注明') { const k = Math.abs(+m[2] - +m[1]) + 1; if (k > 1 && k < 40) { r.n *= k; r.remark = (r.remark ? r.remark + '；' : '') + `本详图适用 ${m[1]}~${m[2]} 轴共 ${k} 榀，数量已乘 ${k}`; } } }
@@ -959,12 +981,14 @@ function build() {
     S.rows.push({ key: `LAT|${L.id}|limb`, grp, id: `${L.id}（格构柱下柱两肢）`, tb: null, spec: sp, specText: limbTxt, mat: '', len: L.limbs[0].len, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: n > 0, catFix: '钢柱', sumFix: '格构柱', lattice: true,
       remark: `详图「${L.title}」：两组竖向杆件（肢距 ${L.dLimb} mm）之间有连续缀条，判为双肢格构柱；肢截面 ${L.limbs.map(q => q.text).join(' / ')}；下柱高 ${L.limbs[0].len} mm（标高 ${L.bot} ~ ${L.top}${L.hNote ? '，' + L.hNote : ''}）；` +
         (n ? (L.nFrom === '刚架立面' ? `根数 ${n} 按刚架立面里标的 ${L.id}：${(L.nFrameBy || []).join('、')}` : `根数 ${n} 按「${L.nFrom}」里 ${L.id} 的标注数（各平面：${(L.nViews || []).slice(0, 4).join('、')}）`) + (L.nWarn ? `；⚠ ${L.nWarn}` : '') + '；上柱单肢在刚架立面里算，不在这里重复' : '平面图和刚架立面上都没数到这个编号，没计入，请核对根数') });
-    if (L.nExtra > 0) S.rows.push({ key: `LAT|${L.id}|extra`, grp, id: `${L.id} 平面多出的 ${L.nExtra} 根（待核）`, tb: null, spec: sp, specText: limbTxt, mat: '', len: L.limbs[0].len, n: L.nExtra, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', lattice: true,
+    if (L.nExtra > 0) S.rows.push({ key: `LAT|${L.id}|extra`, grp, id: `${L.id} 平面多出的 ${L.nExtra} 根（待评估）`, tb: null, spec: sp, specText: limbTxt, mat: '', len: L.limbs[0].len, n: L.nExtra, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: '钢柱', sumFix: '格构柱', lattice: true,
+      evalItem: { what: `${L.id} 格构柱多出的 ${L.nExtra} 根`, why: `平面图标了 ${L.nPlan} 处，刚架立面只数出 ${L.n} 根，多出的找不到对应柱位`, how: '按同型号两肢估（不含缀条、板件）' },
       remark: `平面图标了 ${L.nPlan} 处 ${L.id}，刚架立面逐榀只数出 ${L.n} 根；多出的找不到对应的刚架柱位，没计入，确认后按上一行补` });
     const lc = L.lacing; if (lc && lc.n) { const lsp = lc.spec || null;
       S.rows.push({ key: `LAT|${L.id}|lace`, grp, id: `${L.id} 缀条（图上一面）`, tb: null, spec: lsp, specText: lc.text || '', mat: '', len: lc.len, n: n * lc.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n && lsp ? 'ok' : 'info', inc: !!(n && lsp), catFix: '钢柱', sumFix: '格构柱', lattice: true,
         remark: `详图里两肢之间画了 ${lc.n} 根斜缀条（一面）${L.lacNEl ? (Math.abs(L.lacNEl - lc.n) <= 1 ? `，和立面里缀条编号数 ${L.lacNEl} 对得上` : `，⚠ 立面里缀条编号出现 ${L.lacNEl} 次，和图上根数对不上，按图上根数`) : ''}；${lsp ? `规格、单长取零件材料表 ${lc.text} 长 ${lc.len}` : '材料表里没找到缀条角钢，规格待核'}${lc.gLen ? `（图上量约 ${lc.gLen}）` : ''}` });
-      S.rows.push({ key: `LAT|${L.id}|lace2`, grp, id: `${L.id} 缀条另一面（待核）`, tb: null, spec: lsp, specText: lc.text || '', mat: '', len: lc.len, n: n * lc.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', sumFix: '格构柱', lattice: true,
+      S.rows.push({ key: `LAT|${L.id}|lace2`, grp, id: `${L.id} 缀条另一面（待评估）`, tb: null, spec: lsp, specText: lc.text || '', mat: '', len: lc.len, n: n * lc.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: lsp && n ? 'ok' : 'info', inc: false, catFix: '钢柱', sumFix: '格构柱', lattice: true,
+        evalItem: lsp && n ? { group: '格构柱另一面缀条', what: `${L.id} 另一面缀条 ${n * lc.n} 根（${lc.text}）`, why: '格构柱两个侧面通常都有缀条，但详图只画了一面，看不出另一面', how: `按画出的那一面同样根数、同规格估（${n} 根柱 × ${lc.n} 根）` } : null,
         remark: '双肢柱两个侧面通常都有缀条，但立面只画了一面、图上看不出另一面，没计入；确认后可按上一行同样根数补' }); }
     // 板件（肩梁、缀板、隔板、加劲板）：零件材料表给规格和单长，块数取立面里该零件编号圈出现的次数；数不到的列待核
     const plC = (L.plates || []).filter(q => q.nEl > 0), plU = (L.plates || []).filter(q => !(q.nEl > 0));
@@ -973,12 +997,20 @@ function build() {
       S.rows.push({ key: `LAT|${L.id}|plc`, grp, id: `${L.id} 肩梁/缀板/加劲板（按详图编号数块）`, tb: null, spec: sp, specText: sp.text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: n > 0, catFix: '钢柱', sumFix: '格构柱', lattice: true,
         remark: `零件材料表给规格、单长，块数按立面里零件编号出现的次数（剖切符号、材料表不算）：${list.join('；')}；每根约 ${kg.toFixed(1)} kg` });
       const lr = S.rows.find(r => r.key === `LAT|${L.id}|limb`); if (lr) lr.latMeasured = true; }
-    if (plU.length) S.rows.push({ key: `LAT|${L.id}|pl`, grp, id: `${L.id} 板件（立面里没数到块数，待核）`, tb: null, spec: null, specText: '', mat: '', len: null, n: 0, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'info', inc: false, catFix: '钢柱', lattice: true,
-      remark: `零件材料表里有、立面里没找到编号的板件（可能只在剖面/柱脚详图里，没计入）：${plU.map(q => `${q.no ? q.no + '号 ' : ''}${q.text} 长${q.len}（单块 ${q.kg} kg）`).join('；')}` });
+    if (plU.length) { const kgU = plU.reduce((a, q) => a + q.kg, 0), spU = { kind: 'SUM', dims: { parts: [] }, text: `${L.id}未数到块数的板件：${plU.map(q => q.text).slice(0, 2).join('，')}${plU.length > 2 ? ' 等' : ''}`, A: 0, wPerM: kgU, sPerM: 0 };
+     S.rows.push({ key: `LAT|${L.id}|pl`, grp, id: `${L.id} 板件（立面里没数到块数，待评估）`, tb: null, spec: spU, specText: spU.text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: false, catFix: '钢柱', sumFix: '格构柱', lattice: true,
+      evalItem: n ? { group: '格构柱零件表里数不出块数的板件', what: `${L.id} 零件表里另外 ${plU.length} 种板件`, why: '零件表里有规格和长度，但立面图上找不到它们的编号，数不出块数', how: `按每根柱各 1 块估（每根约 ${kgU.toFixed(0)} kg）` } : null,
+      remark: `零件材料表里有、立面里没找到编号的板件（可能只在剖面/柱脚详图里，没计入）：${plU.map(q => `${q.no ? q.no + '号 ' : ''}${q.text} 长${q.len}（单块 ${q.kg} kg）`).join('；')}` }); }
     // 其它角钢（横缀条、附加缀条）：文字路 = 立面编号数，图形路 = 两肢间水平杆数；横缀条两者不一致时提示
     for (const a of (L.angles || [])) { if (!(a.nEl > 0)) continue; const hz = Math.abs(a.nEl - (L.nHoriz || 0)) <= 1;
       S.rows.push({ key: `LAT|${L.id}|ang|${a.no}`, grp, id: `${L.id} 横缀条/附加角钢（${a.no}号）`, tb: null, spec: a.spec, specText: a.text, mat: '', len: a.len, n: n * a.nEl, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: n ? 'ok' : 'info', inc: n > 0, catFix: '钢柱', sumFix: '格构柱', lattice: true,
         remark: `零件材料表 ${a.no}号 ${a.text} 长 ${a.len}，立面里编号出现 ${a.nEl} 次（一面）；两肢间水平杆图上画了 ${L.nHoriz || 0} 根${hz ? '，两路对得上' : '，⚠ 和编号数对不上（可能是斜向附加杆或编号只标了一部分），请核对'}` }); } }
+  // 组合构件（“2[25b+L75x6”）的缀条角钢：规格里写了、但没有根数和长度，按“两面斜缀条、每米构件约 1.25 m 缀条/面”估，列进“需要你评估”
+  { const by = new Map(); for (const r of S.rows) { const lc = r.spec?.lace; if (!lc || !r.inc || !(r.len > 0) || !(r.n > 0)) continue; const o = by.get(r.id) || by.set(r.id, { r, m: 0, n: 0 }).get(r.id); o.m += r.len * r.n / 1000; o.n += r.n; }
+    for (const [id, o] of by) { const lc = o.r.spec.lace, len = Math.round(o.m / o.n * 2.5 * 1000);
+      S.rows.push({ key: `EVAL|LACE|${id}`, grp: o.r.grp, id: `${id} 缀条 ${lc.text}（待评估）`, tb: null, spec: lc, specText: lc.text, mat: o.r.mat, len, n: o.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: o.r.catFix || o.r.cat,
+        evalItem: { what: `${id} 的缀条 ${lc.text}（${o.n} 根构件，共 ${o.m.toFixed(0)} m）`, why: `构件表写的是组合构件“${o.r.specText}”，主材已按通长算，缀条角钢没写根数和长度`, how: `按两个面都有斜缀条、每米构件每面约 1.25 m 缀条估（每根构件约 ${(len / 1000).toFixed(1)} m 角钢）；有详图的请按详图改长度` },
+        remark: '需要你评估：组合构件的缀条，按两面斜缀条估，默认没计入' }); } }
   // 刚架梁柱节点按节点详图逐块量（端板、端板加劲肋）：每个节点一行，个数 = 刚架立面里这个节点的索引数 × 榀数；
   //   推算的（块数按常用构造、立面里没找到侧面的）另起一行；刚架梁、刚架柱的节点板比例里扣掉这部分（见节点核销）
   for (const nd of (R.frameNodes?.nodes || [])) { if (!nd.uses) continue;
@@ -1824,6 +1856,31 @@ function selfCheck() {
   // 红灯在前、提示居中、通过的放最后：真正的问题不被一长串提示淹没
   const ord = { bad: 0, mid: 1, ok: 2 }; return out.map((o, i) => [o, i]).sort((a, b) => (ord[a[0][0]] ?? 1) - (ord[b[0][0]] ?? 1) || a[1] - b[1]).map(a => a[0]);
 }
+// 需要你评估（v67）：网站读不懂、按同类或标高估了量但默认不计入的项。只列吨位最大的几项，大白话说明；勾选“计入”或改数量/长度后，总量和 Excel 跟着变
+// 同一类的小项（各格构柱的另一面缀条等）合成一条，一个勾选框管一组，免得清单太长
+function evalItems() { const one = S.rows.filter(r => r.evalItem).map(r => { const c = calc(r); return { r, w: (isNaN(c.W) ? 0 : c.W) }; }), out = [], g = new Map();
+  for (const o of one) { const k = o.r.evalItem.group; if (!k) { out.push({ r: o.r, w: o.w, rs: [o.r] }); continue; } let e = g.get(k);
+    if (!e) { e = { w: 0, rs: [], g: k }; g.set(k, e); out.push(e); } e.w += o.w; e.rs.push(o.r); }
+  for (const e of g.values()) { const rs = e.rs, all = rs.every(r => r.inc); e.r = { key: 'G|' + e.g, inc: all, len: 1, n: rs.length, spec: { kind: 'SUM' }, group: true,
+      evalItem: { what: `${e.g}（${rs.length} 种）`, why: rs[0].evalItem.why, how: `${rs[0].evalItem.how.replace(/（.*?）/, '')}；包括：${rs.slice(0, 6).map(r => r.evalItem.what).join('、')}${rs.length > 6 ? ` 等 ${rs.length} 项` : ''}` } }; }
+  return out.sort((a, b) => b.w - a.w); }
+function renderEval() { const el = $('evalBox'); if (!el) return; const it = evalItems(); const fl = $('tbdFlag');
+  if (!it.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const off = it.filter(o => !o.r.inc), wOff = off.reduce((a, o) => a + o.w, 0), top = it.slice(0, 6), rest = it.slice(6);
+  const line = o => { const r = o.r, e = r.evalItem, k = esc(r.key); if (r.group) return `<tr><td><label class="on"><input type="checkbox" data-evg="${esc(r.key)}" ${r.inc ? 'checked' : ''}> 计入</label></td><td><b>${esc(e.what)}</b><div class="why">为什么没直接算：${esc(e.why)}</div><div class="why">网站的估法：${esc(e.how)}</div></td><td style="white-space:nowrap">约 <b>${fmt(o.w / 1000, 1)} t</b><div class="why">（明细在工程量清单里逐条可改）</div></td></tr>`;
+    return `<tr><td><label class="on"><input type="checkbox" data-ev="${k}" ${r.inc ? 'checked' : ''}> 计入</label></td><td><b>${esc(e.what)}${e.unit ? ` ${r.n} ${e.unit}` : ''}</b><div class="why">为什么没直接算：${esc(e.why)}</div><div class="why">网站的估法：${esc(e.how)}</div></td>` +
+      `<td style="white-space:nowrap">${r.len === 0 ? '<b>请填长度</b>' : `约 <b>${fmt(o.w / 1000, 1)} t</b>`}<div class="why">数量 <input type="number" min="0" data-evn="${k}" value="${r.n}">${r.spec?.kind === 'SUM' ? '' : ` 长度 <input type="number" min="0" step="10" data-evl="${k}" value="${r.len || 0}"> mm`}</div></td></tr>`; };
+  el.hidden = false;
+  el.innerHTML = `<h2>需要你评估：${it.length} 项网站读不全${off.length ? `，${off.length} 项还没计入总量${wOff > 0 ? `（能估的约 ${fmt(wOff / 1000, 1)} t）` : '（要你填长度）'}` : '，都已计入'}</h2>` +
+    `<p class="why">看一下每项的估法，觉得对就勾“计入”；数量、长度不对可以直接改，总重和导出的 Excel 会跟着变。</p>` +
+    `<table>${top.map(line).join('')}</table>` + (rest.length ? `<details><summary>其余 ${rest.length} 项（吨位较小）</summary><table>${rest.map(line).join('')}</table></details>` : '');
+  if (fl) { fl.hidden = !off.length; fl.textContent = off.length ? `${off.length} 项需要你评估` : ''; }
+  const save = (key, o) => { S.over.set(key, Object.assign({}, S.over.get(key) || {}, o)); build(); };
+  el.querySelectorAll('[data-ev]').forEach(x => x.addEventListener('change', () => save(x.dataset.ev, { inc: x.checked })));
+  el.querySelectorAll('[data-evg]').forEach(x => x.addEventListener('change', () => { const o = it.find(q => q.r.key === x.dataset.evg); if (!o) return; for (const r of o.rs) S.over.set(r.key, Object.assign({}, S.over.get(r.key) || {}, { inc: x.checked })); build(); }));
+  el.querySelectorAll('[data-evn]').forEach(x => x.addEventListener('change', () => save(x.dataset.evn, { n: Math.max(0, Math.round(+x.value || 0)) })));
+  el.querySelectorAll('[data-evl]').forEach(x => x.addEventListener('change', () => save(x.dataset.evl, { len: Math.max(0, Math.round(+x.value || 0)) })));
+}
 function renderSide(fillPass = false) {
   fillPass = fillPass === true;
   if (!fillPass) { S.rows = S.rows.filter(r => !r.guardFill); S.guardFilled = []; } // 估算补差行每次重新判断
@@ -1878,6 +1935,7 @@ function renderSide(fillPass = false) {
         (yes.length ? `<table>${yes.map(([id, q, w, why]) => `<tr><td><span class="tag">待确定·已计入</span></td><td><b>${esc(id)}</b></td><td>${esc(q)}</td><td><b>${fmt(w / 1000, 2)} t</b></td><td style="color:#555">${esc(why)}</td></tr>`).join('')}</table>` : '') +
         (no.length ? `<table>${no.map(([id, why]) => `<tr><td><span class="tag no">没计入</span></td><td><b>${esc(id)}</b></td><td colspan="3">${esc(why)}</td></tr>`).join('')}</table>` : '') +
         `<p>其他按规则推算的量（柱高、分区檩条、连接板比例等）共 ${fmt(other / 1000, 2)} t，也已计入，明细见下面“推算项”。</p>`; } } }
+  renderEval();
   S.bench = bench(W, S.R.footprint); renderBench();
   // 可信度自检（结构常识：各系统单方用钢量、梁柱比、吊车梁每米重、刚架完整、去重删光），按“可能差多少 t”排序放在最前面
   S.guardErr = null;
@@ -2109,6 +2167,10 @@ $('xlsx').onclick = async () => {
   const ws2 = X.utils.aoa_to_sheet(s2); ws2['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 26 }, { wch: 12 }, { wch: 14 }, { wch: 16 }];
   // 提醒：出结果前请先看
   const s0 = [['出结果前请先看：下面是需要核对的地方。总重已经把推算的量全部计入；有不对的地方请告诉我改。'], []];
+  { const it = evalItems(); if (it.length) { const off = it.filter(o => !o.r.inc);
+    s0.push([`★ 需要你评估：${it.length} 项网站读不全${off.length ? `，${off.length} 项没计入总量（${off.some(o => o.w > 0) ? `能估的约 ${(off.reduce((a, o) => a + o.w, 0) / 1000).toFixed(1)} t` : '都要你填长度'}；在网页“复核提示”最前面勾选“计入”后才计入）` : '，都已勾选计入'}`]);
+    for (const o of it) s0.push([`${o.r.inc ? '【已计入】' : '【没计入】'}${o.r.evalItem.what}${o.r.evalItem.unit ? ` ${o.r.n} ${o.r.evalItem.unit}` : ''}，${o.r.len === 0 ? '长度待填' : `约 ${(o.w / 1000).toFixed(1)} t`}。为什么没直接算：${o.r.evalItem.why}。网站的估法：${o.r.evalItem.how}`]);
+    s0.push([]); } }
   if (S.cov) { const c = S.cov, sm = c.summary;
     if (c.bad.length) { s0.push([`✗✗ 图纸全覆盖核对：有 ${c.bad.length} 处图纸可能没读到（${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍；每张图的去向见“图纸清单”页）`]); for (const t of c.bad) s0.push(['✗ ' + t]); }
     else s0.push([`✓ 图纸全覆盖核对：${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍，没有发现有构件却没读到的图（每张图的去向见“图纸清单”页）`]);

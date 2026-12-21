@@ -258,6 +258,7 @@ th { position:sticky; top:0; z-index:2; color:var(--muted); background:var(--sub
 .tag.q { background:var(--yellow-bg); color:var(--yellow) }
 .tag.x,.tbdbox .tag { background:var(--red-bg); color:var(--red) }
 .tag.no,.tbdbox .tag.no { background:var(--group); color:var(--muted) }
+.evalbox table { width:100%; border-collapse:collapse } .evalbox td:first-child { width:5.5em } .evalbox input[type=checkbox] { width:18px; height:18px; margin:0 4px 0 0; vertical-align:middle } .evalbox label.on { display:inline-flex; align-items:center } .evalbox td { vertical-align:top; padding:6px 4px } .evalbox .why { color:var(--muted); font-size:.92em } .evalbox input[type=number] { width:6em } .evalbox label.on { white-space:nowrap; font-weight:600 }
 #tb td[colspan="12"] { padding:44px 20px; font-size:14px; text-align:center; color:var(--muted); border-bottom:0 }
 #tb .start { display:grid; justify-items:center; gap:8px; padding:4px }
 .start .ico { color:var(--muted); width:34px; height:34px; stroke-width:1.4 }
@@ -657,6 +658,7 @@ dialog h2 { font-size:17px }
       <div class="reading">
         <div id="guard" class="benchbox" hidden></div>
         <div id="bench" class="benchbox" hidden></div>
+        <div id="evalBox" class="tbdbox evalbox" hidden></div>
         <div id="tbd" class="tbdbox" hidden></div>
         <section id="alertSection">
           <h2>图纸覆盖与计量提醒</h2>
