@@ -16,10 +16,10 @@ export function renderVerify(d) {
   $('vfBody').hidden = false;
   const p = x => Math.round(100 * x / Math.max(1, V.total)), n = lv => V.items.filter(o => o.lv === lv).length, nb = n('bad') + n('warn');
   const cls = { bad: 'bad', warn: 'mid', ok: 'ok' }[V.lv], who = d.label ? `「${d.label}」` : '';
-  const big = V.lv === 'bad' ? `✗ ${who}总量先别用，图纸和清单没对上` : V.lv === 'warn' ? `! ${who}大体对得上，有 ${nb} 类请您看一眼` : `✓ ${who}图纸和清单对得上，没发现漏算`;
+  const big = V.lv === 'bad' ? `✗ ${who}总量先别用，图纸和清单没对上` : V.lv === 'warn' ? `! ${who}大体对得上，有 ${nb} 类请您看一眼` : `✓ ${who}图纸和清单对得上，没发现成批漏算`;
   el.innerHTML = `<div class="vfsum ${cls}"><b>${esc(big)}</b>` + (V.why.length ? `<ul>${V.why.slice(0, 5).map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '') +
-    `<p>总重 ${t1(V.total)} 吨里，<b>${p(V.okKg)}%</b> 对上了${p(V.total - V.okKg - V.skKg) > 0 ? `，<b>${p(V.total - V.okKg - V.skKg)}%</b> 要看一眼` : ''}，<b>${p(V.skKg)}%</b> 图上没有第二处可以对。${V.missKg > 0.003 * V.total ? `估计少算了约 ${t1(V.missKg)} 吨。` : ''}</p>
-    <p class="note">点左边一行，右边就是原图上的位置。这一页只能查漏算和重复算，查不出截面、长度读错，也不保证吨数一点不差。</p></div>` +
+    `<p>总重 ${t1(V.total)} 吨里，<b>${p(V.okKg)}%</b> 对上了${p(V.total - V.okKg - V.skKg) > 0 ? `，<b>${p(V.total - V.okKg - V.skKg)}%</b> 要看一眼` : ''}，<b>${p(V.skKg)}%</b> 图上没有第二处可以对。${V.missKg > 0.003 * V.total ? `估计少算了约 ${t1(V.missKg)} 吨。` : ''}${V.gapKg > 100 ? `对上的里面还有零星没盖住的，合计约 ${t1(V.gapKg)} 吨（${(100 * V.gapKg / Math.max(1, V.total)).toFixed(1)}%），各行都在放行线以内，点开能看到红线。` : ''}${V.fillKg > 0 ? `对上的里面有约 ${t1(V.fillKg)} 吨图上没写编号，是您点“补上”按旁边同类推算的，不是图上写明的。` : ''}</p>
+    <p class="note">点左边一行，右边就是原图上的位置。这一页只能查漏算和重复算，查不出截面、长度读错，也不保证吨数一点不差；那些疑点在“复核提示”里。各行吨数不含连接板、柱脚板，它们单独列在下面，所以会比“分类汇总”小一点。</p></div>` +
     (d.notes || []).map(([lv, t]) => `<p class="vfnote ${lv === 'bad' ? 'bad' : lv === 'mid' ? 'mid' : ''}">${esc(t)}</p>`).join('');
   const order = { bad: 0, warn: 1, ok: 2, skip: 3 }, its = V.items.map((o, i) => [o, i]).sort((a, b) => order[a[0].lv] - order[b[0].lv] || a[1] - b[1]);
   const tr = ([o, i]) => `<tr data-k="${i}" class="${LV[o.lv][2]}" tabindex="0"><td><b>${esc(o.k)}</b><small>${o.kg > 0 ? t1(o.kg) + ' 吨' : ''}</small></td><td>${esc(o.want || '—')}</td><td>${esc(o.got || '—')}</td><td><span class="vft">${LV[o.lv][0]} ${LV[o.lv][1]}</span></td><td>${esc(o.say)}</td></tr>`;

@@ -37,7 +37,9 @@ export function annotateAttachments(rows, R, classOf) {
     const cp = (R.siteCopies || []).find(c => c.foot === det.id), cpRow = cp && rows.find(r => r.inc && cp.titles.includes(r.grp) && isColClass(classOf(r))), cpCls = cpRow && classOf(cpRow);
     for (const u of det.locations || []) { if (cpCls) { add(cpCls); continue; } const cols = u.frame && G.get(nid(u.frame)); if (!cols) { un++; continue; }
       const hit = cols.find(c => c.grid && c.grid === u.grid); if (hit) { add(hit.cls); continue; }
-      const rest = cols.filter(c => !c.grid && (!c.only || c.only.includes(String(u.axis)))), cs = new Set(rest.map(c => c.cls)); if (cs.size === 1) add([...cs][0]); else un++; }
+      const rest = cols.filter(c => !c.grid && (!c.only || c.only.includes(String(u.axis)))), cs = new Set(rest.map(c => c.cls)); if (cs.size === 1) { add([...cs][0]); continue; }
+      // 抗风柱站在 1/B、2/C 这种分轴线上，立面里没有这个轴号，剩下的柱又不止一类：同一根数字轴上这种柱脚有几个，就看哪一类柱正好剩几根
+      const n = det.locations.filter(v => v.frame === u.frame && v.axis === u.axis && !cols.some(c => c.grid && c.grid === v.grid)).length, fit = [...cs].filter(k => rest.filter(c => c.cls === k).length === n); if (n > 1 && fit.length === 1) add(fit[0]); else un++; }
     // 没对上柱位的：跟同编号里对上的多数走；一个都没对上就归到最重的那一类
     un += Math.max(0, (det.bases || 0) - (det.locations || []).length); const none = !cnt.size, top = [...cnt].sort((a, b) => b[1] - a[1])[0]?.[0] || main; if (un) cnt.set(top, (cnt.get(top) || 0) + un);
     const o = { cs: [...cnt].sort((a, b) => b[1] - a[1]), none }; memo.set(det, o); return o; };

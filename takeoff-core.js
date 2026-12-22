@@ -5083,7 +5083,23 @@ export function analyze(db, opt = {}) {
       nd.miss.join('、')+'。只核销已列明细，未覆盖部分保持推算。');
   }
   for(const reason of new Set(frameNodes.miss))audit.issue('节点索引待核',null,'',reason);
-  const roofYC = (() => {
+  // 说明里的标志认不出、或刚架详图里没画那种小线时：刚架立面上把隅撑画成一排小三角（图层名写着“隅撑”），一处两个挨着的是一道梁左右两根
+  const roofYCTri = () => {
+    const box = new Map(); for (const f of frameParts) { const id = nidF(f.frame), k = id + '|' + f.sheet + '|' + (f.title?.text || ''), b = box.get(k) || box.set(k, { id, sh: f.sheet, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, pts: [] }).get(k);
+      for (const g of f.geom || []) { b.x0 = Math.min(b.x0, g[0], g[2]); b.x1 = Math.max(b.x1, g[0], g[2]); b.y0 = Math.min(b.y0, g[1], g[3]); b.y1 = Math.max(b.y1, g[1], g[3]); } }
+    const bs = [...box.values()].filter(b => b.x1 - b.x0 > 5000), seen = new Set();
+    for (const g of lines) { if (!/隅撑/.test(g.layer || '') || g.pts.length !== 3 && !(g.pts.length === 4 && dist(g.pts[0], g.pts[3]) < 1)) continue; const L = Math.max(dist(g.pts[0], g.pts[1]), dist(g.pts[1], g.pts[2])); if (L < 30 || L > 800) continue;
+      const p = g.pts[0], k = Math.round(p[0] / 10) + ',' + Math.round(p[1] / 10); if (seen.has(k)) continue; seen.add(k);
+      const b = bs.find(b => p[0] > b.x0 - 1000 && p[0] < b.x1 + 1000 && p[1] > b.y0 - 1000 && p[1] < b.y1 + 2000 && sheetOf(p) === b.sh); if (b) b.pts.push({ p, L }); }
+    const per = new Map(); let two = 0, all = 0;
+    for (const b of bs) { if (b.pts.length < 6) continue; b.pts.sort((u, v) => u.p[0] - v.p[0]); const used = new Set(); let m = 0;
+      b.pts.forEach((u, i) => { if (used.has(i)) return; m++; for (let j = i + 1; j < b.pts.length && b.pts[j].p[0] - u.p[0] < 2.5 * u.L; j++) if (!used.has(j) && dist(u.p, b.pts[j].p) < 2.5 * u.L) { used.add(j); two++; break; } });
+      all += m; per.set(b.id, Math.max(per.get(b.id) || 0, m)); }
+    const rows = Object.entries(frameCnt).map(([id, n]) => ({ id, n, m: per.get(nidF(id)) || 0 })), nF = rows.reduce((a, r) => a + r.n, 0), nM = rows.reduce((a, r) => a + (r.m ? r.n : 0), 0);
+    if (!nM || nM < 0.5 * nF) return null; // 只有个别立面画了，不拿它推全部
+    for (const r of rows) r.own = r.m; const n = rows.reduce((a, r) => a + r.n * r.m, 0) * 2;
+    return { note: '', tri: true, two: two >= 0.9 * all, n, nLow: n, nAx: 0, nF, k: 1, rows, spec: null, specWhy: '' }; };
+  const roofYC0 = (() => {
     const note = texts.find(t => /标有\s*[“"‘']\s*[”"’']?.{0,6}(标志|符号|记号).{0,30}隅撑/.test(t.text || '') && !/墙/.test(t.text)); if (!note) return null;
     const h = note.h || 300, x0 = note.p[0], x1 = note.p[0] + (note.text.length + 2) * h, y0 = note.p[1] - 0.5 * h, y1 = note.p[1] + 1.5 * h;
     const gl = []; for (const g of lines) { if (g.pts.length !== 2) continue; const [a, b] = g.pts, L = dist(a, b); if (L < 0.1 * h || L > 1.5 * h) continue;
@@ -5110,6 +5126,7 @@ export function analyze(db, opt = {}) {
     const nd = texts.filter(t => /隅撑.{0,6}节点/.test(t.text || ''));
     let spec = null; for (const t of nd) { const c = texts.filter(u => /^L\s*\d{2,3}\s*[xX×*]\s*\d{1,2}$/.test((u.text || '').trim()) && dist(u.p, t.p) < 25 * (t.h || 500)).sort((a, b) => dist(a.p, t.p) - dist(b.p, t.p))[0]; if (c) { const sp = parseSpec(c.text.replace(/\s/g, '')); if (sp?.wPerM) { spec = sp; break; } } }
     return { note: note.text.trim(), glyph: Math.round(G.L), n, nLow, nAx, nF, k: +k.toFixed(3), rows, spec, specWhy: spec ? `“${nd[0].text.trim()}”里的 ${spec.text}` : '' }; })();
+  const roofYC = roofYC0?.n > 0 ? roofYC0 : roofYCTri() || roofYC0;
   // 吊车牛腿：“吊车梁,牛腿,柱连接节点图”这类详图里，牛腿截面写“H550x350X12X20”。详图比例从牛腿上下翼缘两条横线的间距 ÷ 截面高定，
   //   牛腿长 = 同一对横线（上下翼缘）里最长的一段 ÷ 比例；每张详图里同长的几对 = 这根柱上的牛腿个数（单侧 1、中柱两侧 2）；
   //   加劲板按详图里写的“-14x165 双面设置”这类，每块高 = 截面高 − 两个翼缘厚，双面 ×2，按每张详图的牛腿个数摊
