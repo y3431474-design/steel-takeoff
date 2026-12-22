@@ -1868,12 +1868,12 @@ function sumCat0(r) {
 }
 // 每行构件的材质和依据（只认图上写的，见 material.js）
 function assignMaterials() {
-  const M = S.matInfo = buildMaterials({ R: S.R }), bySpec = new Map();
+  const M = S.matInfo = buildMaterials({ R: S.R }), bySpec = new Map(); S.matOdd = new Map();
   for (const t of S.R.matTexts || []) { if (!t.sp) continue; const g = gradesIn(t.s)[0]; if (g) (bySpec.get(t.sp) || bySpec.set(t.sp, new Set()).get(t.sp)).add(M.full(g)); }
   for (const r of S.rows) { const std = standardCategory(sumCat(r)), gs = /^(?:CRANE|PLATR?|AW|STR)\|/.test(r.key || ''), own = gs ? null : gradesIn(r.anchorMat || r.mat)[0], tb = gradesIn(r.tb?.mat)[0], sp = gradesIn((r.specText || '') + ' ' + (r.frameMembers?.[0]?.text || ''))[0], bs = bySpec.get(r.spec?.text);
     let g = '', src = ''; if (own) { g = own; src = r.anchorMat ? '锚栓说明里写的' : r.tb?.matCell ? '构件表同一行的材质栏' : '构件表或编号旁写的'; } else if (tb) { g = tb; src = r.tb.matCell ? '构件表同一行的材质栏' : '构件表写的'; } else if (sp) { g = sp; src = '截面文字后面写的'; } else if (bs?.size === 1) { g = [...bs][0]; src = '图上同一截面旁边写的'; }
     else { const n = M.byNote(std, r.grp); if (n) { g = n.g; src = n.src; } }
-    if (g) r.matO = { g: M.full(g), src }; else { const u = usualGrade(std); r.matO = { g: NOMAT, src: (gs ? '这一行是推算的，图上没写材质' : '图上没写') + (u ? `；手算稿里这一类都用 ${u}，仅供参考` : '') }; } }
+    if (g) { const G = M.full(g), odd = !/^Q(?:195|215|235|275|345|355|390|420|460|500|550|690)/.test(G); r.matO = { g: G, src: src + (odd ? `；没有 ${G} 这个牌号，多半是写错了（如 Q355B 写成 Q335B），请核对` : '') }; if (odd) S.matOdd.set(G, (S.matOdd.get(G) || 0) + (r.inc ? 1 : 0)); } else { const u = usualGrade(std); r.matO = { g: NOMAT, src: (gs ? '这一行是推算的，图上没写材质' : '图上没写') + (u ? `；手算稿里这一类都用 ${u}，仅供参考` : '') }; } }
 }
 const matOf = r => r.matO?.g || NOMAT;
 // 按规则估的柱脚锚栓：图上写了锚栓材质才写牌号
@@ -2317,7 +2317,7 @@ function renderSide(fillPass = false) {
     if (add) { assignMaterials(); S._vfOn = true; try { renderTable(); return renderSide(true); } finally { S._vfOn = false; } } }
   renderVerify({ verify: S.verify, err: S.verifyErr, F: S.R.evidenceInput?.F, label: S.multi ? S.multi.list[S.multi.cur].label : '', notes: [], weight: r => { const w = calc(r).W; return isNaN(w) ? 0 : w; },
     onFill: (k, on) => { S.vfill ??= new Set(); if (on) S.vfill.add(k); else { S.vfill.delete(k); S.rows = S.rows.filter(r => r.vfill !== k); } renderTable(); renderSide(); draw(); } });
-  S.checks = selfCheck().concat(compositionAlerts(buckets));
+  S.checks = selfCheck().concat(compositionAlerts(buckets), [...(S.matOdd || [])].filter(x => x[1]).map(([g, n]) => ['mid', `图上有 ${n} 行构件的材质写的是 ${g}，没有这个牌号，多半是写错了（如 Q355B 写成 Q335B），汇总里先照图上写的列，请核对`]));
   const diffN=S.evidence.checks.filter(r=>!/^(数量相符|位置已配|跨数相符|已核下段高度)$/.test(r.state)).length;
   S.regression70={version:RULES_VERSION,kg:W,drawn:Wok,estimated:Wq+Wr,rules:ruleKg,pending:{...S.pending},classes:Object.fromEntries(buckets),byClass:S.classReview,alerts:diffN,studs,bolts};
   for(const [id,q] of S.evidence.conflicts)S.checks.unshift(['bad',id+' '+q+'。见尺寸依据。']);

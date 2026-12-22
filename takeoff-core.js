@@ -838,7 +838,9 @@ function frameBracesOf(segs, labels, k, usedIds, dbg = null) {
 // ---------- 主流程 ----------
 export function analyze(db, opt = {}) {
   const o = Object.assign({ minSeg: 300, gapTol: 30, angTol: 0.14, perpFactor: 3.0, maxExt: 1200 }, opt);
-  const F = db && db.__F ? db.__F : flatten(db); // __F：调试时直接传展开好的图元
+  let F = db && db.__F ? db.__F : flatten(db); // __F：调试时直接传展开好的图元
+  // 同一个字在同一个位置叠着写了两遍（复制时没删干净）：只算一个，不然柱脚、支撑这类按编号数的会多数一遍
+  { const seen = new Set(), dup = new Set(); for (const g of F) if (g.kind === 'text' && g.p) { const k = (g.text || '').trim() + '|' + Math.round(g.p[0] / 5) + '|' + Math.round(g.p[1] / 5) + '|' + Math.round((g.rot || 0) * 50) + '|' + Math.round(g.h || 0); if (seen.has(k)) dup.add(g); else seen.add(k); } if (dup.size) F = F.filter(g => !dup.has(g)); }
   // JSON 不能保存 Set。新快照可存索引数组，老快照的 {} 无法还原弧段。
   let lostArcs = 0;
   if (db?.__F) for (const g of F) if (g.arcSeg && typeof g.arcSeg.has !== 'function') {
@@ -4314,8 +4316,10 @@ export function analyze(db, opt = {}) {
           const re = new RegExp('[（(]\\s*' + v.raw.replace(/[-－_]/g, '[-－_]?').replace(/\s+/g, '\\s*') + '\\s*[)）]');
           // 也认不带括号、单独一行写在详图编号正下方的“ZJ-6”（“ZJ-2”下面一行“ZJ-6”= 两种柱脚共用这张详图）
           const reBare = new RegExp('^\\s*' + v.raw.replace(/[-－_]/g, '[-－_]?').replace(/\s+/g, '\\s*') + '\\s*$');
-          for (const t of texts) { if (inPlan.has(t)) continue; const paren = re.test(t.text || ''); if (!paren && !reBare.test(t.text || '')) continue; const h = t.h || 300;
-            const src = (anchorsGiven ? baseFeet.filter(f => f.cap) : baseAnchors).filter(b => sheetOf(b.cap) === sheetOf(t.p) && Math.abs(b.cap[0] - t.p[0]) < (paren ? 4 : 1.5) * Math.max(h, b.cap[2]) && b.cap[1] - t.p[1] > (paren ? -0.3 : 0.3) * h && b.cap[1] - t.p[1] < 3 * Math.max(h, b.cap[2]) && (paren || Math.abs(h - b.cap[2]) < 0.3 * b.cap[2]))
+          // “ZJ01(01a)”：括号里省掉了前缀，说的是 ZJ01a 也用这张详图
+          const mS = /^([A-Z]+)[-－_]?(\d+[a-z]?)$/i.exec(v.raw.replace(/\s/g, '')), reShort = mS && new RegExp('^' + mS[1] + '[-－_]?\\d+[a-z]?[(（](?:[^)）]*[,，、/])?' + mS[2] + '(?:[,，、/][^)）]*)?[)）]', 'i');
+          for (const t of texts) { if (inPlan.has(t)) continue; const paren = re.test(t.text || ''), own = !paren && reShort && reShort.test((t.text || '').replace(/\s/g, '')); if (!paren && !own && !reBare.test(t.text || '')) continue; const h = t.h || 300;
+            const src = own ? (anchorsGiven ? baseFeet.filter(f => f.cap) : baseAnchors).find(b => Math.abs(b.cap[0] - t.p[0]) < 5 && Math.abs(b.cap[1] - t.p[1]) < 5) : (anchorsGiven ? baseFeet.filter(f => f.cap) : baseAnchors).filter(b => sheetOf(b.cap) === sheetOf(t.p) && Math.abs(b.cap[0] - t.p[0]) < (paren ? 4 : 1.5) * Math.max(h, b.cap[2]) && b.cap[1] - t.p[1] > (paren ? -0.3 : 0.3) * h && b.cap[1] - t.p[1] < 3 * Math.max(h, b.cap[2]) && (paren || Math.abs(h - b.cap[2]) < 0.3 * b.cap[2]))
               .sort((a, b) => Math.hypot(a.cap[0] - t.p[0], a.cap[1] - t.p[1]) - Math.hypot(b.cap[0] - t.p[0], b.cap[1] - t.p[1]))[0];
             if (!src) continue;
             if (!anchorsGiven) baseAnchors.push({ ...src, id: v.raw, k, bases: v.n, title: v.title, detail: src.detail + '（' + t.text.trim() + '）', alias: src.id });

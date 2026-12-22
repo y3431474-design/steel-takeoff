@@ -341,6 +341,7 @@ th { position:sticky; top:0; z-index:2; color:var(--muted); background:var(--sub
 #vfFill[hidden] { display:none }
 .vfcan { position:relative; border:1px solid var(--edge); border-radius:6px; background:var(--paper); overflow:hidden }
 #vfCv { display:block; width:100%; height:clamp(300px,48vh,620px); cursor:grab; touch-action:none }
+.vfzoom { position:absolute; right:8px; top:8px; display:flex; gap:6px }
 #vfInfo { position:absolute; left:8px; bottom:8px; max-width:calc(100% - 16px); background:var(--ink); color:var(--paper); padding:5px 10px; border-radius:5px; font-size:13px; pointer-events:none }
 #vfRows { margin-top:10px; max-height:300px; overflow:auto } #vfRows p { margin:0 0 6px } #vfRows tr[data-r] { cursor:pointer } #vfRows tr.sel td { background:var(--selected) }
 @media(max-width:1099px) { #vfBody:not([hidden]) { grid-template-columns:minmax(0,1fr) } .vffig { position:static } #vfList { overflow:auto } #vfList table { min-width:560px } }
@@ -709,12 +710,12 @@ dialog h2 { font-size:17px }
         <div id="vfList" aria-label="图纸和清单对照"></div>
         <div class="vffig">
           <div class="hrow vfbar"><b id="vfName"></b><select id="vfView" aria-label="看哪张图"></select>
-            <button type="button" class="btn" id="vfNext" hidden></button>
-            <span class="push"><button type="button" class="btn" id="vfOut" aria-label="缩小">－</button> <button type="button" class="btn" id="vfIn" aria-label="放大">＋</button> <button type="button" class="btn" id="vfFit">看全图</button></span></div>
+            <button type="button" class="btn" id="vfNext" hidden></button></div>
+          <div id="vfFill" hidden></div>
+          <div class="vfcan"><canvas id="vfCv" aria-label="原图和清单对照图，可拖动、滚轮缩放、点线查看"></canvas>
+            <span class="vfzoom"><button type="button" class="btn" id="vfOut" aria-label="缩小">－</button> <button type="button" class="btn" id="vfIn" aria-label="放大">＋</button> <button type="button" class="btn" id="vfFit">看全图</button></span><div id="vfInfo" hidden></div></div>
           <p class="note" id="vfLeg"><i class="k inc"></i>绿：清单里有　<i class="k out"></i>红：图上画了，清单里没有　<i class="k dup"></i>黄：和别的图重复，不重复计</p>
           <p class="note" id="vfHow"></p>
-          <div id="vfFill" hidden></div>
-          <div class="vfcan"><canvas id="vfCv" aria-label="原图和清单对照图，可拖动、滚轮缩放、点线查看"></canvas><div id="vfInfo" hidden></div></div>
           <div id="vfRows"></div>
         </div>
       </div>
