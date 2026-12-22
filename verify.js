@@ -115,9 +115,9 @@ function sortOut(R, g, lines, pool, beam, byNo, far = []) { // → {detail:Set, 
   for (const c of clusters(out.filter(l => !else_.has(l)))) { const b = boxOf(c, 900), idT = tx(b, 'm'), ids = idT.length, dw = tx(boxOf(c, 2500), 'd').length;
     // 清单里按编号 × 详图算、没有记图上位置的（如门形柱间支撑）：这一堆旁边写的就是这个编号
     if (b[2] - b[0] < 16000 && b[3] - b[1] < 16000) { const hit = tx(boxOf(c, 1800), 'm').map(t => byNo.get(nid(t.s.replace(/[()（）]/g, '')))).find(Boolean); if (hit) { c.forEach(l => no.set(l, hit)); continue; } }
-    // 实际宽度画成双线的（一对一对平行、隔 60~800mm）是放大详图，布置图上的梁是单线
-    const pr = c.length >= 6 || c.length >= 2 && !ids && b[2] - b[0] < 9000 && b[3] - b[1] < 9000 ? c.filter(l => { const L = near(l.a, l.b); if (L > 9000 || L < 300) return false; const u = [(l.b[0] - l.a[0]) / L, (l.b[1] - l.a[1]) / L], m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]; return c.some(q => { if (q === l) return false; const M = near(q.a, q.b) || 1; if (Math.abs(u[0] * (q.b[1] - q.a[1]) - u[1] * (q.b[0] - q.a[0])) > 0.05 * M) return false; const dx = (q.a[0] + q.b[0]) / 2 - m[0], dy = (q.a[1] + q.b[1]) / 2 - m[1], h = Math.abs(dx * u[1] - dy * u[0]), t = Math.abs(dx * u[0] + dy * u[1]); return h > 60 && h < 800 && t < 0.5 * (L + M) * 0.8; }); }).length : 0;
-    if (dw >= 2 && dw > ids || pr > 0.6 * c.length && ids < 0.1 * c.length) { c.forEach(l => detail.add(l)); continue; }
+    // 实际宽度画成双线的（一对一对平行、隔 60~800mm）是放大详图，布置图上的梁是单线（25 套图上：真的梁网这一项都是 0，详图都在 0.25 以上）
+    const pr = c.length >= 5 || c.length >= 2 && !ids && b[2] - b[0] < 9000 && b[3] - b[1] < 9000 ? c.filter(l => { const L = near(l.a, l.b); if (L > 9000 || L < 300) return false; const u = [(l.b[0] - l.a[0]) / L, (l.b[1] - l.a[1]) / L], m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]; return c.some(q => { if (q === l) return false; const M = near(q.a, q.b) || 1; if (Math.abs(u[0] * (q.b[1] - q.a[1]) - u[1] * (q.b[0] - q.a[0])) > 0.05 * M) return false; const dx = (q.a[0] + q.b[0]) / 2 - m[0], dy = (q.a[1] + q.b[1]) / 2 - m[1], h = Math.abs(dx * u[1] - dy * u[0]), t = Math.abs(dx * u[0] + dy * u[1]); return h > 60 && h < 800 && t < 0.5 * (L + M) * 0.8; }); }).length : 0;
+    if (dw >= 2 && dw > ids || pr > (c.length >= 5 ? 0.2 : 0.6) * c.length && ids < 0.1 * c.length) { c.forEach(l => detail.add(l)); continue; }
     if (beam && ids < 0.15 * c.length) { const st = c.length >= 4 ? shiftTo(g, c, pool) : null; if (st) c.forEach((l, i) => { if (st[i]) same.add(l); }); else rest.push(...c); } }
   // 整张图上自己写了编号的梁几乎没有（如屋面结构平面图上带出来的下层梁）：拿别的图已经算进清单的梁去对，对得上就是同一批梁的衬底。
   //   几块下层屋面可能来自几张图，所以一批一批地平移着对；剩下的如果和某一张图的梁根数、长度一一对得上（图转了 90° 的情况），也算同一批
@@ -132,13 +132,13 @@ function trim(R, g, v, plan, inList) {
   return c1 > 0.3 * c0 && c0 > 0 ? v.lines : v.lines.filter(l => ins(l) || cov(l));
 }
 // 图上画了、旁边没写编号的线：按同一张图里挨着它、和它平行的同类构件给出推算规格。只给建议，用户在核对页点了“补上”才计入
-//   顺着同一条直线接着的那根最像；其次是平行、长短差不多、离得最近的；再其次是平行、离得最近的
+//   顺着同一条直线接着的那根最像；其次是平行、长短差不多、离得近的（短梁不照抄旁边的大框架梁）
 function suggest(views, rows, stds, stdOf) {
   const out = new Map(); let kg = 0, n = 0, L = 0; for (const v of views) { const red = v.lines.filter(l => l.st === 'out' && near(l.a, l.b) >= 800), sum = st => v.lines.filter(l => l.st === st).reduce((a, l) => a + near(l.a, l.b), 0); if (!red.length || sum('dup') > sum('inc') || sum('out') > 0.6 * sum('inc')) continue;
     const ps = []; for (const r of rows) if (r.inc && r.grp === v.name && !r.frame && !r.vfill && stds.includes(stdOf(r)) && r.spec?.wPerM > 0 && r.id !== '未注明') for (const p of r.pieces || []) if (isPt(p.p0) && isPt(p.p1)) ps.push({ r, a: p.p0, b: p.p1, L: near(p.p0, p.p1) }); if (!ps.length) continue;
     for (const l of red) { const len = near(l.a, l.b), u = [(l.b[0] - l.a[0]) / len, (l.b[1] - l.a[1]) / len], m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]; let b = null;
       for (const p of ps) { if (p.L < 1 || Math.abs(u[0] * (p.b[1] - p.a[1]) - u[1] * (p.b[0] - p.a[0])) > 0.05 * p.L) continue; const dx = (p.a[0] + p.b[0]) / 2 - m[0], dy = (p.a[1] + p.b[1]) / 2 - m[1], h = Math.abs(dx * u[1] - dy * u[0]), t = Math.max(0, Math.abs(dx * u[0] + dy * u[1]) - (len + p.L) / 2); if (h > 25000 || t > 25000) continue;
-        const col = h < 250 && t < 1200, sc = h + t + (col ? -1e6 : Math.abs(p.L - len) < 0.06 * len ? 0 : 30000); if (!b || sc < b.sc) b = { sc, p, col }; }
+        const col = h < 250 && t < 1200, sc = h + t + (col ? -1e6 : 20000 * Math.min(2, Math.abs(Math.log(p.L / len)))); if (!b || sc < b.sc) b = { sc, p, col }; }
       if (!b) continue; const r = b.p.r, k = v.name + '|' + r.id + '|' + r.spec.text + '|' + Math.round(len / 50), o = out.get(k) || out.set(k, { grp: v.name, from: r, len: Math.round(len), n: 0, pieces: [], col: 0 }).get(k); o.n++; o.col += b.col ? 1 : 0; o.pieces.push({ p0: l.a, p1: l.b, len, sheet: v.sh }); kg += len / 1000 * r.spec.wPerM; n++; L += len; } }
   return n ? { rows: [...out.values()], kg, n, L } : null;
 }

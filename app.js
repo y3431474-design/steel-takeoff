@@ -2,13 +2,14 @@ import {collectEvidence,sharedAxes} from './evidence.js';
 import {checkLengths,coverageByClass,installCrane,expandAxes,addMeasuredOptions,applyReview,autoInclude,reviewGroups,ruleOptions,approvable} from './review.js';
 import { reconcile, moveColumn } from './node-ledger.js';
 import { measureCraneBeams } from './crane-beam.js';
-const RULES_VERSION = 'v73（2026-12-22）';
+const RULES_VERSION = 'v74（2026-12-22）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.6, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v74','2026-12-22','钢柱细分：三块板焊的叫 H型钢柱，热轧型钢叫热轧H型钢柱，T型柱、十字柱、格构柱各一类，方的柱子长边 400 以上、或壁厚 16 及以上算箱型柱，其余算方管柱；梁不按这个分，箱形截面的梁单列“箱型梁”。每行按图上写的定 Q235B/Q355B，图上没写的标“材质未注明”，不猜。一个文件里有几栋时自动分开算、分开出清单，最后相加；同一栋有重复或新旧两份图时会提示并请您选。新增“核对”页：把图纸重新数一遍和清单对，点一行就能看到图上位置；没写编号的构件可以点“补上”按旁边同类推算，不点不计。补漏规则：方管抗风柱、“仅适用于某轴”的刚架柱、写了“未注明钢柱均为”的柱、墙架柱布置图、按柱脚排列认座数、断开画成几块的檩条分区表、檩条按正下方自己的分区表定规格；吊车梁在平面图里算过的，节点图和示意图里不再重复计。Excel 新增“汇总”（类别×材质）和“核对”两页，每块板写材质和依据，几栋合成一个文件。'],
   ['v73','2026-12-22','25 套图对照手算稿全部重新复核后的一批通用规则。格构柱：按“双肢＋缀条”的画法和截面写法认，缀条按节间推算；辅房柱、钢梁不再重复计。吊车梁：长度按吊车梁详图，同一编号有几种截面的分别量；上层吊车的线不再误配给小吊车；柱面上的短线不再误认成牛腿；走道边梁、边角钢补上。柱脚：几种柱脚写在一起、“-350*16”先写高度的、底板写“PL-900x660x40”的都能读，漏量的柱脚补齐。柱间支撑：只管自己那一跨；表里写了“设缀条”的双片支撑按说明推算缀条；桁架式支撑按详图量。刚架：截面漏写“H”（500x200x6x10）的山墙梁也算；图名写“B/E轴”的立面按两根轴线各算一份，门式支撑横梁和柱旁加的 T 补上。屋面檩条：两套轴网叠在一起时跨数不再多算一倍；檩条表写“云线内檩条”的按图上云线框换编号；天窗洞口边没标编号的 H 型檩条补上；檩间撑杆长度按两根檩条的净距，规格按“用于280高檩条”这类说明取。平面：几张图被通长轴线串在一起时，楼层平面的梁不再被旁边的楼梯图、剖面图抢走；楼层和屋面同一位置标不同柱编号的，按楼面标高分成上下两节。编号在表里没有时，按编号里的尺寸规律取（GL8520 → H850x200，板厚取最接近的同类）。整类构件很可能没读到时，按同类厂房常见下限补一行“估算补差”，算推算项，可以取消勾选。'],
   ['v72','2026-12-21','推算主体也默认计入：借用近似编号、柱高推算、无编号线借规格、新补候选等能算出量的，默认算进总量，仍在“需要你评估”里单独列出、标“推算”，去掉勾才不计；缺规格或缺长度的仍不计，要你补。'],
   ['v71','2026-12-21','证据够的主体直接计入：吊车梁逐跨定位、格构柱主肢、刚架立面按双线轮廓量出的柱、详图读到直径的锚栓及其锚板垫板、只是“别处同号截面不同”的已画已注构件，不再挂进“需要你评估”，冲突写在备注最前面提示。连接板、加劲肋、柱脚和节点规则件等附件默认计入，在“需要你评估”里单独列出，可去掉勾。靠推算的（节点板件推算、借用近似编号、柱高推算、无编号线借规格、吊车附属件、新补候选等）仍要你确认。'],
@@ -207,6 +208,21 @@ function renderBuildings() {
     (notes.length ? `<div class="bldnotes">${notes.map(([lv, t]) => `<p class="${lv === 'bad' ? 'bad' : ''}">${lv === 'bad' ? '✗' : lv === 'mid' ? '!' : '✓'} ${esc(t)}</p>`).join('')}</div>` : '');
   el.querySelectorAll('button[data-b]').forEach(b => b.onclick = () => showBuilding(+b.dataset.b));
   el.querySelectorAll('button[data-pick]').forEach(b => b.onclick = async () => { S.pick = b.dataset.pick; $('status').textContent = '按您选的重新算…'; await new Promise(r => setTimeout(r, 30)); await run(); });
+}
+// “分类汇总”页：类别 × 材质；几栋时每栋一列。钢柱单独小计，最后按材质再加一遍，合计要和总重一样
+function renderClasses() {
+  const M = S.multi, L = M ? M.list.filter(b => b.sum?.classMat) : [{ label: '', sum: S.sum }], el = $('bars'); if (!el || !L[0]?.sum?.classMat) return;
+  const at = new Map(); L.forEach((b, i) => { for (const [c, ms] of b.sum.classMat) for (const [m, w] of ms) { if (!(w > 0)) continue; const k = c + '|' + m, o = at.get(k) || at.set(k, { c, m, std: standardCategory(c), w: L.map(() => 0) }).get(k); o.w[i] += w; } });
+  const sum = a => a.reduce((x, y) => x + y, 0), add = os => L.map((_, i) => sum(os.map(o => o.w[i]))), all = [...at.values()].sort((a, b) => (b.std === '钢柱') - (a.std === '钢柱') || sumRank(a.c) - sumRank(b.c) || a.c.localeCompare(b.c, 'zh') || (a.m === NOMAT) - (b.m === NOMAT) || String(a.m).localeCompare(String(b.m)));
+  const T = sum(add(all)), t = w => w > 0 ? fmt(w / 1000, w < 9950 ? 2 : 1) : '—', multi = L.length > 1;
+  const nums = (w, cls = '') => (multi ? w.map(x => `<td class="n">${t(x)}</td>`).join('') : '') + `<td class="n"><b>${t(sum(w))}</b></td><td class="n">${T ? (sum(w) / T * 100).toFixed(1) : 0}%</td>`;
+  const cnt = new Map(); for (const o of all) cnt.set(o.c, (cnt.get(o.c) || 0) + 1); let last = null;
+  const row = o => { const f = o.c !== last; last = o.c; return `<tr>${f ? `<th scope="row" rowspan="${cnt.get(o.c)}">${esc(o.c)}</th>` : ''}<td${o.m === NOMAT ? ' class="nomat"' : ''}>${esc(o.m)}</td>${nums(o.w)}</tr>`; };
+  const cols = all.filter(o => o.std === '钢柱'), rest = all.filter(o => o.std !== '钢柱'), ms = [...new Set(all.map(o => o.m))].sort((a, b) => (a === NOMAT) - (b === NOMAT) || String(a).localeCompare(String(b)));
+  const head = (a, b) => `<thead><tr><th>${a}</th><th>${b}</th>${multi ? L.map(b => `<th class="n">${esc(b.label)}</th>`).join('') : ''}<th class="n">${multi ? '合计' : '重量'}（吨）</th><th class="n">占比</th></tr></thead>`;
+  el.innerHTML = `<table class="ctab">${head('类别', '材质')}<tbody>${cols.map(row).join('')}${cols.length ? `<tr class="sub"><th scope="row" colspan="2">钢柱合计</th>${nums(add(cols))}</tr>` : ''}${rest.map(row).join('')}<tr class="sub tot"><th scope="row" colspan="2">总计</th>${nums(add(all))}</tr></tbody></table>
+    <h2>按材质汇总</h2><table class="ctab">${head('材质', '说明')}<tbody>${ms.map(m => `<tr><th scope="row"${m === NOMAT ? ' class="nomat"' : ''}>${esc(m)}</th><td>${m === NOMAT ? '图上没写牌号，没有猜' : '图上写的'}</td>${nums(add(all.filter(o => o.m === m)))}</tr>`).join('')}<tr class="sub tot"><th scope="row" colspan="2">合计</th>${nums(add(all))}</tr></tbody></table>` +
+    CLASS_NOTES().slice(0, 2).map(x => `<p class="note">${esc(x)}</p>`).join('') + `<p class="note">栓钉 ${(S._cnt?.studs || 0).toLocaleString()} 个，地脚螺栓 ${(S._cnt?.bolts || 0).toLocaleString()} 根${multi ? '（只是当前这一栋）' : ''}</p>`;
 }
 function runOne(db, quiet) {
   S.R = analyze(db, Object.assign(S.layers ? { memberLayers: S.layers } : {}, { extraTexts: S.extra || [] }));
@@ -1880,7 +1896,7 @@ function renderTable() {
       <td>${esc(r.id)}</td>
       <td><input type="text" class="cat" data-f="sumFix" value="${esc(sumCat(r))}" title="细类：${esc(r.cat || '')}"></td>
       <td><input type="text" class="spec" data-f="specText" value="${esc(r.specText)}"></td>
-      <td>${esc(r.mat)}</td>
+      <td title="${esc(r.spec ? r.matO?.src || '' : '')}"${matOf(r) === NOMAT ? ' class="nomat"' : ''}>${r.spec ? esc(matOf(r) === NOMAT ? '未注明' : matOf(r)) : ''}</td>
       <td><input type="number" class="qty" data-f="n" value="${r.n}" min="0"></td>
       <td><input type="number" class="len" data-f="len" value="${r.len ?? ''}" min="0" step="5"></td>
       <td class="n">${fmt(c.w, 2)}</td><td class="n">${r.st === 'info' ? '' : fmt(c.W)}</td><td class="n">${fmt(c.s, 3)}</td><td class="n">${r.st === 'info' ? '' : c.u === 'cnt' ? (r.n || 0).toLocaleString() + ' 个' : c.u === 'm' ? fmt(c.A, 1) + ' m' : fmt(c.A, 2)}</td>
@@ -2366,8 +2382,7 @@ function renderSide(fillPass = false) {
       S.extraNotes.push(`楼梯花纹钢板按楼梯平面图尺寸推算（已计入）：${[part(false), part(true)].filter(Boolean).join('；')}。${rTxt}，跑数 =（最高 − 最低标高）÷ 相邻标高差；平台进深取梯段两头的尺寸、宽取楼梯总宽，每跑一块平台；单重按 GB/T 33974 花纹钢板${st0.pat || '扁豆形'} ${st0.kgm2 || ''} kg/m²${st0.patGuess ? '（图上没写花纹形状，按扁豆形）' : ''}。请按楼梯详图核对`); } }
   for (const t of S.extraNotes) al.push(`<p class="mid">! ${esc(t)}</p>`);
   $('alerts').innerHTML = al.length ? al.join('') : '<p class="ok">✓ 没有需要特别核对的地方。</p>';
-  const arr = [...cats].sort((a, b) => sumRank(a[0]) - sumRank(b[0]) || b[1].W - a[1].W), mx = Math.max(1, ...arr.map(a => a[1].W));
-  $('bars').innerHTML = arr.map(([k, v]) => `<div><span>${esc(k)}</span><i style="width:${(v.W / mx * 100).toFixed(1)}%"></i><span class="n">${fmt(v.W, 0)}</span></div>`).join('') + `<p class="note">栓钉 ${studs.toLocaleString()} 个，地脚螺栓 ${bolts.toLocaleString()} 根</p>`;
+  S._cnt = { studs, bolts };
   if (S.cov) { const c = S.cov, LV = { ok: '✓', mid: '!', bad: '✗', info: '—' }, kg = w => w > 0.5 ? fmt(w / 1000, 2) + ' t' : '';
     const tr = (lv, a) => `<tr class="${lv}">${a.map(x => `<td>${esc(String(x ?? ''))}</td>`).join('')}</tr>`;
     $('covlist').innerHTML = `<p class="note">${c.summary.nSheets} 张图框、${c.summary.nViews} 个图名；✗ = 有构件内容但没读到，! = 请核对，— = 不含要算的构件。</p><table><tr><th>图框</th><th>图名</th><th>归类</th><th>计入</th><th>用在哪 / 说明</th></tr>` +
@@ -2376,7 +2391,7 @@ function renderSide(fillPass = false) {
         : tr(sh.lv, [`${LV[sh.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, sh.name ? `（图签：${sh.name}）` : '（没有认出图名）', '', '', sh.st])).join('') +
       c.missFrames.map(f => tr('bad', ['✗', f.id, '刚架编号', '', `图上出现在 ${[...f.views].slice(0, 3).join('、')}，清单里没有这榀刚架`])).join('') + '</table>'; }
   S.sum = { W, A, N, cats: S.cats, classMat: S.classMat, verify: S.verify && { lv: S.verify.lv, why: S.verify.why, items: S.verify.items } }; if (S.multi) S.multi.list[S.multi.cur].sum = S.sum;
-  renderBuildings();
+  renderBuildings(); renderClasses();
   $('chk').innerHTML = S.checks.map(([lv, t]) => `<p class="${lv}">${lv === 'ok' ? '✓' : lv === 'bad' ? '✗' : '!'} ${esc(t)}</p>`).join('');
   $('warns').innerHTML = '<p class="note">“已识别”= 编号和构件线直接对应；“推算”= 按规则推导（柱高、分区檩条、相邻推断、余同等），已计入总重，依据列在“推算项”里；“没量到长度”= 图上找到编号但量不到，未计入。类别和手算稿汇总表同名，节点板、加劲肋并入所属构件。可信度 = 已识别构件重量 ÷ 总重。</p>';
   $('specs').innerHTML = [...S.R.specMap].map(([k, v]) => `${esc(k)}：${esc(v[0].spec.text)}${v[0].mat ? ' ' + esc(v[0].mat) : ''}`).join('<br>');
@@ -2653,7 +2668,7 @@ function classSheet(X, aoa, fx) {
   const ws = X.utils.aoa_to_sheet(D); ws['!cols'] = [14, 26, 14, 14, 11, 9, 14, 14, 15].map(wch => ({ wch })); return [ws, idx];
 }
 const CLASS_NOTES = () => ['柱子怎么分：三块板焊的 H 型柱叫 H型钢柱；热轧型钢叫 热轧H型钢柱；T型柱、十字柱、格构柱各算一类；方的柱子长边 400 以上算箱型柱，400 及以下壁厚 ≥16 也算箱型柱，其余算方管柱。梁不按这个分，箱形截面的梁单列“箱型梁”。',
-  '材质只认图上写了的（构件表、编号旁、说明），依据见“明细”页最后一列；图上没写的写“' + NOMAT + '”，不猜。', '“其中推算”是图上没直接画全、按规则推出来的；“其中规则件”是节点板、锚栓这类按规则估的小件。两样都已含在总重里。'];
+  '材质只认图上写了的（构件表、编号旁、说明），依据见 Excel“明细”页最后一列；图上没写的写“' + NOMAT + '”，不猜。', '“其中推算”是图上没直接画全、按规则推出来的；“其中规则件”是节点板、锚栓这类按规则估的小件。两样都已含在总重里。'];
 function verifySheet(X) {
   const V = S.verify, W = { ok: '✓ 对上了', warn: '! 看一眼', bad: '✗ 没对上', skip: '— 没法核对' }, D = [];
   if (!V) D.push(['核对没有跑完，这次的总量没有经过核对' + (S.verifyErr ? '（' + S.verifyErr + '）' : '')]);

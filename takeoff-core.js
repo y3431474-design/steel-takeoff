@@ -1991,7 +1991,7 @@ export function analyze(db, opt = {}) {
       if (cover.length) { let end = Math.max(...cover.map(q => Math.max(q.a[0], q.b[0]))), ch = true;
         while (ch) { ch = false; for (const q of rowSegs) { const a = Math.min(q.a[0], q.b[0]), b = Math.max(q.a[0], q.b[0]); if (a <= end + 3000 && b > end + 1) { end = b; ch = true; } }
           // 平面从中间断开画成左右两块（中间隔几十米，如雨篷分两段），右边那块的表格没有再写表头：同一行上还有表格横线、线上写着构件表里有的编号、中间和后面都没有别的表头，就接着算同一张表
-          if (!ch) { const row = u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > end + 3000 && sheetOf(SF.W(u.p)) === sheetOf(SF.W(t.p)), id2 = texts.filter(u => row(u) && Math.abs(Math.sin(u.rot || 0)) < 0.1 && specMap.has(u.text)), hd2 = texts.some(u => row(u) && /^檩条(编号|型号|规格)$/.test(hdrText(u.text)));
+          if (!ch) { const row = u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > end + 3000 && sheetOf(SF.W(u.p)) === sheetOf(SF.W(t.p)), here = texts.some(u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > t.p[0] && u.p[0] < end && specMap.has(u.text)) /* 表头右边这一截自己先得有编号：表头写在右端、往左排的表不往右接 */, id2 = !here ? [] : texts.filter(u => row(u) && Math.abs(Math.sin(u.rot || 0)) < 0.1 && specMap.has(u.text)), hd2 = texts.some(u => row(u) && /^檩条(编号|型号|规格)$/.test(hdrText(u.text)));
             const nx = hd2 || !id2.length ? null : rowSegs.filter(q => { const a = Math.min(q.a[0], q.b[0]), b = Math.max(q.a[0], q.b[0]); return a > end + 3000 && a - end < 120000 && id2.some(u => u.p[0] > a - t.h && u.p[0] < b); }).sort((a, b) => Math.min(a.a[0], a.b[0]) - Math.min(b.a[0], b.b[0]))[0];
             if (nx) { end = Math.max(nx.a[0], nx.b[0]); ch = true; } } }
         ext = Math.max(end, t.p[0] + 20000); } }

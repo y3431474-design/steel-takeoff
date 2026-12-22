@@ -110,6 +110,15 @@ export function planBuildings(F, opt = {}) {
     if (common.length) notes.push(['ok', `${listSheets(common)} 是几栋共用的图，每栋都用到了`]);
   } else { const g = groups[0] || { key: '', label: '', sheets: [] }; g.sheets.push(...blank, ...shared); groups = [g];
     if (shared.length) { const ks = [...new Set(shared.flatMap(s => s.keys))]; notes.push(['bad', `图签写的是 ${ks.map(labelOf).join('、')} 共用这一套图（${listSheets(shared, 3)}）：网站只按一栋算了一份，几栋一样的话总量要按栋数乘，请确认`]); } }
+  // 只认出一栋，但图其实是两套不同的楼：各有柱脚（柱网）加屋面或刚架的成套图、放在两片分开的地方、图又不是同一份 → 先分开算，请用户确认
+  if (groups.length === 1 && opt.pick !== 'one') { const g = groups[0], full = ss => { const k = mainKinds(ss); return ss.length >= 4 && k.has('base') && (k.has('roof') || k.has('frame')); }, pl = g.sheets.filter(s => s.n >= 30);
+    const nn = pl.map(s => Math.min(...pl.filter(q => q !== s).map(q => rectGap(s.rect, q.rect)))).filter(Number.isFinite).sort((a, b) => a - b), med = Math.max(nn[nn.length >> 1] || 0, 0.25 * Math.min(...pl.map(s => s.W), 1e9)), sets = [];
+    for (const s of pl) { const hit = sets.filter(c => c.some(q => rectGap(s.rect, q.rect) <= 3 * med)); const m = [s, ...hit.flat()]; for (const h of hit) sets.splice(sets.indexOf(h), 1); sets.push(m); } // 挨着的图框连成一片
+    const big = sets.filter(full), nameOf = ss => ss.some(s => s.key), dupN = (a, b) => a.filter(s => b.some(q => sameDrawing(s, q) && similarity(s, q) > 0.5)).length;
+    if (big.length === 2 && dupN(big[0], big[1]) < 2) { const [A, B] = nameOf(big[1]) && !nameOf(big[0]) ? [big[1], big[0]] : big, near = s => Math.min(...A.map(q => rectGap(s.rect, q.rect))) <= Math.min(...B.map(q => rectGap(s.rect, q.rect))) ? A : B;
+      const rest = g.sheets.filter(s => !A.includes(s) && !B.includes(s)); for (const s of rest) near(s).push(s); const by = (x, y) => x.i - y.i; A.sort(by); B.sort(by);
+      const l1 = g.label && nameOf(A) ? g.label : '第1套图', l2 = nameOf(A) && g.label ? '没写楼栋名的一套图' : '第2套图'; groups = [{ key: g.key && nameOf(A) ? g.key : '#1', label: l1, sheets: A }, { key: '#2', label: l2, sheets: B }];
+      notes.push(['bad', `图里有两套不一样的图，各有自己的柱脚图和屋面（刚架）图，放在两片分开的地方：「${l1}」${A.length} 张，「${l2}」${B.length} 张（${listSheets(B, 3)}）。图签没写清是哪一栋，已分成两栋算，请确认`]); } }
   // 同一栋里同图号、同图名的图出现两份：内容一样算重复，只用一份；内容、日期或版次不同，可能是新旧两版，要问用哪份
   const drop = []; let ask = null;
   for (const g of groups.slice()) { const pairs = [];
@@ -147,7 +156,7 @@ export function planBuildings(F, opt = {}) {
     const base = g.sheets.find(s => s.kinds.has('base') && s.axes.length >= 4) || g.sheets.find(s => s.plan && s.axes.length >= 4); g.axes = base ? base.axes.length : 0; }
   const fb = fileBuildings(opt.file || ''), found = new Set(groups.map(g => g.key.split('|')[0]).filter(k => /^\d+$|^[A-Z]$/.test(k)));
   if (fb.length > 1 && fb.some(n => found.has(n) || !found.size)) { const miss = fb.filter(n => !found.has(n)); if (miss.length && !(ask && ask.type === 'unsure' && groups.length >= fb.length)) notes.push(['bad', `文件名写的是 ${fb.join('、')} 号 ${fb.length} 栋，图里只认出 ${found.size ? [...found].join('、') + ' 号' : '一套图'}，缺 ${miss.join('、')} 号的图，或者图签没写楼栋名`]); }
-  if (multi) notes.unshift(['ok', `这个文件里有 ${groups.length} 栋：${groups.map(g => `${g.label} ${g.sheets.length} 张图（${kindNames(g.kinds)}）`).join('；')}。依据：${groups[0].key[0] === '#' ? '同样的图成套出现两份' : '图签写的楼栋名不同'}，各有一套图${groups.every(g => g.apart >= 0.7) ? '，位置分开' : ''}${groups.every(g => g.axes) ? '，各有一套轴网' : ''}。每栋单独算，最后相加`]);
+  if (multi) notes.unshift(['ok', `这个文件里有 ${groups.length} 栋：${groups.map(g => `${g.label} ${g.sheets.length} 张图（${kindNames(g.kinds)}）`).join('；')}。依据：${groups.some(g => g.key[0] === '#') ? '图成套出现两份' : '图签写的楼栋名不同'}，各有一套图${groups.every(g => g.apart >= 0.7) ? '，位置分开' : ''}${groups.every(g => g.axes) ? '，各有一套轴网' : ''}。每栋单独算，最后相加`]);
   // 两栋的图像不像（像的话，算出来的量也应该差不多）
   const pairSim = []; for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) { const qs = []; for (const a of groups[i].sheets) { const b = groups[j].sheets.filter(q => sameDrawing(a, q)).sort((x, y) => similarity(a, y) - similarity(a, x))[0]; if (b) qs.push({ a, b, q: similarity(a, b) }); }
     pairSim.push({ i, j, n: qs.length, cover: qs.length / Math.max(1, Math.min(groups[i].sheets.length, groups[j].sheets.length)), sim: qs.length ? qs.reduce((s, x) => s + x.q, 0) / qs.length : 0, diff: qs.filter(x => x.q < 0.95).sort((x, y) => x.q - y.q) }); }

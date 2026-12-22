@@ -345,12 +345,14 @@ th { position:sticky; top:0; z-index:2; color:var(--muted); background:var(--sub
 #vfRows { margin-top:10px; max-height:300px; overflow:auto } #vfRows p { margin:0 0 6px } #vfRows tr[data-r] { cursor:pointer } #vfRows tr.sel td { background:var(--selected) }
 @media(max-width:1099px) { #vfBody:not([hidden]) { grid-template-columns:minmax(0,1fr) } .vffig { position:static } #vfList { overflow:auto } #vfList table { min-width:560px } }
 .bars { margin:12px 0 24px }
-.bars>div { display:grid; grid-template-columns:minmax(8em,29%) minmax(0,1fr) 8em;
-  gap:14px; align-items:center; padding:6px 0; border-bottom:1px solid var(--grid); font-size:13px }
-.bars>div::before,.bars i { content:""; grid-column:2; grid-row:1; height:9px; border-radius:2px; background:var(--group) }
-.bars i { display:block; background:var(--main) }
-.bars div :first-child { grid-column:1; grid-row:1 }
-.bars div :last-child { grid-column:3; grid-row:1; font-weight:600; text-align:right }
+.ctab { width:100%; max-width:920px; border-collapse:collapse; margin:8px 0 18px; font-size:14px; font-variant-numeric:tabular-nums }
+.ctab th,.ctab td { padding:6px 10px; border-bottom:1px solid var(--grid); text-align:left; font-weight:400; vertical-align:top }
+.ctab thead th { color:var(--muted); font-size:12px; border-bottom:1px solid var(--edge) }
+.ctab tbody th { background:none; color:var(--ink); font-size:14px }
+.ctab .n { text-align:right; white-space:nowrap }
+.ctab .sub>* { background:var(--subtle); font-weight:600; border-top:1px solid var(--edge) }
+.nomat { color:#a05a00 }
+:root[data-theme=dark] .nomat { color:#e6b36a }
 .bars .note { margin-top:12px }
 #specs { font:14px/2.1 "Consolas","Noto Sans Mono",monospace; columns:310px; column-gap:34px;
   column-rule:1px solid var(--edge); overflow-wrap:anywhere; color:var(--ink) }
@@ -481,7 +483,7 @@ dialog h2 { font-size:17px }
   .sheet-note { padding:8px 10px; font-size:12px }
   .legend { gap:13px }
   .legend span { gap:3px }
-  .bars>div { grid-template-columns:7em minmax(0,1fr) 5em; gap:9px }
+  .ctab th,.ctab td { padding:6px 5px }
   .history { padding:12px }
   #tb td[colspan="12"] { padding-inline:0 calc(1230px - 100vw + 26px) }
   #tb .start { width:calc(100vw - 28px); padding:0 12px; text-align:center; place-items:center }
@@ -747,7 +749,7 @@ dialog h2 { font-size:17px }
     </div>
     <div class="panel" id="summaryPanel" role="tabpanel" aria-labelledby="summaryTab" tabindex="0" hidden>
       <div class="reading">
-        <h2>按类别汇总总重 <small>kg，含节点小件</small></h2>
+        <h2>按类别和材质汇总 <small>吨，含节点小件</small></h2>
         <div id="bars" class="bars"><p class="note">导入后查看各类别重量。</p></div>
         <h2>计算口径与状态说明</h2>
         <div id="warns"><p class="note">类别与手算汇总表同名。可信度为已识别构件的重量占总重的比例。</p></div>
