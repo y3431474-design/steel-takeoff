@@ -1437,6 +1437,11 @@ function build() {
     for (const r of S.rows) { if (r.grp !== V.title || !(r.n > 0) || r.axMul || r.platMul || r._m || r.viewMul || r.st === 'dup') continue; r.n *= V.k; r.viewMul = V.k; hit++;
       r.remark = (r.remark ? r.remark + '；' : '') + `${V.why}，这张图代表 ${V.axes} 共 ${V.k} 处，根数×${V.k}`; }
     if (hit) S.multApplied.push(`「${V.title}」按 ${V.k} 处计（${V.axes} 轴；${V.why}），${hit} 行`); }
+  // 平面只画了一座、柱脚图里有几座的独立小结构（房中房等，见 site-copies.js）：多出来的几座照画出来的那座另列一行，标“推算”，不混进按图计的行里
+  for (const C of S.R.siteCopies || []) { for (const r of S.rows.slice()) { if (!C.titles.includes(r.grp) || !r.inc || !(r.n > 0) || r.st === 'dup' || r.st === 'info' || r.siteCopy || r.detail) continue;
+      const w = `${C.why}：另外 ${C.k - 1} 座的 ${r.id}，照画出来的这座计`;
+      S.rows.push(Object.assign({}, r, { key: r.key + '|座', n: r.n * (C.k - 1), st: 'q', siteCopy: C.k - 1, copyOf: r, lens: r.lens?.slice(), pieces: r.pieces, lowerPoints: r.lowerPoints?.map(p => ({ ...p, copy: true })), colEnds: (r.colEnds || 0) * (C.k - 1), beamEnds: (r.beamEnds || 0) * (C.k - 1), remark: w,
+        evalItem: { unit: '根', what: `${C.titles.join('、')} 的第 2${C.k > 2 ? `~${C.k}` : ''} 座：${r.id}（${r.specText}）`, why: C.why, how: '按画出来的那座的根数、长度计入', len: r.len, n: r.n * (C.k - 1), spec: r.spec } })); } }
   // 只冲销有编号、已实际计量的平面梁所对应的那一根立面梁。保留其余轴线。
   const floorPlan=new Map();
   for(const r of S.rows)if(r.inc && !r.frame && r.n>0 && r.len>0 && r.spec && r.n===r.pieces?.length)
