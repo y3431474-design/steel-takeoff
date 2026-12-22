@@ -6,7 +6,7 @@ const t1 = kg => kg >= 99500 ? Math.round(kg / 1000).toLocaleString() : (kg / 10
 const $ = id => document.getElementById(id);
 const C = { inc: '#0a9a63', dup: '#d08a00', out: '#e02020', sel: '#1f6bff' };
 
-let D = null, item = null, view = null, bg = null, cam = null, hit = null, step = -1, rowSel = null, F = null, info = null, all = false;
+let keepK = null, D = null, item = null, view = null, bg = null, cam = null, hit = null, step = -1, rowSel = null, F = null, info = null, all = false;
 
 // 打开 / 刷新：d = { verify, F(原图图元), weight(行)→kg, label(楼栋名), notes(分栋说明) }
 export function renderVerify(d) {
@@ -28,12 +28,15 @@ export function renderVerify(d) {
     (sk.length ? `<tr class="sep"><td colspan="5">下面这些图上没有第二处可以对，不打勾，只列出来（共 ${t1(V.skKg)} 吨，占 ${p(V.skKg)}%）</td></tr>${sk.map(tr).join('')}` : '') + '</tbody></table>';
   $('vfList').querySelectorAll('tr[data-k]').forEach(r => { const go = () => pickItem(+r.dataset.k); r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
   const s = $('verifySignal'); if (s) { s.hidden = V.lv === 'ok'; s.className = 'signal ' + cls; }
-  item = null; if (its.length) pickItem(its[0][1]);
+  const keep = keepK && V.items.findIndex(o => o.k === keepK); keepK = null; item = null; if (its.length) pickItem(keep >= 0 && keep !== null ? keep : its[0][1]);
 }
 
 function pickItem(i) {
   item = D.verify.items[i]; $('vfList').querySelectorAll('tr[data-k]').forEach(r => r.classList.toggle('sel', +r.dataset.k === i));
   $('vfName').textContent = item.k; $('vfHow').textContent = item.how || (item.lv === 'skip' ? '图上没有第二处独立的依据，只能看清单里算在哪。' : '');
+  const fb = $('vfFill'), f = item.fill, fd = item.filled; fb.hidden = !(f || fd?.n > 0); // 没写编号的线：给出推算，点了才计入
+  if (!fb.hidden) { fb.innerHTML = fd?.n > 0 ? `<span>已按旁边同类构件补了 ${fd.n} 根，约 ${t1(fd.kg)} 吨（推算，在清单里标着“没编号（参照…）”）。</span><button type="button" class="btn">撤回</button>`
+    : `<span>红线里有 ${f.n} 根（${Math.round(f.L / 1000)} 米）旁边没写编号。按旁边同类构件的规格推算，约 <b>${t1(f.kg)} 吨</b>，现在没有计入。</span><button type="button" class="btn">补上</button>`; const on = !(fd?.n > 0); fb.querySelector('button').onclick = () => { keepK = item.k; D.onFill?.(item.k, on); }; }
   let vs = item.views; if (!vs.length) { // 没有独立依据的：只把清单行画出来，全部用灰蓝色，不表示对上
     const by = new Map(); for (const r of item.rows) for (const p of r.pieces || []) if (p.p0 && p.p1 && isFinite(p.p0[0]) && isFinite(p.p1[0])) { const v = by.get(r.grp) || by.set(r.grp, { name: r.grp, lines: [], marks: [], out: 0 }).get(r.grp); v.lines.push({ a: p.p0, b: p.p1, st: 'only', r: r.key }); } vs = [...by.values()].sort((a, b) => b.lines.length - a.lines.length); }
   item._v = vs; $('vfView').innerHTML = vs.map((v, k) => { const o = v.lines.filter(l => l.st === 'out').length + v.marks.filter(m => !m.ok).length; return `<option value="${k}">${esc(v.name)}（${o ? `${o} 处没对上` : v.lines.length ? v.lines.length + ' 段' : v.marks.length + ' 处'}）</option>`; }).join('');

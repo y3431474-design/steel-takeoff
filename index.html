@@ -337,6 +337,8 @@ th { position:sticky; top:0; z-index:2; color:var(--muted); background:var(--sub
 .vffig { position:sticky; top:14px; min-width:0 }
 .vfbar { gap:8px; flex-wrap:wrap } .vfbar>b { font-size:15px } .vfbar select { max-width:360px; height:34px } .vfbar .btn { min-height:32px; padding:0 11px }
 #vfHow,#vfLeg { font-size:12px; margin:6px 0 }
+#vfFill { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin:6px 0; padding:8px 10px; border:1px solid #d08a00; border-radius:6px; font-size:13px }
+#vfFill[hidden] { display:none }
 .vfcan { position:relative; border:1px solid var(--edge); border-radius:6px; background:var(--paper); overflow:hidden }
 #vfCv { display:block; width:100%; height:clamp(300px,48vh,620px); cursor:grab; touch-action:none }
 #vfInfo { position:absolute; left:8px; bottom:8px; max-width:calc(100% - 16px); background:var(--ink); color:var(--paper); padding:5px 10px; border-radius:5px; font-size:13px; pointer-events:none }
@@ -709,6 +711,7 @@ dialog h2 { font-size:17px }
             <span class="push"><button type="button" class="btn" id="vfOut" aria-label="缩小">－</button> <button type="button" class="btn" id="vfIn" aria-label="放大">＋</button> <button type="button" class="btn" id="vfFit">看全图</button></span></div>
           <p class="note" id="vfLeg"><i class="k inc"></i>绿：清单里有　<i class="k out"></i>红：图上画了，清单里没有　<i class="k dup"></i>黄：和别的图重复，不重复计</p>
           <p class="note" id="vfHow"></p>
+          <div id="vfFill" hidden></div>
           <div class="vfcan"><canvas id="vfCv" aria-label="原图和清单对照图，可拖动、滚轮缩放、点线查看"></canvas><div id="vfInfo" hidden></div></div>
           <div id="vfRows"></div>
         </div>

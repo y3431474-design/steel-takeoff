@@ -99,29 +99,48 @@ function clusters(lines, gap = 1200) { // 端点或线身相距 gap 以内算挨
   const C = 3000, g = new Map(), par = lines.map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
   lines.forEach((l, i) => { const L = near(l.a, l.b), n = Math.max(1, Math.ceil(L / 900)); for (let k = 0; k <= n; k++) { const x = l.a[0] + (l.b[0] - l.a[0]) * k / n, y = l.a[1] + (l.b[1] - l.a[1]) * k / n, cx = Math.floor(x / C), cy = Math.floor(y / C); for (let u = -1; u <= 1; u++) for (let w = -1; w <= 1; w++) for (const q of g.get((cx + u) + '|' + (cy + w)) || []) if (f(q.i) !== f(i) && Math.hypot(q.x - x, q.y - y) < gap) par[f(q.i)] = f(i); const key = cx + '|' + cy; (g.get(key) || g.set(key, []).get(key)).push({ x, y, i }); } });
   const by = new Map(); lines.forEach((l, i) => { const k = f(i); (by.get(k) || by.set(k, []).get(k)).push(l); }); return [...by.values()]; }
+// “详钢架立面图”“详见GJ-1”这种引注：写在线旁边，表示这根在那张图里画、在那张图里算
+function seeTexts(R) { if (R._see) return R._see; const l = []; for (const t of R.evidenceInput?.F || []) { const s = (t.kind === 'text' && t.text || '').replace(/\s/g, ''); if (s.length <= 16 && /^(?:另?详见?|见)[^，。；]*(?:立面|剖面|钢架|刚架|框架|GJ)[^，。；]*$/.test(s)) l.push({ p: t.p, s }); } Object.defineProperty(R, '_see', { value: l, enumerable: false }); return l; }
 const boxOf = (ls, m = 0) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const l of ls) for (const p of [l.a, l.b]) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); } return [b[0] - m, b[1] - m, b[2] + m, b[3] + m]; };
 // 平移：红的一堆里每条线去找一样长、一样方向的清单线，看哪个平移量得票最多
-function shiftTo(g, ls, pool) { const votes = new Map(), hz = l => Math.abs(l.a[0] - l.b[0]) > Math.abs(l.a[1] - l.b[1]), mid = l => [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2], P = pool.map(l => ({ L: near(l.a, l.b), h: hz(l), m: mid(l) })); const smp = ls.slice().sort((a, b) => near(b.a, b.b) - near(a.a, a.b)).slice(0, 60);
-  for (const l of smp) { const L = near(l.a, l.b), h = hz(l), m = mid(l); for (const q of P) if (q.h === h && Math.abs(q.L - L) < 60) { const k = Math.round((q.m[0] - m[0]) / 200) + '|' + Math.round((q.m[1] - m[1]) / 200); votes.set(k, (votes.get(k) || 0) + 1); } }
-  for (const [k] of [...votes].filter(x => x[1] >= Math.min(3, smp.length)).sort((a, b) => b[1] - a[1]).slice(0, 4)) { const [dx, dy] = k.split('|').map(x => x * 200); if (Math.hypot(dx, dy) < 1000) continue; let T = 0, c = 0; const mv = p => [p[0] + dx, p[1] + dy], st = ls.map(l => { const s = lineState(g, mv(l.a), mv(l.b)); T += s.L; c += s.L * s.inc; return s.inc >= 0.5; }); if (c > 0.7 * T) return st; }
-  return null; }
+function shiftTo(g, ls, pool, min = 0) { // min：给了就不要求整堆都对上，挑对上线最多的那个平移，至少 min 条
+  let best = null; const votes = new Map(), hz = l => Math.abs(l.a[0] - l.b[0]) > Math.abs(l.a[1] - l.b[1]), mid = l => [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2], P = pool.map(l => ({ L: near(l.a, l.b), h: hz(l), m: mid(l) })); const smp = ls.slice().sort((a, b) => near(b.a, b.b) - near(a.a, a.b)).slice(0, 60);
+  for (const l of smp) { const L = near(l.a, l.b), h = hz(l), m = mid(l); for (const q of P) if (q.h === h && Math.abs(q.L - L) < 60) { const X = q.m[0] - m[0], Y = q.m[1] - m[1], k = Math.round(X / 200) + '|' + Math.round(Y / 200), o = votes.get(k) || votes.set(k, { n: 0, x: 0, y: 0 }).get(k); o.n++; o.x += X; o.y += Y; } }
+  for (const o of [...votes.values()].filter(o => o.n >= Math.min(min || 3, 3, smp.length)).sort((a, b) => b.n - a.n).slice(0, min ? 8 : 4)) { const dx = o.x / o.n, dy = o.y / o.n; if (Math.hypot(dx, dy) < 1000) continue; let T = 0, c = 0; const mv = p => [p[0] + dx, p[1] + dy], st = ls.map(l => { const s = lineState(g, mv(l.a), mv(l.b)); T += s.L; c += s.L * s.inc; return s.inc >= 0.5; }); if (min) { if (st.filter(Boolean).length >= Math.max(min, best ? best.n + 1 : 0)) best = { st, n: st.filter(Boolean).length }; } else if (c > 0.7 * T) return st; }
+  return best && best.st; }
 const floorKey = t => String(t || '').replace(/[\s（）()]/g, '').replace(/结构|钢结构|钢梁|梁|楼板|板|配筋|平面|布置|图|钢/g, '');
-function sortOut(R, g, lines, pool, beam, byNo) { // → {detail:Set, same:Set, byNo:Map(线→清单行)}
-  const detail = new Set(), same = new Set(), no = new Map(), tx = textGrid(R), out = lines.filter(l => l.st === 'out'); if (!out.length) return { detail, same, no };
-  for (const c of clusters(out)) { const b = boxOf(c, 900), idT = tx(b, 'm'), ids = idT.length, dw = tx(boxOf(c, 2500), 'd').length;
+function sortOut(R, g, lines, pool, beam, byNo, far = []) { // → {detail:Set, same:Set, byNo:Map(线→清单行)}
+  const detail = new Set(), same = new Set(), else_ = new Set(), rest = [], no = new Map(), tx = textGrid(R), out = lines.filter(l => l.st === 'out'); if (!out.length) return { detail, same, else_, no };
+  const see = beam ? seeTexts(R) : []; if (see.length) for (const l of out) { const L = near(l.a, l.b), u = [(l.b[0] - l.a[0]) / L, (l.b[1] - l.a[1]) / L]; const t = L > 1500 && see.find(t => { const dx = t.p[0] - l.a[0], dy = t.p[1] - l.a[1], q = dx * u[0] + dy * u[1]; return q > -0.1 * L && q < 0.9 * L && Math.abs(dx * u[1] - dy * u[0]) < 900; }); if (t) { l.see = t.s; else_.add(l); } }
+  for (const c of clusters(out.filter(l => !else_.has(l)))) { const b = boxOf(c, 900), idT = tx(b, 'm'), ids = idT.length, dw = tx(boxOf(c, 2500), 'd').length;
     // 清单里按编号 × 详图算、没有记图上位置的（如门形柱间支撑）：这一堆旁边写的就是这个编号
     if (b[2] - b[0] < 16000 && b[3] - b[1] < 16000) { const hit = tx(boxOf(c, 1800), 'm').map(t => byNo.get(nid(t.s.replace(/[()（）]/g, '')))).find(Boolean); if (hit) { c.forEach(l => no.set(l, hit)); continue; } }
     // 实际宽度画成双线的（一对一对平行、隔 60~800mm）是放大详图，布置图上的梁是单线
-    const pr = c.length >= 6 ? c.filter(l => { const L = near(l.a, l.b); if (L > 9000 || L < 300) return false; const u = [(l.b[0] - l.a[0]) / L, (l.b[1] - l.a[1]) / L], m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]; return c.some(q => { if (q === l) return false; const M = near(q.a, q.b) || 1; if (Math.abs(u[0] * (q.b[1] - q.a[1]) - u[1] * (q.b[0] - q.a[0])) > 0.05 * M) return false; const dx = (q.a[0] + q.b[0]) / 2 - m[0], dy = (q.a[1] + q.b[1]) / 2 - m[1], h = Math.abs(dx * u[1] - dy * u[0]), t = Math.abs(dx * u[0] + dy * u[1]); return h > 60 && h < 800 && t < 0.5 * (L + M) * 0.8; }); }).length : 0;
+    const pr = c.length >= 6 || c.length >= 2 && !ids && b[2] - b[0] < 9000 && b[3] - b[1] < 9000 ? c.filter(l => { const L = near(l.a, l.b); if (L > 9000 || L < 300) return false; const u = [(l.b[0] - l.a[0]) / L, (l.b[1] - l.a[1]) / L], m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]; return c.some(q => { if (q === l) return false; const M = near(q.a, q.b) || 1; if (Math.abs(u[0] * (q.b[1] - q.a[1]) - u[1] * (q.b[0] - q.a[0])) > 0.05 * M) return false; const dx = (q.a[0] + q.b[0]) / 2 - m[0], dy = (q.a[1] + q.b[1]) / 2 - m[1], h = Math.abs(dx * u[1] - dy * u[0]), t = Math.abs(dx * u[0] + dy * u[1]); return h > 60 && h < 800 && t < 0.5 * (L + M) * 0.8; }); }).length : 0;
     if (dw >= 2 && dw > ids || pr > 0.6 * c.length && ids < 0.1 * c.length) { c.forEach(l => detail.add(l)); continue; }
-    if (beam && c.length >= 4 && ids < 0.15 * c.length) { const st = shiftTo(g, c, pool); if (st) c.forEach((l, i) => { if (st[i]) same.add(l); }); } }
-  return { detail, same, no };
+    if (beam && ids < 0.15 * c.length) { const st = c.length >= 4 ? shiftTo(g, c, pool) : null; if (st) c.forEach((l, i) => { if (st[i]) same.add(l); }); else rest.push(...c); } }
+  // 整张图上自己写了编号的梁几乎没有（如屋面结构平面图上带出来的下层梁）：拿别的图已经算进清单的梁去对，对得上就是同一批梁的衬底。
+  //   几块下层屋面可能来自几张图，所以一批一批地平移着对；剩下的如果和某一张图的梁根数、长度一一对得上（图转了 90° 的情况），也算同一批
+  if (beam && far.length && rest.length >= 4) { let left = rest.slice(); for (let k = 0; k < 6 && left.length; k++) { const st = shiftTo(g, left, far, k ? 2 : 4); if (!st) break; left = left.filter((l, i) => { if (st[i]) else_.add(l); return !st[i]; }); }
+    if (left.length >= 4) { const by = new Map(); for (const q of far) (by.get(q.grp) || by.set(q.grp, []).get(q.grp)).push(near(q.a, q.b)); for (const ls of by.values()) { if (ls.length > 1.5 * left.length) continue; const fr = ls.slice().sort((a, b) => a - b), hit = left.filter(l => { const L = near(l.a, l.b), i = fr.findIndex(x => Math.abs(x - L) < 0.04 * L); if (i < 0) return false; fr.splice(i, 1); return true; }); if (hit.length >= 0.8 * left.length && hit.length >= 0.8 * ls.length) { hit.forEach(l => else_.add(l)); break; } } } }
+  return { detail, same, else_, no };
 }
 // 只留这张图本身范围里的线：放大的节点详图、没有成排轴号的典型做法图不数；清单里已经用了这张图的，范围放宽到把清单的线都包进来
 function trim(R, g, v, plan, inList) {
   const b = viewBox(R, v.title, v.sh, plan), cov = l => lineState(g, l.a, l.b).inc >= 0.5; if (!b) return inList ? v.lines : null;
   const det = detailAt(R), ins = l => { const x = (l.a[0] + l.b[0]) / 2, y = (l.a[1] + l.b[1]) / 2; return !det([x, y]) && x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1; }, sum = f => v.lines.filter(f).reduce((a, l) => a + near(l.a, l.b), 0), c0 = sum(cov), c1 = sum(l => cov(l) && !ins(l));
   return c1 > 0.3 * c0 && c0 > 0 ? v.lines : v.lines.filter(l => ins(l) || cov(l));
+}
+// 图上画了、旁边没写编号的线：按同一张图里挨着它、和它平行的同类构件给出推算规格。只给建议，用户在核对页点了“补上”才计入
+//   顺着同一条直线接着的那根最像；其次是平行、长短差不多、离得最近的；再其次是平行、离得最近的
+function suggest(views, rows, stds, stdOf) {
+  const out = new Map(); let kg = 0, n = 0, L = 0; for (const v of views) { const red = v.lines.filter(l => l.st === 'out' && near(l.a, l.b) >= 800), sum = st => v.lines.filter(l => l.st === st).reduce((a, l) => a + near(l.a, l.b), 0); if (!red.length || sum('dup') > sum('inc') || sum('out') > 0.6 * sum('inc')) continue;
+    const ps = []; for (const r of rows) if (r.inc && r.grp === v.name && !r.frame && !r.vfill && stds.includes(stdOf(r)) && r.spec?.wPerM > 0 && r.id !== '未注明') for (const p of r.pieces || []) if (isPt(p.p0) && isPt(p.p1)) ps.push({ r, a: p.p0, b: p.p1, L: near(p.p0, p.p1) }); if (!ps.length) continue;
+    for (const l of red) { const len = near(l.a, l.b), u = [(l.b[0] - l.a[0]) / len, (l.b[1] - l.a[1]) / len], m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]; let b = null;
+      for (const p of ps) { if (p.L < 1 || Math.abs(u[0] * (p.b[1] - p.a[1]) - u[1] * (p.b[0] - p.a[0])) > 0.05 * p.L) continue; const dx = (p.a[0] + p.b[0]) / 2 - m[0], dy = (p.a[1] + p.b[1]) / 2 - m[1], h = Math.abs(dx * u[1] - dy * u[0]), t = Math.max(0, Math.abs(dx * u[0] + dy * u[1]) - (len + p.L) / 2); if (h > 25000 || t > 25000) continue;
+        const col = h < 250 && t < 1200, sc = h + t + (col ? -1e6 : Math.abs(p.L - len) < 0.06 * len ? 0 : 30000); if (!b || sc < b.sc) b = { sc, p, col }; }
+      if (!b) continue; const r = b.p.r, k = v.name + '|' + r.id + '|' + r.spec.text + '|' + Math.round(len / 50), o = out.get(k) || out.set(k, { grp: v.name, from: r, len: Math.round(len), n: 0, pieces: [], col: 0 }).get(k); o.n++; o.col += b.col ? 1 : 0; o.pieces.push({ p0: l.a, p1: l.b, len, sheet: v.sh }); kg += len / 1000 * r.spec.wPerM; n++; L += len; } }
+  return n ? { rows: [...out.values()], kg, n, L } : null;
 }
 const colPlan = t => /柱/.test(t) && !/梁/.test(t); // 柱平面图上的梁线是衬底，梁在梁平面图里算
 const LINE = [ // [显示名, 图形统计里的类别（可几种）, 图名要求, 图名排除, 清单里的标准类]
@@ -177,14 +196,15 @@ export function buildVerify({ rows, R, ev, wOf, stdOf, total, xc, partsKg = 0 })
   for (const [name, ks, want, no, std] of LINE) { const vs = (ev?.views || []).filter(v => ks.includes(v.k) && v.lines?.length && want(v.view) && !(no && no.test(v.view))), w = kg(std.length === 1 && std[0] === '支撑' ? [] : std);
     let wk = std[0] === '支撑' ? inc.filter(r => stdOf(r) === '支撑' && (name === '柱间支撑') === !/平面|屋面/.test(r.grp || '')).reduce((a, r) => a + (wOf(r) || 0), 0) : name === '楼层、夹层钢梁' ? pick(['钢梁'], r => !r.frame).reduce((a, r) => a + (wOf(r) || 0), 0) : w;
     let L = 0, cov = 0, dup = 0, nn = 0, no0 = 0; const rowsOn = t => { const k = floorKey(t); return inc.filter(r => stdOf(r) === '钢梁' && !r.frame && floorKey(r.grp) === k).flatMap(r => (r.pieces || []).filter(p => isPt(p.p0) && isPt(p.p1)).map(p => ({ a: p.p0, b: p.p1 }))); };
-    const per = [], skipV = [], same = [], grps = new Set(inc.filter(r => std.includes(stdOf(r)) && r.pieces?.length).map(r => r.grp));
+    const farBeams = t => inc.filter(r => stdOf(r) === '钢梁' && !r.frame && r.grp !== t).flatMap(r => (r.pieces || []).filter(p => isPt(p.p0) && isPt(p.p1)).map(p => ({ a: p.p0, b: p.p1, grp: r.grp })));
+    const bgV = [], per = [], skipV = [], same = [], grps = new Set(inc.filter(r => std.includes(stdOf(r)) && r.pieces?.length).map(r => r.grp));
     for (const v of vs) { let l0 = 0, o0 = 0, c0 = 0; const src = trim(R, g, v, inPlan(v.view), grps.has(v.view)); if (!src) { skipV.push(v.view); continue; }
       const beam = name === '楼层、夹层钢梁', lines = [], ar = beam ? arrows(src) : new Set(), fv = beam && fr?.all.get(v.view + '|' + v.sh);
       for (const q of src) { if (ar.has(q)) continue;
         // 平面图上顺着刚架方向、压在标了 GJ 的轴线上的线就是刚架本身，在“刚架”那一行核对
         if (beam && near(q.a, q.b) > 30000 && lineState(g, q.a, q.b).out > 0.5) continue; // 通长一条、没有哪根梁盖着的：屋脊、天沟、分界这类线
         if (fv && Math.abs(q.a[fv.d] - q.b[fv.d]) < 300) { const m = fv.marks.find(m => Math.abs(m.p[fv.d] - q.a[fv.d]) < 700); if (m) { if (fv === fr) frLines.push({ a: q.a, b: q.b, st: m.ids.length ? 'inc' : 'out', r: null }); continue; } } const s = lineState(g, q.a, q.b); l0 += s.L; o0 += s.L * s.out; c0 += s.L * s.inc; dup += s.L * s.dup; nn++; for (const x of pieces(q, s)) { if (x.st === 'out') no0++; lines.push(x); } }
-      { const pool = beam ? rowsOn(v.view).concat(lines.filter(l => l.st === 'inc')) : [], q = sortOut(R, g, lines, pool, beam, byNo); for (const [l, k] of q.no) { const n = near(l.a, l.b); l.st = 'inc'; l.r = k; o0 -= n; c0 += n; no0--; } for (const l of q.detail) { const n = near(l.a, l.b); l0 -= n; o0 -= n; no0--; nn--; lines.splice(lines.indexOf(l), 1); } for (const l of q.same) { l.st = 'dup'; o0 -= near(l.a, l.b); no0--; dup += near(l.a, l.b); } if (q.same.size) same.push(v.view); o0 = Math.max(0, o0); }
+      { const own = beam ? rowsOn(v.view) : [], pool = beam ? own.concat(lines.filter(l => l.st === 'inc')) : [], q = sortOut(R, g, lines, pool, beam, byNo, beam && !own.length && c0 < 0.1 * l0 ? farBeams(v.view) : []); for (const [l, k] of q.no) { const n = near(l.a, l.b); l.st = 'inc'; l.r = k; o0 -= n; c0 += n; no0--; } for (const l of q.detail) { const n = near(l.a, l.b); l0 -= n; o0 -= n; no0--; nn--; lines.splice(lines.indexOf(l), 1); } for (const l of q.same) { l.st = 'dup'; o0 -= near(l.a, l.b); no0--; dup += near(l.a, l.b); } if (q.same.size) same.push(v.view); for (const l of q.else_) { l.st = 'dup'; o0 -= near(l.a, l.b); no0--; dup += near(l.a, l.b); } if (q.else_.size) bgV.push(v.view); o0 = Math.max(0, o0); }
       L += l0; cov += c0; per.push({ view: v.view, name: v.view, title: v.title, sh: v.sh, n: lines.length, L: l0, out: o0, cov: c0, lines, marks: [] }); }
     const rs = pick(std, r => vs.some(v => v.view === r.grp)); rs.forEach(r => used.add(r.key));
     if (name === '楼层、夹层钢梁' && vs.length) wk = rs.filter(r => !r.frame).reduce((a, r) => a + (wOf(r) || 0), 0);
@@ -192,8 +212,9 @@ export function buildVerify({ rows, R, ev, wOf, stdOf, total, xc, partsKg = 0 })
     const out0 = Math.max(0, L - cov - dup), f = L ? out0 / L : 0, bad = per.filter(p => p.out > 0.08 * p.L && p.out > 3000).sort((a, b) => b.out - a.out), missW = Math.min(total, wk * (L ? out0 / Math.max(0.2 * L, cov) : 0)), small = missW < Math.max(1000, 0.001 * total);
     const lv = small || f <= 0.05 && !bad.some(p => p.out > 0.3 * p.L && p.n > 5) ? 'ok' : 'warn';
     add({ k: name, want: `${nn} 段，共 ${M(L)}`, got: `盖住 ${M(cov + dup)}`, lv, kg: wk, miss: lv === 'ok' ? 0 : missW, rows: rs, views: per,
+      fill: ['楼层、夹层钢梁', '屋面水平支撑', '系杆'].includes(name) ? suggest(per, inc, std, stdOf) : null, filled: inc.filter(r => r.vfill === name).reduce((a, r) => ({ n: a.n + (r.n || 0), kg: a.kg + (wOf(r) || 0) }), { n: 0, kg: 0 }),
       say: lv === 'ok' ? `图上画的线，清单里 ${Math.min(100, Math.round((1 - f) * 100))}% 都有${f > 0.05 ? `，没盖住的 ${M(out0)} 约 ${(missW / 1000).toFixed(1)} 吨，量小` : ''}` : `${M(out0)} 没在清单里${bad.length ? `，主要在「${bad[0].view}」${bad[1] ? `、「${bad[1].view}」` : ''}` : ''}`,
-      how: '图上数：把这类构件的线从原图重新找一遍。清单：每一行都记着它对应图上哪条线，盖得住就算对上。' + (skipV.length ? `没数的图：${[...new Set(skipV)].slice(0, 4).join('、')}（没有成排的轴号，当典型做法图）。` : '') + (same.length ? `黄线：「${[...new Set(same)].slice(0, 3).join('」「')}」里同样的梁画了两遍，只有一遍写了编号（另一遍多半是楼板图），按一层算；如果其实是两层，请告诉我。` : '') }); }
+      how: '图上数：把这类构件的线从原图重新找一遍。清单：每一行都记着它对应图上哪条线，盖得住就算对上。' + (skipV.length ? `没数的图：${[...new Set(skipV)].slice(0, 4).join('、')}（没有成排的轴号，当典型做法图）。` : '') + (same.length ? `黄线：「${[...new Set(same)].slice(0, 3).join('」「')}」里同样的梁画了两遍，只有一遍写了编号（另一遍多半是楼板图），按一层算；如果其实是两层，请告诉我。` : '') + (bgV.length ? `「${[...new Set(bgV)].slice(0, 3).join('」「')}」上的黄线：别的图里已经算过的同一批梁（或旁边写着“详××图”），不重复算。` : '') }); }
   // ⑤ 隅撑：图上画的短线，一处记一根还是两根按清单，只看每一处有没有算到
   { const w = kg(['隅撑']), vs = (ev?.views || []).filter(v => v.k === '隅撑' && v.lines?.length && /平面|布置|立面/.test(v.view) && !/详图|大样|节点|剖面/.test(v.view));
     if (w > 0 || vs.length) { let n = 0, o = 0; const per = new Map(), views = vs.map(v => { let u = 0; const lines = (trim(R, g, v, inPlan(v.view), true) || []).map(q => { const s = lineState(g, q.a, q.b), st = s.out > 0.5 ? 'out' : s.dup > s.inc ? 'dup' : 'inc'; n++; if (st === 'out') { o++; u++; } return { a: q.a, b: q.b, st, r: s.r }; }); if (u) per.set(v.view, (per.get(v.view) || 0) + u); return { name: v.view, sh: v.sh, title: v.title, lines, marks: [], out: u }; });

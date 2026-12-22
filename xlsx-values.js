@@ -10,8 +10,9 @@ export function fillFormulaValues(X, wb) {
     if (c && c.f) { if (busy.has(key)) return NaN; busy.add(key); v = evalF(c.f, ws, sn); busy.delete(key); }
     memo.set(key, v); return v;
   };
-  const range = (ws, sn, a, b) => { const s = dec(a), e = dec(b), out = [];
-    for (let r = s.r; r <= e.r; r++) for (let c = s.c; c <= e.c; c++) out.push(cellVal(ws, X.utils.encode_cell({ r, c }), sn)); return out; };
+  const rm = new Map(); // 同一块区域（SUMIFS 每行都用整列）只取一次
+  const range = (ws, sn, a, b) => { const k = sn + '!' + a + ':' + b; if (rm.has(k)) return rm.get(k); const s = dec(a), e = dec(b), out = [];
+    for (let r = s.r; r <= e.r; r++) for (let c = s.c; c <= e.c; c++) out.push(cellVal(ws, X.utils.encode_cell({ r, c }), sn)); rm.set(k, out); return out; };
   const num = v => typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : 0);
   const match = (v, crit) => { if (typeof crit === 'number') return num(v) === crit && v !== undefined && v !== '' ;
     return String(v ?? '') === String(crit ?? ''); };
