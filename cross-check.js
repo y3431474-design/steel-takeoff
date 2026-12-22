@@ -31,9 +31,12 @@ export function crossCheck({ rows, R, total = 0, colKg = 0 }) {
     if (N && zero.length) add('warn', '没找到位置的刚架', `${drawn.size} 种`, `${drawn.size - zero.length} 种`, `${zero.slice(0, 6).join('、')} 画了立面，平面图上没找到这个编号，按 1 榀计`); }
   // ② 落地柱 ↔ 柱脚
   const feet = (R.baseFeet || []).reduce((a, f) => a + (f.bases || 0), 0);
+  // 楼梯柱也有自己的柱脚，但不在刚架立面和柱平面上，清单里在楼梯剖面那边计：柱脚多出来的先拿它抵
+  const stair = rows.reduce((a, r) => a + (r.inc && r.st !== 'info' && !r.footDet && /^(G|L)?TZ-?\d/i.test(r.id || '') ? r.n || 0 : 0), 0);
   if (feet && cols) { const d = feet - cols, each = cols ? colKg / cols : 0, tol = Math.max(3, 0.03 * feet);
     if (feet < 0.7 * cols) add('skip', '柱子对柱脚', feet, cols, `柱脚图上写了编号的柱脚只有 ${feet} 个，比柱子（${cols} 根）少得多，多半没逐个标，这一项核不了`);
     else if (Math.abs(d) <= tol) add('ok', '柱子对柱脚', feet, cols, `柱脚 ${feet} 个，落地柱 ${cols} 根`);
+    else if (d > 0 && stair && d - stair <= tol) { add('ok', '柱子对柱脚', feet, cols, `柱脚 ${feet} 个，落地柱 ${cols} 根，另外楼梯柱算了 ${stair} 根，多出来的 ${d} 个柱脚按楼梯柱的看`); items[items.length - 1].stair = stair; }
     else if (d < 0) add('warn', '柱子对柱脚', feet, cols, `柱脚 ${feet} 个，落地柱却算了 ${cols} 根，多 ${-d} 根，可能有柱子重复，或柱脚图没全标`);
     else { // 差在哪：按数字轴比每榀刚架下面的柱脚数和立面上的落地柱数；不在刚架轴线上的柱脚按编号列
       const perAx = new Map(), off = new Map(); for (const f of R.baseFeet || []) for (const u of f.locations || []) { const id = u.frame && nid(u.frame); if (u.axis && id && g.per.has(id)) { const k = u.axis; const o = perAx.get(k) || perAx.set(k, { id, n: 0 }).get(k); o.n++; } else off.set(f.id, (off.get(f.id) || 0) + 1); }

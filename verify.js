@@ -173,8 +173,8 @@ export function buildVerify({ rows, R, ev, wOf, stdOf, total, xc, partsKg = 0 })
     if (!c) add({ k: '柱子', want: '', got: `${xc?.raw ? xc.raw.frameCols + xc.raw.planCols : ''} 根落地柱`, lv: 'skip', say: '图上没找到写了编号的柱脚图，没法数该有几根', kg: w, rows: rs });
     else { const g0 = groundColumns(rows, R), bad = new Map();
       for (const f of feet) for (const u of f.locations || []) { const id = u.frame && nid(u.frame); if (u.axis && id && g0.per.has(id)) { const o = bad.get(u.axis) || bad.set(u.axis, { n: 0, c: g0.per.get(id).filter(x => !x.only || x.only.includes(String(u.axis))).length }).get(u.axis); o.n++; } }
-      add({ k: '柱子', want: `${c.want} 个柱脚`, got: `${c.got} 根落地柱`, lv: c.lv === 'miss' ? 'warn' : c.lv, miss: c.lv === 'warn' && c.want > c.got ? c.kg || 0 : c.lv === 'bad' ? c.kg : 0, kg: w, rows: rs,
-        say: c.lv === 'ok' ? (c.want === c.got ? '一个柱脚一根柱，对上了' : `差 ${Math.abs(c.want - c.got)}，在 3% 以内`) : c.msg.replace(/^柱脚 \d+ 个，/, ''),
+      add({ k: '柱子', want: `${c.want} 个柱脚`, got: `${c.got} 根落地柱${c.stair ? `，楼梯柱 ${c.stair} 根` : ''}`, lv: c.lv === 'miss' ? 'warn' : c.lv, miss: c.lv === 'warn' && c.want > c.got ? c.kg || 0 : c.lv === 'bad' ? c.kg : 0, kg: w, rows: rs,
+        say: c.stair ? `多出来的 ${c.want - c.got} 个柱脚按楼梯柱的看（楼梯柱清单里已经算了 ${c.stair} 根）` : c.lv === 'ok' ? (c.want === c.got ? '一个柱脚一根柱，对上了' : `差 ${Math.abs(c.want - c.got)}，在 3% 以内`) : c.msg.replace(/^柱脚 \d+ 个，/, ''),
         how: '图上数：柱脚图上写了编号的柱脚。清单：从基础顶面立起来的柱子（上柱、楼层以上的柱不算第二根）。',
         views: (() => { const by = new Map(); for (const f of feet) for (const u of f.locations || []) { const o = bad.get(u.axis), nm = (R.evidenceInput?.titleOf(u.p) || f.title)?.text || String(f.title?.text || f.title || '柱脚图'), v = by.get(nm) || by.set(nm, { name: nm, sh: R.evidenceInput?.sheetOf(u.p), lines: [], marks: [], out: 0 }).get(nm), ok = !(c.lv !== 'ok' && o && o.n > o.c); v.marks.push({ p: u.p, ok, t: f.id + (u.axis ? '（' + u.axis + '轴）' : '') }); if (!ok) v.out++; } return [...by.values()]; })() }); } }
   // ③ 吊车梁：平面上写的编号数（从原图文字直接数）、轴线分出来的跨数，和清单根数比
@@ -209,10 +209,12 @@ export function buildVerify({ rows, R, ev, wOf, stdOf, total, xc, partsKg = 0 })
     const rs = pick(std, r => vs.some(v => v.view === r.grp)); rs.forEach(r => used.add(r.key));
     if (name === '楼层、夹层钢梁' && vs.length) wk = rs.filter(r => !r.frame).reduce((a, r) => a + (wOf(r) || 0), 0);
     if (!per.length) { if (wk > 0) { const r0 = pick(std, r => name !== '楼层、夹层钢梁' || !r.frame); if (name === '楼层、夹层钢梁') r0.forEach(r => used.add(r.key)); add({ k: name, want: '', got: T(wk), lv: 'skip', say: '图上没有单独的图层或线，没法重新数', kg: wk, rows: r0 }); } continue; }
-    const out0 = Math.max(0, L - cov - dup), f = L ? out0 / L : 0, bad = per.filter(p => p.out > 0.08 * p.L && p.out > 3000).sort((a, b) => b.out - a.out), missW = Math.min(total, wk * (L ? out0 / Math.max(0.2 * L, cov) : 0)), small = missW < Math.max(1000, 0.001 * total);
+    const out0 = Math.max(0, L - cov - dup), f = L ? out0 / L : 0, bad = per.filter(p => p.out > 0.08 * p.L && p.out > 3000).sort((a, b) => b.out - a.out), fill = ['楼层、夹层钢梁', '屋面水平支撑', '系杆'].includes(name) ? suggest(per, inc, std, stdOf) : null,
+      // 少了多少吨：能参照旁边同类的按参照的规格算，剩下的才按这类构件平均每米重
+      missW = Math.min(total, wk * (L ? Math.max(0, out0 - (fill?.L || 0)) / Math.max(0.2 * L, cov) : 0) + (fill ? fill.kg * Math.min(1, out0 / fill.L) : 0)), small = missW < Math.max(1000, 0.001 * total);
     const lv = small || f <= 0.05 && !bad.some(p => p.out > 0.3 * p.L && p.n > 5) ? 'ok' : 'warn';
     add({ k: name, want: `${nn} 段，共 ${M(L)}`, got: `盖住 ${M(cov + dup)}`, lv, kg: wk, miss: lv === 'ok' ? 0 : missW, rows: rs, views: per,
-      fill: ['楼层、夹层钢梁', '屋面水平支撑', '系杆'].includes(name) ? suggest(per, inc, std, stdOf) : null, filled: inc.filter(r => r.vfill === name).reduce((a, r) => ({ n: a.n + (r.n || 0), kg: a.kg + (wOf(r) || 0) }), { n: 0, kg: 0 }),
+      fill, filled: inc.filter(r => r.vfill === name).reduce((a, r) => ({ n: a.n + (r.n || 0), kg: a.kg + (wOf(r) || 0) }), { n: 0, kg: 0 }),
       say: lv === 'ok' ? `图上画的线，清单里 ${Math.min(100, Math.round((1 - f) * 100))}% 都有${f > 0.05 ? `，没盖住的 ${M(out0)} 约 ${(missW / 1000).toFixed(1)} 吨，量小` : ''}` : `${M(out0)} 没在清单里${bad.length ? `，主要在「${bad[0].view}」${bad[1] ? `、「${bad[1].view}」` : ''}` : ''}`,
       how: '图上数：把这类构件的线从原图重新找一遍。清单：每一行都记着它对应图上哪条线，盖得住就算对上。' + (skipV.length ? `没数的图：${[...new Set(skipV)].slice(0, 4).join('、')}（没有成排的轴号，当典型做法图）。` : '') + (same.length ? `黄线：「${[...new Set(same)].slice(0, 3).join('」「')}」里同样的梁画了两遍，只有一遍写了编号（另一遍多半是楼板图），按一层算；如果其实是两层，请告诉我。` : '') + (bgV.length ? `「${[...new Set(bgV)].slice(0, 3).join('」「')}」上的黄线：别的图里已经算过的同一批梁（或旁边写着“详××图”），不重复算。` : '') }); }
   // ⑤ 隅撑：图上画的短线，一处记一根还是两根按清单，只看每一处有没有算到
