@@ -545,14 +545,15 @@ function build() {
       const tb = R.specFor(u.inferId, u.sheet);
       let L, n, remark;
       if (u.zone) { n = Math.max(1, u.bays || 1); const isZ = tb?.spec?.kind === 'Z';
-        if (u.edge) { L = u.len / n; remark = `构件表里有 ${u.inferId}、平面上没标编号：按画法认定是天窗/通风器洞口两边紧挨普通檩条的那根 H 型檩条（推算），请核对`; }
+        if (u.bayNote) { L = u.len / n + (u.lap || 0) + (isZ && !u.lap ? u.len / n * (zf - 1) : 0); remark = `图上每一跨写着“${u.bayNote}…”，按跨取编号，没写编号的檩条线都算；${u.lap ? `每跨加搭接 ${u.lap} mm` : isZ ? `图中无搭接长度，Z 型连续檩条按系数 ${zf} 估搭接` : '长度按轴线'}`; }
+        else if (u.edge) { L = u.len / n; remark = `构件表里有 ${u.inferId}、平面上没标编号：按画法认定是天窗/通风器洞口两边紧挨普通檩条的那根 H 型檩条（推算），请核对`; }
         else if (u.lap) { L = u.len / n + u.lap; remark = `按檩条分区表定编号；每跨加搭接 ${u.lap} mm`; }
         else if (isZ) { L = u.len / n * zf; remark = `按分区/轴线范围定编号；图中无搭接长度，Z 型连续檩条按系数 ${zf} 估搭接`; }
         else { L = u.len / n; remark = '按分区/轴线范围定编号'; } }
       else if (u.canopyB) { n = 1; L = u.len * (tb?.spec?.kind === 'Z' ? zf : 1); remark = `系杆图层上没编号、成束平行（间距 ≤2.5 m）的线，判为平面里画出的雨篷檩条，按雨篷檩条图的标准檩条 ${u.inferId} 计${tb?.spec?.kind === 'Z' ? `，Z 型连续檩条按系数 ${zf} 估搭接` : ''}（推算：平面图上画了就按平面算，和雨篷檩条布置图是否同一处拿不准时按量多的计）`; }
       else { n = 1; L = u.len * (tb?.spec?.kind === 'Z' ? zf : 1); remark = u.explicit ? `图中说明“${u.def.text.slice(0, 30)}”${tb?.spec?.kind === 'Z' ? `；Z 型连续檩条按系数 ${zf} 计搭接` : ''}` : '无编号，按同图层相邻已标注构件推断编号'; }
       L = Math.round(L / 5) * 5;
-      const r = add(`I|${grp}|${u.inferId}|${L}`, { grp, id: u.inferId, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark, len: L, st: (u.explicit || (u.zone && u.lap)) ? 'ok' : 'q', inc: true }); // 檩条分区表写明了编号和搭接长度：按表计，不算推算
+      const r = add(`I|${grp}|${u.inferId}|${L}${u.bayNote ? '|跨' + (u.canopy ? '篷' : '') : ''}`, { grp, id: u.inferId, catFix: u.canopy ? '雨棚檩条' : undefined, sumFix: u.canopy ? '雨棚檩条' : undefined, tb, spec: tb?.spec, specText: tb?.spec?.text || '', mat: tb?.mat || '', remark, len: L, st: (u.explicit || (u.zone && u.lap) || u.bayNote) ? 'ok' : 'q', inc: true }); // 檩条分区表写明了编号和搭接长度：按表计，不算推算
       r.n += n; r.pieces.push(u); continue;
     }
     // 图层名表明构件类型（拉条、撑杆、隅撑）的无编号线：不套“未注明檩条/梁”的规格，按该类型取规格（图上构件表有同类就用它，否则用常用规格），作为推算项
@@ -1308,11 +1309,15 @@ function build() {
           const a = LTS(mm[1]), b = LTS(mm[2]); const [src, dst] = b.every(i => own.has(i)) ? [b, a] : a.every(i => own.has(i)) ? [a, b] : [null, null];
           if (!src) continue; const add = dst.filter(i => !own.has(i) && !allK.has(i)); if (add.length) return { add, text: x.trim().slice(0, 40) }; }
         return null; };
+      const secUse = new Map(), secCols = new Map(); // 楼梯剖面 → 用这张剖面的各部楼梯及部数；secCols：梯柱已按楼梯平面算过的楼梯
       for (const [k, sts] of G) { let m = multOf(k), mWhy = `图名写了 ${m} 部楼梯（${k}）`;
         const mir = mirOf(k); if (mir) { m += mir.add.length; mWhy += `，图上注“${mir.text}”，${mir.add.join('、')} 没另画、按本图算，共 ${m} 部`; }
         // 图名没写几部、整套图只有这一部（“楼梯通用”）：按柱脚/柱平面里标“梯柱”的柱脚编号（及“余同”的同样大小柱）数出全楼梯柱根数 ÷ 每部楼梯的梯柱数
         const SC = R.stairCols; if (m === 1 && G.size === 1 && SC && SC.n >= 2) { const per = sts.find(st => st.cols?.n)?.cols.n || 1, m2 = Math.round(SC.n / per);
           if (m2 >= 2 && Math.abs(m2 * per - SC.n) < 0.5) { m = m2; mWhy = `「${SC.title}」里梯柱柱脚 ${SC.id} 共 ${SC.n} 处、每部楼梯 ${per} 根梯柱，按 ${m} 部楼梯计（推算，请核对）`; } }
+        const cp = m === 1 ? sts.map(st => st.copies).find(Boolean) : null;
+        if (cp) { m = cp.n; mWhy = `「${cp.title}」里梯柱的小方框照这部楼梯 ${cp.per} 根一组的样子排了 ${m} 组，这部楼梯图上只画了一部，实际 ${m} 部（请核对）`; }
+        for (const st of sts) if (st.secName) { const o = secUse.get(st.secName) || secUse.set(st.secName, new Map()).get(st.secName); o.set(k, m); }
         const tset = new Set(sts.flatMap(st => st.titles || []));
         if (m > 1) for (const r of S.rows) if (r.proposal && /楼梯花纹钢板/.test(r.grp) && sts.some(st => r.id.startsWith(st.name + ' '))) { if (!r._m) { r._m = m; r.n *= m; r.remark += `；${mWhy}，按 ${m} 部计`; } }
         // 按梯柱数推出的部数：楼梯图上已经量到的构件（梯梁、梯柱等）也按部数乘
@@ -1334,6 +1339,9 @@ function build() {
           else if (o.kind === 'P') { if (!wTot) continue; const k0 = o.maxPlan || o.max; n = k0 * m; len = wTot; how = `长按楼梯总宽 ${wTot} mm，根数取这部楼梯各层平面里标得最多的 ${k0} 处${m > 1 ? ` × ${m} 部` : ''}`; }
           else if (zc && zc.H) { n = (zc.n || o.max) * m; len = zc.H; how = `高按楼梯剖面里梯柱从底到顶量的 ${zc.H} mm，根数按楼梯平面里画的柱 ${zc.n || o.max} 根${m > 1 ? ` × ${m} 部` : ''}`; }
           else { n = o.max * m; len = rise; how = `高按一跑高 ${rise} mm（撑中间平台），根数取各层平面里标得最多的 ${o.max} 处${m > 1 ? ` × ${m} 部` : ''}`; }
+          // 这部楼梯自己的平面里既没画梯柱、也没写梯柱编号，而共用同一张剖面的别的楼梯平面里画了：剖面上那根是别的楼梯的，这部不加
+          if (o.kind === 'Z' && !zc?.n && !o.maxPlan) { const sn = sts.map(st => st.secName).find(Boolean); if (sn && (R.stairPlates || []).some(x => x.secName === sn && x.cols?.n)) continue; }
+          if (o.kind === 'Z') for (const st of sts) if (st.secName) (secCols.get(st.secName) || secCols.set(st.secName, new Set()).get(st.secName)).add(id);
           const shared = o.rows.some(r => r._stmSec);
           for (const r of o.rows) { r.st = 'dup'; if (inSec(r)) r._stmSec = true; r.remark = '楼梯平面里只写了编号，已按楼梯尺寸推算（见同编号推算行）'; }
           if (shared) how += `；${id} 只在同一张图的楼梯剖面里标了一次，这部楼梯平面尺寸、跑数和剖面一致，按同样配置计`;
@@ -1353,7 +1361,20 @@ function build() {
           const Lfl = fls ? slopeSum : nF * Math.hypot(run, rise), top = two ? Math.max(0, wTot - w) : 0, L = Math.round((Lfl * sides + top) / 10) * 10;
           if (L > 0) { const rk = CRANE_ACC.railKgM, out1 = sts.some(st => st.out), nm = out1 ? '室外' : '室内', sp2 = { kind: 'SUM', dims: { parts: [] }, text: `栏杆 ${rk}kg/m`, A: 0, wPerM: rk, sPerM: 0 };
             S.rows.push({ key: `STR|${k}`, grp: `${k} 楼梯构件（按楼梯平面尺寸推算）`, id: '楼梯栏杆', tb: null, spec: sp2, specText: sp2.text, mat: 'Q235B', len: L, n: m, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true, catFix: `${nm}钢梯栏杆`, sumFix: `${nm}钢梯栏杆`, tbd: true, tbdOff: '', stairRail: out1 ? 'o' : 'i',
-              remark: `楼梯栏杆按梯段斜长算米数：${fls ? `各跑斜长 ${fls.map(f => Math.round(Math.hypot(f.run, f.rise))).join('、')}` : `${nF} 跑 × 斜长 ${Math.round(Math.hypot(run, rise))}`} mm，${two ? `两跑并排（总宽 ${wTot} ≥ 2 × 梯段宽 ${w}），每跑靠梯井一侧一道；靠墙一侧没算；最上一层梯井口水平护栏 ${wTot}−${w}=${top} mm` : '单跑，两侧各一道'}；合计 ${fmt(L / 1000, 1)} m${m > 1 ? ` × ${m} 部` : ''}；单重按 ${rk} kg/m 估（含立柱、扶手、中横杆），请按楼梯详图核对` }); } } } }
+              remark: `楼梯栏杆按梯段斜长算米数：${fls ? `各跑斜长 ${fls.map(f => Math.round(Math.hypot(f.run, f.rise))).join('、')}` : `${nF} 跑 × 斜长 ${Math.round(Math.hypot(run, rise))}`} mm，${two ? `两跑并排（总宽 ${wTot} ≥ 2 × 梯段宽 ${w}），每跑靠梯井一侧一道；靠墙一侧没算；最上一层梯井口水平护栏 ${wTot}−${w}=${top} mm` : '单跑，两侧各一道'}；合计 ${fmt(L / 1000, 1)} m${m > 1 ? ` × ${m} 部` : ''}；单重按 ${rk} kg/m 估（含立柱、扶手、中横杆），请按楼梯详图核对` }); } } }
+      // 几部楼梯共用一张剖面（1#、2#、3# 都用 B-B）：剖面里量到的梯斜梁只是其中一部的，按用这张剖面的总部数乘；
+      //   剖面里又量到一遍的梯柱，已按各部楼梯平面算过，不再计
+      for (const [sec, use] of secUse) { const tot = [...use.values()].reduce((a, b) => a + b, 0), nm = [...use].map(([k, n]) => k + (n > 1 ? ` ${n} 部` : '')).join('、');
+        for (const r of S.rows) { if (r.grp !== sec || !r.inc || r._m || r.st === 'dup' || (r.key || '').startsWith('STM|')) continue; const w = (r.tb?.name || '') + ' ' + (r.tb?.rowText || '');
+          if (/梯柱|平台柱|楼梯柱/.test(w) || /^TZ/i.test(r.id)) { if (secCols.get(sec)?.has(r.id)) { r.inc = false; r.st = 'dup'; r.remark = (r.remark ? r.remark + '；' : '') + '梯柱已按各部楼梯平面里画的根数算过（见“楼梯构件”行），剖面里是同一批柱，不再计'; } continue; }
+          if (tot > 1 && (/梯梁|斜梁|梯段/.test(w) || /^T[L]?\d/i.test(r.id)) && !/平台梁/.test(w)) { r._m = tot; r.n *= tot; r.remark = (r.remark ? r.remark + '；' : '') + `「${sec}」由 ${nm} 共用，剖面只画一部，按 ${tot} 部计`; } }
+        // 剖面里量到的梯斜梁常被平台、踏步线截断，量得比这一跑的斜长还短：一跑一根都量到时，按标注算的斜长补足
+        const sl = S.rows.filter(r => r.grp === sec && r.inc && r.st !== 'dup' && r._flight2 && r.tb?.spec?.wPerM && (/梯梁|斜梁|梯段/.test((r.tb.name || '') + ' ' + (r.tb.rowText || '')) || /^TL?\d/i.test(r.id))), ids = new Set(sl.map(r => r.id)); if (ids.size !== 1) continue;
+        const st1 = [...use.keys()].flatMap(k => G.get(k)).find(st => st.secName === sec && st.flights), fl = (st1?.flights || []).map(f => ({ L: Math.round(Math.hypot(f.run, f.rise) / 5) * 5, t: `√(${f.run}²+${f.rise}²)` })).sort((a, b) => b.L - a.L), rs = sl.slice().sort((a, b) => b.len - a.len);
+        if (rs.length === fl.length && rs.every(r => r.n === 2 * tot)) rs.forEach((r, i) => { if (r.len < fl[i].L && r.len > 0.6 * fl[i].L) { r.remark += `；剖面上这根线被平台、踏步截断，只量到 ${r.len} mm，按标注的一跑斜长 ${fl[i].t} = ${fl[i].L} mm 计`; r.len = fl[i].L; } });
+        for (const [k, m] of use) for (const st of G.get(k)) { if (!st.fold || !st.nL || !st.dL || st.secName !== sec) continue; const t0 = sl[0].tb, n = 4 * st.nL * m;
+          S.rows.push({ key: `STF|${k}|${t0.id || sl[0].id}`, grp: `${k} 楼梯构件（按楼梯平面尺寸推算）`, id: sl[0].id, tb: t0, spec: t0.spec, specText: t0.spec.text, mat: sl[0].mat || t0.mat || '', len: st.dL, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: true, tbd: true, tbdOff: '',
+            remark: `梯斜梁走到平台后接着平着往前（折梁）：「${st.fold.title}」里画了 ${st.fold.n} 根 ${st.fold.b} 宽、${st.fold.L} 长的梁，比一跑的水平长多出一个平台进深；每个平台 4 根（两侧、梯井两边），${st.nL} 个平台${m > 1 ? ` × ${m} 部` : ''}，长按平台进深平均 ${st.dL} mm（推算，请按楼梯详图核对）` }); } } }
     if (has('钢梯') && R.tread) {
       // 室内、室外钢梯分开估（剖面是从室外钢梯平面剖的就算室外），踏步是花纹钢板时归“室内/室外钢梯-花纹钢板”（同手算汇总）
       const sid = R.stairId, chk = (R.textList || []).some(t => /踏步/.test(t) && /花纹/.test(t)), sf = r => r.inc && sid && r.id === sid && /剖面/.test(r.grp);
@@ -1715,7 +1736,8 @@ function rawPartsFor(r, P = rules()) {
       const side = stairOut(r), sRows = S.rows.filter(q => q.inc && q.id === S.R.stairId && q.st !== 'dup' && q.st !== 'x' && stairOut(q) === side);
       const plates = S.rows.filter(q => q.inc && ((q.proposal && (/楼梯花纹钢板/.test(q.grp) || /钢梯踏步板/.test(q.id)) && (/室外/.test(q.cat || '') === side)) || (q.stairRail && (q.stairRail === 'o') === side)));
       if (!plates.length) add(dSt, '平台板/栏杆/梯段连接件', '室内钢梯', '梯梁重量');
-      else if (dSt > 0 && W > 0) { const Wall = sRows.reduce((t, q) => t + calc(q).W, 0) || W, Kp = plates.reduce((t, q) => t + calc(q).W, 0), rest = Math.max(0, Wall * dSt / 100 - Kp) * W / Wall;
+      // 梯段板、平台板、栏杆都逐项算了，梯斜梁也连平台段一起算全了：比例里没有剩下的东西，不再加
+      else if (dSt > 0 && W > 0 && !(plates.some(q => /梯段花纹/.test(q.id)) && plates.some(q => /平台花纹/.test(q.id)) && plates.some(q => q.stairRail) && S.rows.some(q => q.inc && (q.key || '').startsWith('STF|')))) { const Wall = sRows.reduce((t, q) => t + calc(q).W, 0) || W, Kp = plates.reduce((t, q) => t + calc(q).W, 0), rest = Math.max(0, Wall * dSt / 100 - Kp) * W / Wall;
         if (rest > 0) out.push({ name: '梯段连接件（花纹板、栏杆已单独算）', cat: '室内钢梯', L: null, W: null, t: null, q: 1, kg: rest, m2: rest / 94.2 * 2, ratio: +(rest / W * 100).toFixed(1), rule: `梯梁重量×${dSt}% − 已单独算的花纹钢板和栏杆 ${Math.round(Kp)} kg，按梯梁重量分摊` }); } }
     if (S.R.weakRigid && (isColId(r.id) || /柱/.test(r.cat || '')) && /^(H|H2)$/.test(r.spec.kind) && !r.encased) add(dTc, '与夹层梁刚接的T形加强件', '柱节点板', 'H型柱重量');
   }

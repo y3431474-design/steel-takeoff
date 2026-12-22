@@ -123,6 +123,10 @@ function parseSpec1(raw) {
   } else if ((m = s.match(new RegExp(`^(?:H|HN|HW|HM|HP|HL|WH|BH)${num}x${num}x${num}x${num}$`, 'i')))) {
     const [h, b, tw, tf] = m.slice(1, 5).map(Number);
     r = { kind: 'H', dims: { h, b, tw, tf } };
+  } else if ((m = s.match(/^(?:T|BT|WT)(\d+(?:\.\d+)?(?:~\d+(?:\.\d+)?)+)x(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/i))) {
+    // 变高 T 形（柱旁加的“+T300~600x250x6x10”）：按平均高度计
+    const hs = m[1].split('~').map(Number), [b, tw, tf] = m.slice(2, 5).map(Number), h = hs.reduce((x, y) => x + y, 0) / hs.length;
+    if (tw < 40 && tf < 60 && Math.min(...hs) > 2 * tf) r = { kind: 'T', dims: { h, b, tw, tf, hs } };
   } else if ((m = s.match(new RegExp(`^(?:T|TN|TM|TW|BT|WT)${num}x${num}x${num}x${num}$`, 'i')))) {
     // T 形截面（焊接 T、剖分 T）：T400x250x6x10 = 高400、翼缘宽250、腹板厚6、翼缘厚10
     const [h, b, tw, tf] = m.slice(1, 5).map(Number);
@@ -1802,6 +1806,30 @@ export function analyze(db, opt = {}) {
     if (best) best.labels.push(lb); else unmatched.push(lb);
   }
 
+  // 5.1) 一跨写一句的说明：“此跨未注明檩条均为：WLT5”“未注明雨蓬檩条均为：WLT1”，写在成排檩条线的上方或中间，只管它所在的那一跨。
+  //   先找它管的那一排排线：和字平行、离字最近的檩条线，加上左右两头和它一样齐、一根挨一根（间距 ≤3 m）的檩条线。
+  //   主屋面的檩条线长短不同，不会混进来；规格怎么按跨切见 6.6 后面的 zoneSplit
+  const bayOwn = new Map();
+  { const RE = /^(.{0,3}?)(此跨|本跨|该跨)?(?:[未为]注明)(?:的)?(.{0,6}?檩条)(?:编号|规格)?(?:均为|均是|都为|都是|为|采用)\s*[:：]?\s*([A-Z]{1,4}-?\d{1,4}[a-z]?)\s*$/;
+    const ns = []; for (const t of texts) { const m = RE.exec((t.text || '').trim()); if (!m || !specMap.has(m[4])) continue; const rot = t.rot || 0;
+      ns.push({ t, id: m[4], what: m[3], bay: !!m[2], canopy: /雨[蓬篷棚]/.test(m[3]), sh: sheetOf(t.p), u: [Math.cos(rot), Math.sin(rot)] }); }
+    const pr = runs.filter(r => ns.length && !r.isArc && PUR_LY.test(r.layer) && !rodLayer(r.layer) && r.len >= 2000); for (const r of pr) r._s = sheetOf(r.pt((r.t0 + r.t1) / 2));
+    const clusters = [];
+    for (const n of ns) { const sib = ns.filter(o => o !== n && o.sh === n.sh && o.what === n.what && Math.abs(o.u[0] * n.u[1] - o.u[1] * n.u[0]) < 0.03 && Math.abs((o.t.p[0] - n.t.p[0]) * -n.u[1] + (o.t.p[1] - n.t.p[1]) * n.u[0]) < 2 * n.t.h);
+      if (!n.bay && !n.canopy && !sib.length) continue; // “未注明檩条均为 WLT1”只写一处：管整张图，照旧处理
+      const A = [n.t.p[0] + 0.5 * n.t.h * n.u[0], n.t.p[1] + 0.5 * n.t.h * n.u[1]], lim = Math.max(5000, 7 * n.t.h); n.at = A;
+      const c = pr.filter(r => r._s === n.sh && Math.abs(r.u[0] * n.u[1] - r.u[1] * n.u[0]) < 0.03).map(r => { const k = A[0] * r.u[0] + A[1] * r.u[1]; return { r, k, d: -A[0] * r.u[1] + A[1] * r.u[0] - r.rho }; }).filter(o => o.k > o.r.t0 - 200 && o.k < o.r.t1 && Math.abs(o.d) <= lim).sort((a, b) => Math.abs(a.d) - Math.abs(b.d))[0];
+      if (!c) continue; let cl = clusters.find(q => q.rows.includes(c.r));
+      if (!cl) { const same = pr.filter(r => r._s === n.sh && r.layer === c.r.layer && Math.abs(r.ang - c.r.ang) < 0.01 && Math.abs(r.t0 - c.r.t0) < 300 && Math.abs(r.t1 - c.r.t1) < 300).sort((a, b) => a.rho - b.rho), i = same.indexOf(c.r); let lo = i, hi = i;
+        while (lo > 0 && same[lo].rho - same[lo - 1].rho <= 3000) lo--; while (hi + 1 < same.length && same[hi + 1].rho - same[hi].rho <= 3000) hi++;
+        cl = { rows: same.slice(lo, hi + 1), notes: [], canopy: n.canopy, th: Math.abs(Math.cos(c.r.ang)) < 0.03 ? Math.PI / 2 : 0 }; clusters.push(cl); }
+      cl.notes.push(n); }
+    for (const cl of clusters) { if (cl.canopy && cl.rows[cl.rows.length - 1].rho - cl.rows[0].rho > 15000) continue; // 雨篷不会挑出 15 m：认不准就不切
+      for (const r of cl.rows) { bayOwn.set(r, cl);
+        // 旁边主屋面那根通长檩条的编号（如檐口檩条 EP1），离雨篷最里面一根更近时会配错：同一编号在旁边那根线上别处也标着 → 还给它
+        if (cl.canopy) for (const lb of r.labels.slice()) { const q = pr.find(q => q !== r && !cl.rows.includes(q) && q._s === r._s && Math.abs(q.ang - r.ang) < 0.01 && q.len > 1.2 * r.len && Math.abs(q.rho - r.rho) < Math.max(1500, 3 * lb.t.h) && q.t0 < lb.tt && q.t1 > lb.tt && q.labels.some(o => o.id === lb.id));
+          if (q) { r.labels.splice(r.labels.indexOf(lb), 1); q.labels.push(lb); } } } } }
+
   // 5.5) 节点：柱截面框（小闭合框）+ 构件线。用于把画线端头延伸到轴线/柱心，再按柱边扣减得到净长
   const cols = [];
   for (const g of lines) {
@@ -2180,8 +2208,23 @@ export function analyze(db, opt = {}) {
       gp.sort((x, y) => x - y); const med = gp[gp.length >> 1]; if (!(med > 500)) continue;
       for (const q of L) { const s = Math.min(q.up, q.dn), g = Math.max(q.up, q.dn); if (s < 0.5 * med && g > 1.8 * med && g < 15000) out.set(q.r, h[0].id); } }
     return out; })();
+  // “此跨未注明檩条均为：WLT5”（见 5.1）：按轴线把这一排线切成一跨一段，每跨用写在这一跨上的那句说明；挨着的同编号几跨并成一段。
+  //   搭接长度取檩条分区表里同一编号写的（各处写得一样时），没有就按系数估
+  const bayZones = r => { const cl = bayOwn.get(r); if (!cl) return null; const F = stripFrame(cl.th), A = F.L(r.pt(r.t0)), B = F.L(r.pt(r.t1)), xa = Math.min(A[0], B[0]), xb = Math.max(A[0], B[0]), y = A[1];
+    if (!cl.bays) { const ax = []; for (const x of F.axisXAt(y, xa + 1500, xb - 1500).sort((p, q) => p - q)) if (!ax.length || x - ax[ax.length - 1] > 1500) ax.push(x);
+      const ns = cl.notes.map(n => ({ x: F.L(n.at)[0], id: n.id })).sort((p, q) => p.x - q.x), bd = [xa, ...ax, xb]; cl.bays = [];
+      for (let i = 0; i + 1 < bd.length; i++) { const m = (bd[i] + bd[i + 1]) / 2, own = ns.filter(n => n.x >= bd[i] - 300 && n.x < bd[i + 1] - 300)[0];
+        const q = own || ns.slice().sort((p, o) => Math.abs(p.x - m) - Math.abs(o.x - m))[0]; cl.bays.push({ x0: bd[i], x1: bd[i + 1], id: q.id, own: !!own }); }
+      // 没写说明、又比一般一跨窄很多的一小段：是中间多画的一根附加轴线，不是一跨，并到旁边较窄的那一跨里
+      { const wd = cl.bays.map(b => b.x1 - b.x0).sort((p, q) => p - q), med = wd[wd.length >> 1]; for (let i = 0; i < cl.bays.length; i++) { const b = cl.bays[i]; if (b.own || b.x1 - b.x0 > 0.6 * med) continue; const L = cl.bays[i - 1], R = cl.bays[i + 1], q = !L ? R : !R ? L : L.x1 - L.x0 <= R.x1 - R.x0 ? L : R;
+        if (!q || Math.max(q.x1, b.x1) - Math.min(q.x0, b.x0) > 1.3 * med) continue; q.x0 = Math.min(q.x0, b.x0); q.x1 = Math.max(q.x1, b.x1); cl.bays.splice(i--, 1); } }
+      const miss = cl.bays.filter(b => !b.own).length; if (miss) warnings.push(`檩条按“${cl.notes[0].t.text.trim()}”这类一跨一句的说明取规格：有 ${miss} 跨没写说明，按挨着的那一跨取，请核对`);
+      const zs = []; for (const b of cl.bays) { const l = zs[zs.length - 1]; if (l && l.id === b.id) { l.x1 = b.x1; l.n++; } else zs.push({ x0: b.x0, x1: b.x1, id: b.id, n: 1 }); }
+      for (const z of zs) { const lp = new Set(strips.filter(q => q.sheet === cl.notes[0].sh).flatMap(q => q.zones).filter(q => q.id === z.id && q.lap).map(q => q.lap)); z.lap = lp.size === 1 ? [...lp][0] : 0; } cl.zones = zs; }
+    return cl.zones.map(z => ({ id: z.id, len: z.x1 - z.x0, x0: z.x0, x1: z.x1, lap: z.lap, bays: z.n, F, y, xa, xb, note: cl.notes[0].t.text.trim().replace(/[:：].*$/, ''), canopy: cl.canopy })); };
   const zoneSplit = r => { // 水平构件线按分区表切分
     if (r.isArc || !/檩/.test(r.layer) || rodLayer(r.layer)) return null; // “檩间支撑”层是拉条，不是檩条
+    const bz = bayZones(r); if (bz) return bz;
     const SF = runFrame(r); if (!SF) return null;
     const A = SF.L(r.pt(r.t0)), B = SF.L(r.pt(r.t1)), sh = sheetOf(r.pt(r.t0)), xa = Math.min(A[0], B[0]), xb = Math.max(A[0], B[0]);
     const st = pickStrip(sh, xa, xb, A[1], r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)), SF.th);
@@ -2200,9 +2243,9 @@ export function analyze(db, opt = {}) {
   const zoneBack = [];
   for (const p of pieces) {
     const r = p.run; if (!r || r.isArc || !p.label || !/檩/.test(r.layer) || rodLayer(r.layer) || !p.p0 || !p.p1) continue;
-    const SF = runFrame(r); if (!SF) continue; const P0 = SF.L(p.p0), P1 = SF.L(p.p1);
+    const bz = bayZones(r), SF = bz ? bz[0].F : runFrame(r); if (!SF) continue; const P0 = SF.L(p.p0), P1 = SF.L(p.p1);
     const y = P0[1], xa = Math.min(P0[0], P1[0]), xb = Math.max(P0[0], P1[0]); if (xb - xa < 1000) continue;
-    const sh = sheetOf(p.p0); const st = pickStrip(sh, xa, xb, y, p.title, SF.th);
+    const sh = sheetOf(p.p0); const st = bz ? { zones: bz } : pickStrip(sh, xa, xb, y, p.title, SF.th);
     if (!st) continue; const oe = openEdge.get(r); if (oe) p.id = oe; // 洞口边的 H 型檩条：旁边那根普通檩条的编号引线碰到了它，不算它的编号
     const ax = SF.axisXAt(y, xa - 1, xb + 1).sort((a, b) => a - b); if (!ax.length) continue;
     const lx = SF.L(p.label.at || p.label.c)[0]; let lo = Math.max(xa, ...ax.filter(x => x <= lx)), hi = Math.min(xb, ...ax.filter(x => x > lx));
@@ -2216,7 +2259,7 @@ export function analyze(db, opt = {}) {
     for (const [a, b] of [[xa, lo], [hi, xb]]) { if (b - a < 1) continue;
       for (const z of zonesAt(st, y)) { const a2 = Math.max(a, z.x0), b2 = Math.min(b, z.x1); if (b2 - a2 < 1) continue; const L = covered(a2, b2); if (L < 200) continue;
         const inner = nAxes(SF.axisXAt(y, a2 + 1500, b2 - 1500));
-        zoneBack.push({ len: L, layer: r.layer, sheet: sh, title: p.title, def: null, inferId: oe || z.id, zone: true, edge: !!oe, lap: oe ? 0 : z.lap || 0, bays: inner + 1, p0: SF.W([a2, y]), p1: SF.W([b2, y]) }); } }
+        zoneBack.push({ len: L, layer: r.layer, sheet: sh, title: p.title, def: null, inferId: oe || z.id, zone: true, edge: !!oe, lap: oe ? 0 : z.lap || 0, bays: inner + 1, bayNote: z.note, canopy: !!z.canopy, p0: SF.W([a2, y]), p1: SF.W([b2, y]) }); } }
     p.len *= f; if (p.axisLen) p.axisLen *= f; if (p.clearLen) p.clearLen *= f;
     const dir = P1[0] >= P0[0]; p.p0 = SF.W([dir ? lo : hi, y]); p.p1 = SF.W([dir ? hi : lo, y]); p.zoneCut = true;
   }
@@ -2266,7 +2309,7 @@ export function analyze(db, opt = {}) {
     const zs = zoneSplit(r);
     let zExtra = [], zCov = 0, zRem = null;
     if (zs) { const tt = r.viewTitle || titleOf(r.pt(r.t0)); const SF = zs[0].F, y = zs[0].y, W = SF.W;
-      zExtra = zs.map(z => ({ len: z.len, layer: r.layer, sheet: sheetOf(r.pt(r.t0)), title: tt, def: null, inferId: z.id, zone: true, edge: !!z.edge, lap: z.lap, bays: z.bays, p0: W([z.x0, y]), p1: W([z.x1, y]) }));
+      zExtra = zs.map(z => ({ len: z.len, layer: r.layer, sheet: sheetOf(r.pt(r.t0)), title: tt, def: null, inferId: z.id, zone: true, edge: !!z.edge, lap: z.lap, bays: z.bays, bayNote: z.note, canopy: !!z.canopy, p0: W([z.x0, y]), p1: W([z.x1, y]) }));
       zCov = zs.reduce((a, z) => a + z.len, 0);
       // 剩下没被分区表管到的部分只在一头时，记下它的真实位置（后面的范围引线、立面引线按位置切分时要用，不能按整根线的长度比例摊）
       { const xa = zs[0].xa, xb = zs[0].xb, zlo = Math.min(...zs.map(z => z.x0)), zhi = Math.max(...zs.map(z => z.x1));
@@ -4506,14 +4549,32 @@ export function analyze(db, opt = {}) {
             let segs = []; for (const v of col) { const L = segs[segs.length - 1]; if (L && v.y0 <= L.y1 + 1500) L.y1 = Math.max(L.y1, v.y1); else segs.push({ y0: v.y0, y1: v.y1 }); }
             const run = segs.find(sg => c0[1] >= sg.y0 - 1000 && c0[1] <= sg.y1 + 1000) || segs.sort((p, q) => (q.y1 - q.y0) - (p.y1 - p.y0))[0];
             H = Math.max(H, Math.round((run.y1 - run.y0) / 5) * 5); }
-          let nC = 0;
+          let nC = 0, pC = null;
           for (const tv of tts) { const cs = []; for (const g of lines) { if (!g.closed || g.pts.length !== 4) continue; const P = g.pts, e = [0, 1, 2, 3].map(i => dist(P[i], P[(i + 1) % 4]));
               if (Math.min(...e) < 0.75 * B || Math.max(...e) > 1.25 * B) continue; const c = [(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2]; if (viewAt(c) !== tv) continue;
               if (!cs.some(q => dist(q, c) < B)) cs.push(c); }
-            nC = Math.max(nC, cs.length); }
-          if (H >= 1000 || nC) cols = { id: zid[0], H: H >= 1000 ? H : null, n: nC >= 2 && nC <= 12 ? nC : null }; } }
-      out.push({ name: nm, out: out1, titles: tts.map(t => t.text), flights, cols, nF, run: flights ? Math.round(flights.reduce((a, f) => a + f.run, 0) / nF) : run, nT, tdep, rise: flights ? Math.round(flights.reduce((a, f) => a + f.rise, 0) / nF) : riseMm, riseFrom: rise || flights ? 'lv' : 'guess', w: wid.w, wTot: wid.tot, nL: platChk && dL ? nL0 : 0, sec: !!flights, dL, lands: cl.map(c => Math.round(c.v)), Af: +Af.toFixed(2), Al: +Al.toFixed(2), A: +(Af + Al).toFixed(2), thk: thk || 5, thkGuess: !thk, pat: patU, patGuess: !pat, kgm2: +(7.85 * (thk || 5) * W5[patU] / 39.25).toFixed(2), risers, riserWhy, riserSure: noRiser || saw >= 10, flightChk, platChk, how, main: mv.text });
+            if (cs.length > nC) { nC = cs.length; pC = cs; } }
+          if (H >= 1000 || nC) cols = { id: zid[0], H: H >= 1000 ? H : null, n: nC >= 2 && nC <= 12 ? nC : null, B, pts: nC >= 2 && nC <= 12 ? pC : null }; } }
+      // 梯斜梁到了平台还接着往前走（折梁）：楼梯平面里梯梁画成一根根窄长框，框长 = 这一跑的水平长 + 平台进深 → 平台两侧、梯井两侧也有同样的梁
+      let fold = null;
+      if (dL) { const runs1 = flights ? flights.map(f => f.run) : [run]; for (const tv of tts) { const rc = []; for (const g of lines) { if (!g.closed || g.pts.length !== 4) continue; const P = g.pts, a = dist(P[0], P[1]), b = dist(P[1], P[2]), lo = Math.min(a, b), hi = Math.max(a, b); if (lo < 40 || lo > 320 || hi < 8 * lo) continue;
+            if (!runs1.some(r => hi >= r + 0.6 * dL && hi <= r + 1.5 * dL)) continue; const c = [(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2]; if (viewAt(c) !== tv) continue; if (!rc.some(q => dist(q.c, c) < 20)) rc.push({ c, lo, hi }); }
+          for (const q of rc) { const same = rc.filter(o => Math.abs(o.lo - q.lo) < 3 && Math.abs(o.hi - q.hi) < 100).length; if (same >= 4 && same > (fold?.n || 0)) fold = { n: same, b: Math.round(q.lo), L: Math.round(q.hi), title: tv.text }; } } }
+      out.push({ name: nm, out: out1, titles: tts.map(t => t.text), flights, cols, fold, nF, run: flights ? Math.round(flights.reduce((a, f) => a + f.run, 0) / nF) : run, nT, tdep, rise: flights ? Math.round(flights.reduce((a, f) => a + f.rise, 0) / nF) : riseMm, riseFrom: rise || flights ? 'lv' : 'guess', w: wid.w, wTot: wid.tot, nL: platChk && dL ? nL0 : 0, sec: !!flights, secName: flights ? secName : null, dL, lands: cl.map(c => Math.round(c.v)), Af: +Af.toFixed(2), Al: +Al.toFixed(2), A: +(Af + Al).toFixed(2), thk: thk || 5, thkGuess: !thk, pat: patU, patGuess: !pat, kgm2: +(7.85 * (thk || 5) * W5[patU] / 39.25).toFixed(2), risers, riserWhy, riserSure: noRiser || saw >= 10, flightChk, platChk, how, main: mv.text });
     }
+    // 没编号的楼梯（“房中房楼梯”“楼梯通用”）只画了一部、现场有几部：柱脚/柱平面图上，梯柱的小方框照这部楼梯平面里的排法（几根一组、间距一样，可以转向、镜像）出现几组，就是几部。
+    //   写了编号的楼梯（1#、2#、LT3）一个编号就是一部，只用来先把它们自己的梯柱认走，不加部数
+    { const FP = titles.filter(t => !t.detail && /柱脚|锚栓|柱平面|柱网|柱位|柱布置|基础/.test(t.text) && !/详图|节点|大样/.test(t.text));
+      const st0 = out.filter(st => st.cols?.pts).sort((a, b) => b.cols.pts.length - a.cols.pts.length);
+      if (FP.length && st0.length) { const B0 = st0[0].cols.B, views = new Map();
+        for (const g of lines) { if (!g.closed || g.pts.length !== 4) continue; const P = g.pts, e = [0, 1, 2, 3].map(i => dist(P[i], P[(i + 1) % 4])); if (Math.min(...e) < 0.95 * B0 || Math.max(...e) > 1.05 * B0) continue;
+          const c = [(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2], v = viewAt(c); if (!v || !FP.includes(v)) continue; const L = views.get(v) || views.set(v, []).get(v); if (!L.some(q => dist(q.c, c) < B0)) L.push({ c }); }
+        for (const [v, L] of views) { for (const st of st0) { const P = st.cols.pts, o = P[0], rel = P.slice(1).map(p => [p[0] - o[0], p[1] - o[1]]); let k = 0;
+            const TF = [[1, 0, 0, 1], [-1, 0, 0, 1], [1, 0, 0, -1], [-1, 0, 0, -1], [0, 1, 1, 0], [0, -1, 1, 0], [0, 1, -1, 0], [0, -1, -1, 0]];
+            for (const q of L) { if (q.used) continue; for (const m of TF) { const hit = rel.map(d => { const x = q.c[0] + m[0] * d[0] + m[1] * d[1], y = q.c[1] + m[2] * d[0] + m[3] * d[1]; return L.find(z => !z.used && z !== q && Math.abs(z.c[0] - x) < 40 && Math.abs(z.c[1] - y) < 40); });
+                if (hit.every(Boolean) && new Set(hit).size === hit.length) { q.used = true; for (const z of hit) z.used = true; k++; break; } }
+              if (k && /\d\s*[#＃号]|LT\s*-?\d/i.test(st.name)) break; } // 有编号的只认走一部
+            if (k >= 2 && k > (st.copies?.n || 0)) st.copies = { n: k, title: v.text, per: P.length }; } } } }
     return out;
   })();
   // 典型雨篷：雨篷布置图只画了一跨（轴号圈里没写轴号，或跨度标注写成“9000,8500,7800”几种），读出这一跨里的构件：
