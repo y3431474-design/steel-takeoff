@@ -476,7 +476,8 @@ function build() {
       const tb = R.specFor(u.inferId, u.sheet);
       let L, n, remark;
       if (u.zone) { n = Math.max(1, u.bays || 1); const isZ = tb?.spec?.kind === 'Z';
-        if (u.lap) { L = u.len / n + u.lap; remark = `按檩条分区表定编号；每跨加搭接 ${u.lap} mm`; }
+        if (u.edge) { L = u.len / n; remark = `构件表里有 ${u.inferId}、平面上没标编号：按画法认定是天窗/通风器洞口两边紧挨普通檩条的那根 H 型檩条（推算），请核对`; }
+        else if (u.lap) { L = u.len / n + u.lap; remark = `按檩条分区表定编号；每跨加搭接 ${u.lap} mm`; }
         else if (isZ) { L = u.len / n * zf; remark = `按分区/轴线范围定编号；图中无搭接长度，Z 型连续檩条按系数 ${zf} 估搭接`; }
         else { L = u.len / n; remark = '按分区/轴线范围定编号'; } }
       else if (u.canopyB) { n = 1; L = u.len * (tb?.spec?.kind === 'Z' ? zf : 1); remark = `系杆图层上没编号、成束平行（间距 ≤2.5 m）的线，判为平面里画出的雨篷檩条，按雨篷檩条图的标准檩条 ${u.inferId} 计${tb?.spec?.kind === 'Z' ? `，Z 型连续檩条按系数 ${zf} 估搭接` : ''}（推算：平面图上画了就按平面算，和雨篷檩条布置图是否同一处拿不准时按量多的计）`; }
@@ -497,9 +498,11 @@ function build() {
     r.n = 1; r.len += Math.round(u.len) * (dbl ? 2 : 1); if (dbl) r.dbl = true; r.pieces.push(u);
   }
   // 拉条层上画成窄长框的撑杆（套管）：一个框一根，按构件表里的“撑杆”规格，作为推算项
-  for (const t of (R.struts || [])) { const grp = gname(t.title); const lt = layerType(t.layer, R, '杆', t.sheet) || layerType('撑杆', R, undefined, t.sheet);
+  for (const t of (R.struts || [])) { const grp = gname(t.title); let lt = layerType(t.layer, R, '杆', t.sheet) || layerType('撑杆', R, undefined, t.sheet);
+    if (!lt?.tbId && R.strutSpecs?.length) { const hs = new Map(); for (const r of map.values()) if (r.grp === grp && r.n > 0 && /^[ZC]$/.test(r.spec?.kind || '') && r.spec.dims?.h) hs.set(r.spec.dims.h, (hs.get(r.spec.dims.h) || 0) + r.n); const h = [...hs].sort((x, y) => y[1] - x[1])[0]?.[0], ss = R.strutSpecs.find(s => s.h === h);
+      if (ss) lt = Object.assign({}, lt, { spec: ss.spec, why: `规格取拉条详图说明“${ss.spec.text}，用于${ss.h}高檩条”` }); }
     const r = add(`U|${grp}|${t.layer}|撑杆框|${lt?.spec?.text || ''}`, { grp, id: '撑杆（无编号）', tbId: lt?.tbId, tb: null, spec: lt?.spec, specText: lt?.spec?.text || '', mat: '', catFix: '撑杆',
-      remark: `图层「${t.layer}」上画成窄长框（套管）的撑杆，一个框算一根，${lt?.why || ''}`, len: 0, st: 'q', inc: !!lt?.spec });
+      remark: `图层「${t.layer}」上画成窄长框（套管）的撑杆，一个框算一根，长度按两侧檩条的净距，${lt?.why || ''}`, len: 0, st: 'q', inc: !!lt?.spec });
     r.n = 1; r.len += t.len; r.pieces.push(t); r.remark = r.remark.replace(/(，共 \d+ 个)?$/, `，共 ${r.pieces.length} 个`); }
   // 门式刚架详图/刚架立面图（无编号，按截面文字 + 双线轮廓识别）：长度按比例换算，榀数按平面图中的刚架编号个数
   //   截面文字配上了“间距≈截面高”的两条轮廓线、并且平面图里数到了榀数 → 直接计入；否则作为待确认
@@ -978,10 +981,21 @@ function build() {
   { const R = S.R, va = R._viewAt, TT = R._titles || [], TX = R._texts || [];
     const lvRe = /(?:梁顶|板顶|楼面|结构|楼板)(?:面)?标高[为:：]?\s*(-?\d+(?:\.\d+)?)\s*m?/;
     const lvMemo = new Map(), lvOf = g => { if (lvMemo.has(g)) return lvMemo.get(g); let v = null; const vl = (R.viewLevels || {})[g]; if (vl !== undefined) v = [vl];
-      else if (va) { const ts = TT.filter(t => t.text === g); const vs = []; for (const t of TX) { const m = lvRe.exec(t.text || ''); if (!m) continue; const tt = va(t.p); if (tt && ts.includes(tt)) vs.push(+m[1]); } if (vs.length) v = vs; }
+      else if (va) { const ts = TT.filter(t => t.text === g); const vs = []; for (const t of TX) { const m = lvRe.exec(t.text || ''); if (!m) continue; const tt = va(t.p); if (tt ? ts.includes(tt) : ts.some(q => q.p[1] - t.p[1] > 0 && q.p[1] - t.p[1] < 4 * (q.h || 500) && Math.abs(q.p[0] - t.p[0]) < 10 * (q.h || 500))) vs.push(+m[1]); } /* 标高写在图名正下方那一行（“钢梁顶标高5.350”）、分图没圈进去的也认 */ if (vs.length) v = vs; }
       lvMemo.set(g, v); return v; };
+    const stackBase = new Map(); // 楼层平面图名 → 同位置上节柱用的柱底标高
     const base0 = (R.steelBase || {})[''] ?? (isFinite(parseFloat($('lvBase')?.value)) ? parseFloat($('lvBase').value) : 0);
     const xs = S.rows.filter(r => r.st === 'x' && r.n > 0 && isColId(r.id) && r.spec && /平面|布置/.test(r.grp) && !/立面|剖面|柱脚|地脚|锚栓|基础|屋面/.test(r.grp));
+    // 楼层平面和同一区域的屋面平面（图名开头相同，如“办公部分二层…”“办公部分屋面…”）在同样的位置标了不同的柱编号：是上下接起来的两节柱。
+    //   下节算到楼面标高，上节从楼面标高算起（原来上节从柱底算，下面那一段会算两遍、下节又量不到长度）
+    if (va) { const cp = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return a.slice(0, i); }, at = (g, ids) => TX.filter(t => ids.has((t.text || '').trim()) && va(t.p)?.text === g).map(t => t.p), done = new Set();
+      for (const g of new Set(xs.map(r => r.grp))) { const v = lvOf(g), lo = new Set(xs.filter(r => r.grp === g).map(r => r.id)), pl = at(g, lo); if (!v || pl.length < 4) continue; const top = Math.max(...v);
+        const ups = S.rows.filter(r => r.inc && isColId(r.id) && !lo.has(r.id) && r.grp !== g && /屋面/.test(r.grp) && /[一-龥]{3}/.test(cp(r.grp, g)) && /^柱长按标高 柱底\((-?[\d.]+)\)/.test(r.remark || ''));
+        for (const gu of new Set(ups.map(r => r.grp))) { const us = ups.filter(r => r.grp === gu && !done.has(r)), pu = at(gu, new Set(us.map(r => r.id))); if (pu.length < 4) continue;
+          const vote = new Map(); for (const p of pl) for (const q of pu) { const k = Math.round((q[0] - p[0]) / 400) + ',' + Math.round((q[1] - p[1]) / 400); vote.set(k, (vote.get(k) || 0) + 1); }
+          if (Math.max(...vote.values()) < 0.4 * pu.length) continue;
+          for (const r of us) { const b = +/^柱长按标高 柱底\((-?[\d.]+)\)/.exec(r.remark)[1], d = Math.round((top - b) * 1000); if (!(d > 1500 && r.len - d > 1000)) continue; done.add(r); r.len -= d; r.st = 'q';
+            r.remark = `${r.remark}；「${g}」同样位置标的是另一个柱编号（${[...lo].slice(0, 3).join('、')}），是下面那一节：这一节从楼面标高 ${top} m 算起，长 ${(r.len / 1000).toFixed(2)} m`; stackBase.set(g, b); } } } }
     // 先按“刚架轴 + 柱列轴”两个方向的轴号对刚架立面：对上的柱已经在刚架里按画的柱身算过，这里不再估，只留剩下的
     const onF = (id, g) => (R.colAtFrame || []).filter(c => c.id === id && c.title === g);
     for (const id of new Set(xs.map(r => r.id))) { const fl = xs.filter(r => r.id === id).map(r => { const v = lvOf(r.grp), hs = onF(id, r.grp), n = Math.max(0, r.n - hs.length);
@@ -991,9 +1005,9 @@ function build() {
           if (df.length) (S.colSpecDiff || (S.colSpecDiff = [])).push({ id, grp: r.grp, n: df.length, plan: r.specText, frame: dt.slice(0, 4) }); }
         return v && n ? { r, top: Math.max(...v), n } : null; }).filter(Boolean).sort((a, b) => a.top - b.top);
       if (!fl.length) continue; const bands = []; for (let i = 0; i < fl.length; i++) { const up = fl[i + 1] && fl[i + 1].n <= fl[i].n ? fl[i + 1].n : 0, end = fl[i].n - up; if (end > 0) bands.push({ n: end, top: fl[i].top, g: fl[i].r.grp }); if (!fl[i + 1] || fl[i + 1].n > fl[i].n) break; }
-      for (const b of bands) { const len = Math.round((b.top - base0) * 1000); if (!(len > 1000 && len < 40000)) continue; const r0 = fl[0].r;
+      for (const b of bands) { const base = stackBase.get(b.g) ?? base0, len = Math.round((b.top - base) * 1000); if (!(len > 1000 && len < 40000)) continue; const r0 = fl[0].r;
         S.rows.push({ key: `EVAL|COLH|${id}|${b.top}`, grp: r0.grp, id, tb: r0.tb, spec: r0.spec, specText: r0.specText, mat: r0.mat, len, n: b.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: '钢柱',
-          evalItem: { unit: '根', what: `${id} 柱（${r0.specText}）`, why: `平面图上只标了编号，没画柱身、没写柱高，网站量不出长度`, how: `柱高按「${b.g}」里写的标高 ${b.top} m 减柱底 ${base0} m 估为 ${(len / 1000).toFixed(2)} m${fl.length > 1 ? `（各层平面：${fl.map(f => `${f.r.grp} ${f.n} 处`).join('、')}，上层还有的按伸到上层算）` : ''}` },
+          evalItem: { unit: '根', what: `${id} 柱（${r0.specText}）`, why: `平面图上只标了编号，没画柱身、没写柱高，网站量不出长度`, how: `柱高按「${b.g}」里写的标高 ${b.top} m 减柱底 ${base} m 估为 ${(len / 1000).toFixed(2)} m${fl.length > 1 ? `（各层平面：${fl.map(f => `${f.r.grp} ${f.n} 处`).join('、')}，上层还有的按伸到上层算）` : ''}` },
           remark: `需要你评估：平面上只有编号、量不到柱高；柱高按所在平面写的标高估 ${(len / 1000).toFixed(2)} m，默认没计入，确认后勾选计入` }); } } }
   // 编号只是点标注、但同一张图里已按分区表/推断计入的，不再算“没找到构件线”
   // 只有按檩条分区表、范围标注、整跨编号推出来的同编号构件，才说明这个编号只是“点标注”；直接配上线的同编号构件不算（否则没配上的支撑编号会被悄悄藏掉）
