@@ -1298,7 +1298,7 @@ function build() {
   // 悬挑雨篷节点：一根雨篷拉杆对应雨篷梁上一组连接板、柱子上一组连接板、拉杆自己两个端头，每组多重按详图量
   { const cn = R.canopyNode, ties = S.rows.filter(r => r.inc && r.st !== 'dup' && r.n > 0 && r.catFix === '雨篷拉杆'), nT = ties.reduce((a, r) => a + r.n, 0);
     const put = (key, d, id, cat, n, to, how) => { if (!d || !(d.kg > 0) || !(n > 0)) return; const text = d.plates.slice(0, 2).map(p => `${p.name}-${p.t}`).join('，') + (d.plates.length > 2 ? ' 等' : ''), sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM: d.kg, sPerM: 0 };
-      S.rows.push({ key, grp: '雨篷梁节点（按详图）', id, tb: null, spec: sp, specText: text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: true, catFix: cat, sumFix: cat === '雨篷拉杆' ? '雨棚拉杆、系杆' : cat, bitTo: to,
+      S.rows.push({ key, grp: '雨篷梁节点（按详图）', id, tb: null, spec: sp, specText: text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: true, catFix: cat, sumFix: cat === '雨篷拉杆' ? '雨棚拉杆、系杆' : cat === '雨篷梁' ? '雨棚梁' : cat, bitTo: to,
         remark: `按详图「${cn.title}」逐块量：${d.plates.map(p => `${p.name}-${p.t}（${p.size}）${p.q > 1 ? ' ×' + p.q : ''}${p.est ? '，' + p.est : ''}`).join('；')}，每组约 ${d.kg.toFixed(1)} kg；${how}` }); };
     if (cn && nT) { put('CNP|beam', cn.beam, '雨篷梁连接板', '雨篷梁', nT, 'canopy', `雨篷拉杆 ${nT} 根，每根对应雨篷梁上一组；原来按比例估的雨篷梁板件里已经扣掉这部分`);
       put('CNP|col', cn.col, '雨篷拉杆柱上连接板', '钢柱', nT, 'col', `雨篷拉杆 ${nT} 根，每根对应柱子上一组；原来按比例估的钢柱板件里已经扣掉这部分`);
