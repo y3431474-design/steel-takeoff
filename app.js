@@ -168,7 +168,7 @@ async function load(f, keepExtra) {
 const COMMON = new Set(['lib', 'db', 'file', 'proxy', 'extra', 'extraNames', 'extraCanopy', 'importIssues', 'multi', 'plan', 'pick']);
 function stash() { const o = {}; for (const k of Object.keys(S)) if (!COMMON.has(k)) o[k] = S[k]; o._lv = [$('lvBase').value, $('lvRoof').value]; return o; }
 function unstash(o) { for (const k of Object.keys(S)) if (!COMMON.has(k)) delete S[k];
-  for (const k of Object.keys(o)) if (k !== '_lv') S[k] = o[k]; $('lvBase').value = o._lv[0]; $('lvRoof').value = o._lv[1]; settlement = null; }
+  for (const k of Object.keys(o)) if (k !== '_lv') S[k] = o[k]; $('lvBase').value = o._lv[0]; $('lvRoof').value = o._lv[1]; settlement = null; purSettle = null; }
 const blankState = () => ({ R: null, rows: [], over: new Map(), layers: null, selKey: null, checks: [], _lv: ['', ''] });
 function swapTo(k) { const M = S.multi; if (!M || k === M.cur) return; M.list[M.cur].st = stash(); M.cur = k; unstash(M.list[k].st); M.list[k].st = null; }
 function showBuilding(k) { swapTo(k); renderLayers(); renderTable(); renderSide(); renderGroups(); }
@@ -1279,6 +1279,24 @@ function build() {
       S.rows.push({ key: `ND${all ? 'QI' : q ? 'Q' : ''}|${nd.n}|${cat}`, grp: '刚架节点详图', id: `节点${nd.n}${cat === '钢柱' ? '柱上' : ''}板件${all ? '（图号对不上的索引，推算）' : q ? '（推算）' : ''}`, tb: null, spec: sp, specText: sp.text, mat: '', len: 1000, n: nn, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: q ? 'q' : 'ok', inc: true, catFix: cat, sumFix: cat, nodeDet: nd, nodeEst: q, nodeCat: cat, allIndex:all,
         remark: `按节点详图「${nd.n}」逐块量（放大 ${nd.k >= 1 ? Math.round(nd.k) : nd.k} 倍）${q ? '，以下板件是推算的' : ''}：${ps.map(p => `${p.name}-${p.t}x${p.W}x${p.L}${p.q > 1 ? ' ×' + p.q : ''}（${p.why}）`).join('；')}，每个节点约 ${kg.toFixed(1)} kg；个数 ${nn}${nQ ? `（共 ${nd.uses} 个，其中 ${nQ} 个的索引图号对不上，单列推算）` : ''} = 刚架立面里的索引（${fr}）× 各榀刚架榀数` +
           (q ? `；推算依据：${ests.join('；')}` : '') + (!q && nd.notes.length ? `；注意：${nd.notes.join('；')}` : '') + (nd.miss.length ? `；没量出来、没算的：${nd.miss.join('；')}` : '') }); } }
+  // 焊在屋面梁上的小板：檩托板（每道檩条端头一块，搭接处两根共用）、隅撑连接板（每根屋面隅撑下端一块），大小按详图量。
+  //   只在有刚架梁时算；这部分重量从“檩托板/搭接加长”和刚架梁的板件比例里扣掉，不重复加（见 cleatShare 和节点核销）
+  { const sp0 = R.smallPlates || {}, hasBeam = S.rows.some(r => r.inc && r.frameMembers?.length && !isColId(r.id) && !/柱/.test(r.cat || ''));
+    const put = (key, d, name, n, how) => { if (!d || !(n > 0) || !hasBeam) return; const text = `-${d.t}x${d.w}x${d.h}${d.rib ? '+加劲板' : ''}`, sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM: d.kg, sPerM: 0 };
+      S.rows.push({ key, grp: '屋面梁上的小板（按详图）', id: name, tb: null, spec: sp, specText: text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: true, catFix: '钢梁', sumFix: '钢梁', roofBit: true,
+        remark: `大小按详图「${d.title}」量：${d.t} 厚，${d.w}×${d.h}${d.rib ? `，外加一块约 ${Math.round(d.rib / 100)} cm² 的加劲板` : ''}，每块 ${d.kg.toFixed(2)} kg；${how}；焊在屋面梁上，所以算进钢梁，原来按比例估的板件里已经扣掉这部分` }); };
+    const pur = S.rows.filter(isRoofPur), br = S.rows.filter(r => r.inc && r.st !== 'dup' && r.n > 0 && /隅撑/.test((r.id || '') + (r.cat || '') + (r.catFix || '')) && !/墙/.test((r.grp || '') + (r.cat || '')) && (/屋面/.test(r.grp || '') && !/层|梁平面/.test(r.grp) || /^(ROOFYC|EVAL\|YC)/.test(r.key || '')));
+    const nP = pur.reduce((a, r) => a + r.n, 0), nB = br.reduce((a, r) => a + r.n, 0);
+    put('BIT|cleat', sp0.cleat, '檩托板', nP, `块数按屋面檩条 ${nP} 根计（搭接处两根共用一块，一排檩条末端多出的那块没有计）`);
+    put('BIT|brace', sp0.brace, '隅撑连接板', nB, `块数按屋面隅撑 ${nB} 根、每根下端一块计`); }
+  // 悬挑雨篷节点：一根雨篷拉杆对应雨篷梁上一组连接板、柱子上一组连接板、拉杆自己两个端头，每组多重按详图量
+  { const cn = R.canopyNode, ties = S.rows.filter(r => r.inc && r.st !== 'dup' && r.n > 0 && r.catFix === '雨篷拉杆'), nT = ties.reduce((a, r) => a + r.n, 0);
+    const put = (key, d, id, cat, n, to, how) => { if (!d || !(d.kg > 0) || !(n > 0)) return; const text = d.plates.slice(0, 2).map(p => `${p.name}-${p.t}`).join('，') + (d.plates.length > 2 ? ' 等' : ''), sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM: d.kg, sPerM: 0 };
+      S.rows.push({ key, grp: '雨篷梁节点（按详图）', id, tb: null, spec: sp, specText: text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: true, catFix: cat, sumFix: cat, bitTo: to,
+        remark: `按详图「${cn.title}」逐块量：${d.plates.map(p => `${p.name}-${p.t}（${p.size}）${p.q > 1 ? ' ×' + p.q : ''}${p.est ? '，' + p.est : ''}`).join('；')}，每组约 ${d.kg.toFixed(1)} kg；${how}` }); };
+    if (cn && nT) { put('CNP|beam', cn.beam, '雨篷梁连接板', '雨篷梁', nT, 'canopy', `雨篷拉杆 ${nT} 根，每根对应雨篷梁上一组；原来按比例估的雨篷梁板件里已经扣掉这部分`);
+      put('CNP|col', cn.col, '雨篷拉杆柱上连接板', '钢柱', nT, 'col', `雨篷拉杆 ${nT} 根，每根对应柱子上一组；原来按比例估的钢柱板件里已经扣掉这部分`);
+      put('CNP|tie', cn.tie, '雨篷拉杆端头', '雨篷拉杆', nT * 2, '', `雨篷拉杆 ${nT} 根，每根两个端头`); } }
   // 锚栓垫板：柱脚详图里写了“垫板-25x160x160，孔d0=58”的，按孔径找对应直径的锚栓（孔径比锚栓大 1~6mm，取最接近的），每根锚栓一块；
   //   同一孔径有几种垫板时按出现次数最多的那种（次数一样取平均），写进备注
   if ((R.anchorWashers || []).length) for (const r of [...S.rows]) { if (!r.anchor || !r.inc || !r.spec || r.spec.kind !== 'ROD' || !r.n) continue; const d = r.spec.dims.d;
@@ -1695,13 +1713,20 @@ const studRule = (P = rules()) => { const g = S.R?.stud || {}, uiS = P.sdS !== 2
   return { d: g.d || 19, byId: g.byId || {}, dFrom: g.d ? 'drawing' : 'default', s: uiS ? P.sdS : (g.s || P.sdS), rows: uiR ? P.sdR : (g.rows || P.sdR), byWidth: !uiR && !g.rows && !!g.byWidth, src: g.src || [] }; };
 // 图名下写了楼板厚度/组合楼板等说明的平面：梁上有混凝土楼板，算栓钉
 const slabSet = () => { if (S._slabR !== S.R) { S._slabR = S.R; S._slab = new Set((S.R?.slabViews || []).map(v => v.bldg ? `${v.text}（${v.bldg}）` : v.text)); } return S._slab; };
+let purSettle = null;
+const purShare = P => { const sg = JSON.stringify(P); if (!(purSettle?.rows === S.rows && purSettle.sg === sg)) purSettle = { rows: S.rows, sg, v: cleatShare(P) }; return purSettle.v; };
 // 每次重绘、导出以及规则变化重建账本。预扫直接走同一个 partsFor，不复制资格判断。
+// 屋面檩条（C、Z 型钢，长 1.5 m 以上的）
+const isRoofPur = r => !!(r.inc && r.st !== 'dup' && r.st !== 'x' && r.n > 0 && r.len >= 1500 && r.spec && /^(C|Z)$/.test(r.spec.kind) && /屋面檩条/.test((r.cat || '') + (r.catFix || '')));
+// 檩托板按详图单列时，檩条“檩托板/搭接加长”比例里先扣掉同样的重量；k = 比例剩下几成，left = 比例不够扣、要接着从刚架梁板件比例里扣的重量
+const cleatShare = P => { const c = S.rows.find(r => r.key === 'BIT|cleat' && r.inc); if (!c) return { k: 1, left: 0 }; const kg = c.n * c.spec.wPerM, est = S.rows.filter(isRoofPur).reduce((a, r) => a + calc(r).W, 0) * (P.da[1] || 0) / 100; return { k: est > 0 ? Math.max(0, 1 - kg / est) : 1, left: Math.max(0, kg - est) }; };
 let settlement=null, settling=false;
 function connectionLedger(P=rules()){
   const signature=JSON.stringify(P);
   if(settlement?.rows===S.rows && settlement.signature===signature)return settlement.value;
   settling=true;
   try {
+    const bit = S.rows.find(r => r.key === 'BIT|cleat' && r.inc); if (bit) bit.bitLeft = purShare(P).left;
     const value=reconcile(S.R,S.rows,r=>rawPartsFor(r,P).find(a=>a.ratio && (a.name==='连接板/加劲肋'||a.cat==='吊车梁附件')), r=>standardCategory(sumCat(r)));
     settlement={rows:S.rows,signature,value};
     return value;
@@ -1777,7 +1802,7 @@ function rawPartsFor(r, P = rules()) {
     const add = (pct, name, pc, why) => { if (pct > 0 && W > 0) { const kg = W * pct / 100; out.push({ name, cat: pc, L: null, W: null, t: null, q: 1, kg, m2: kg / 94.2 * 2, ratio: pct, rule: `${why}×${pct}%` }); } };
     if (r.craneDet) { const q = r.craneDet.q, kg = q.add * r.len / q.L * r.n; if (kg > 0.5) out.push({ name: q.webT?.length > 1 ? '加厚腹板/加劲肋/支座端板' : '加劲肋/支座端板', cat: '吊车梁附件', L: null, W: null, t: null, q: 1, kg, m2: kg / 94.2 * 2, ...(r.craneDet.est ? { ratio: +(100 * q.add / q.main).toFixed(1) } : {}), rule: `按吊车梁详图逐块量（${q.id}，每根 ${Math.round(q.add)} kg）${r.craneDet.est ? '，同截面折算' : ''}` }); }
     else if (/吊车梁/.test(cat) && !r.craneNod) add(dCr, '吊车梁加劲肋等', '吊车梁附件', '吊车梁重量');
-    else if (/檩/.test(cat) && /^(C|Z)$/.test(r.spec.kind)) add(dPu, '檩托板/搭接加长等', '檩条附件', '檩条重量');
+    else if (/檩/.test(cat) && /^(C|Z)$/.test(r.spec.kind)) { const k = isRoofPur(r) ? purShare(P).k : 1; add(+(dPu * k).toFixed(3), k < 1 ? '搭接加长等（檩托板已按详图另列）' : '檩托板/搭接加长等', '檩条附件', '檩条重量'); }
     // 经验比例按“单根拉条”标定；图上已写明“双层”（单重已×2）时只剩撑杆套管、折件，按 1/4 估
     // 双层：规格里写明（单重×2）或按图中“双层”说明把长度×2 的，都已经算了两道
     // 撑杆（套管）已在图上单独识别、单独列行时，拉条附件只剩端部折件、弯钩，按 1/10 估（深化清单核对：拉条+撑杆已与清单相当）
@@ -2228,7 +2253,7 @@ function confirmSignature(r){return JSON.stringify([r.grp,r.id,r.specText,r.spec
 function evalItems(){return reviewGroups(S.rows,calc);}
 function approvedPartOptions(){
   const P=rules();
-  settlement=null;
+  settlement=null; purSettle=null;
   S.partOptions=ruleOptions(S.rows,r=>rawPartsFor(r,P),partCat);
   S.approvedParts=new Map();
   for(const opt of S.partOptions){
@@ -2521,7 +2546,7 @@ function draw() {
 // ---------- 导出 Excel（与参考表同格式：拆板明细 + 汇总透视） ----------
 // 当前这一栋的整本清单；wb.sum = 汇总表里每一类×材质在第几行，几栋合并时用
 function buildBook(X) {
-  settlement=null;
+  settlement=null; purSettle=null;
   const wb = X.utils.book_new(), P = rules();
   const aoa = [['名称', '类型', '数量', '长度', '宽度', '厚度', '小件', '单重', '总重', '单表面积', '总表面积', '规格', '材质', '状态', '备注', '依据', '材质依据']];
   const fx = [];  // [行号, 列, 公式]

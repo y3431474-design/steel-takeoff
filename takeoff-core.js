@@ -1,6 +1,8 @@
 import { siteCopies } from './site-copies.js';
 import { measureCraneBeams } from './crane-beam.js';
 import { readCraneNodes } from './crane-node.js';
+import { readSmallPlates } from './small-plates.js';
+import { readCanopyNode } from './canopy-node.js';
 import { readEmbeds } from './embeds.js';
 import { sixValues, compositeIds, createAudit, anchorRE, boltMismatch } from './takeoff-audit.js';
 // 钢结构算量核心逻辑：DWG 实体 → 构件表 → 构件长度 → 每米单重/展开面积
@@ -3505,8 +3507,8 @@ export function analyze(db, opt = {}) {
       return null; };
     for (const c of comps) {
       const tie = tieOf(c); if (!tie) continue;
-      const tcat = c.plan?.canopy ? '雨篷拉杆' : '拉杆';
-      secParts.push({ title: c.V, sheet: sheetOf(c.V.p), spec: tie.sp, text: tie.text, len: Math.round(tie.len / 5) * 5, vert: false, cat: tcat, st: tie.same ? 'ok' : 'q', infer: !tie.same, id: c.plan?.id ? c.plan.id + ' 拉杆' : undefined,
+      const lab = c.plan?.id || c.planLab?.id, tcat = c.plan?.canopy || /YP|雨/.test(c.planLab?.id || '') ? '雨篷拉杆' : '拉杆';
+      secParts.push({ title: c.V, sheet: sheetOf(c.V.p), spec: tie.sp, text: tie.text, len: Math.round(tie.len / 5) * 5, vert: false, cat: tcat, st: tie.same ? 'ok' : 'q', infer: !tie.same, id: lab ? lab + ' 拉杆' : undefined,
         note: tie.same ? `「${c.V.text}」里外挑梁 ${c.text} 上方的斜拉杆 ${tie.text}，按文字引线所指的杆件量长度` : `「${c.V.text}」里外挑梁 ${c.text} 上方画了一根斜拉杆（双线，间距≈${tie.sp.dims.D || tie.sp.dims.d}），没写截面；「${tie.view}」里同截面的外挑梁配 ${tie.text}，按此推算`, p: c.p, n: 1 });
       c.tie = tie;
     }
@@ -5475,6 +5477,10 @@ export function analyze(db, opt = {}) {
   let craneNode = null; try { craneNode = readCraneNodes({ F }); } catch (e) { craneNode = null; }
   // 预埋件（锚板 + 锚筋）详图：门柱脚、梯柱脚、梯段落地处（embeds.js）
   let embeds = []; try { embeds = readEmbeds({ F }); } catch (e) { embeds = []; }
+  // 悬挑雨篷梁、柱上和拉杆两头的连接板（canopy-node.js）
+  let canopyNode = null; try { canopyNode = readCanopyNode({ F }); } catch (e) { canopyNode = null; }
+  // 焊在屋面梁上的小板：檩托板、隅撑连接板（small-plates.js）
+  let smallPlates = { cleat: null, brace: null }; try { smallPlates = readSmallPlates({ F }); } catch (e) { smallPlates = { cleat: null, brace: null }; }
   // 双肢支撑（2[14a、2L140x12）的缀条：构件表备注写“设直缀条和斜缀条L63x6，间距<=1.0B”；或备注写“双片支撑缀条，详节点图”，规格在注明“适用于ZC4”的详图里
   const braceLace = (() => { const out = {}; const idT = texts.filter(t => specMap.has((t.text || '').trim()));
     for (const t of texts) { const s = (t.text || '').replace(/\s+/g, ''); if (!/缀条/.test(s) || !/设|详/.test(s)) continue; const h = t.h || 300;
@@ -5518,7 +5524,7 @@ export function analyze(db, opt = {}) {
       const w = x1 - x0, h = y1 - y0; if (w < 100 || h < 100 || w > 1500 || h > 1500 || Math.abs(w - h) > 0.6 * Math.max(w, h)) continue; const c = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(w, h)], tt = titleOf(c); if (tt) (byV.get(tt) || byV.set(tt, []).get(tt)).push(c); }
     siteCopy = siteCopies({ titles, colSyms: byV, axPos, baseFeet, titleOf, levelOf: tt => viewLevels[tt.text] ?? (colNotes.find(n => n.tt === tt) || {}).v });
     for (const c of siteCopy.out) warnings.push(`「${c.titles.map(t => t.text).join('」「')}」：${c.why}，按 ${c.k} 座计（多出来的 ${c.k - 1} 座列为推算，请核对）`); }
-  const result70 = { matTexts, siteCopies: siteCopy.out.map(c => ({ ...c, titles: c.titles.map(t => t.text) })), siteCopyDbg: siteCopy.dbg, strutSpecs, braceAsm, braceLace, craneDet, craneNode, embeds, latInfo, corbSpec, corbUse, frameColMiss, frameTxt, lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, colAtFrame, colDefDbg, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  const result70 = { matTexts, siteCopies: siteCopy.out.map(c => ({ ...c, titles: c.titles.map(t => t.text) })), siteCopyDbg: siteCopy.dbg, strutSpecs, braceAsm, braceLace, craneDet, craneNode, embeds, smallPlates, canopyNode, latInfo, corbSpec, corbUse, frameColMiss, frameTxt, lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, colAtFrame, colDefDbg, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
   Object.defineProperty(result70, 'evidenceInput', {value:{F, titles, titleOf, sheetOf, tableIdKeys, extraTexts:opt.extraTexts||[], lostArcs}});
   return result70;
 }

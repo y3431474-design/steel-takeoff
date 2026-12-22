@@ -181,7 +181,7 @@ export function reconcile(R,rows,raw,categoryOf) {
     if(kind==='柱脚'&&targets.length&&targets.every(x=>x.r.corCol)){
       log.push([kind,detail,where,kg,0,kg,'','柱脚单独计量，该柱比例不含柱脚。'+why]);return;
     }
-    const candidates=[...new Set(targets)].filter(x=>x.category===(kind==='节点钢梁'?'钢梁':'钢柱'));
+    const candidates=[...new Set(targets)].filter(x=>x.category===(kind==='节点钢梁'||kind==='屋面梁小板'?'钢梁':kind==='雨篷梁节点'?'雨棚梁':'钢柱'));
     if(!Number.isFinite(kg)||kg<0)throw new Error('节点重量无效，已停止核销：'+detail);
     if(!candidates.length)T.open+=kg;
     const cap=candidates.reduce((s,x)=>s+x.left,0), debit=Math.min(cap,kg);
@@ -205,6 +205,15 @@ export function reconcile(R,rows,raw,categoryOf) {
   for(const r of rows){
     if(!r.inc||!r.spec||!(r.n>0)||!(material(r)>0))continue;
     const v=material(r), why=r.st==='q'?'含推算，需核对。':'';
+    // 檩托板、隅撑连接板：每榀刚架梁上都有，按各梁余下的比例额度分摊。檩托板先扣檩条自己的比例，这里只扣剩下的
+    if(r.roofBit){
+      const kg=Math.min(v*r.n,r.bitLeft??v*r.n);
+      if(kg>0)post('屋面梁小板',r.id,'全部刚架梁',kg,slots.filter(x=>x.category==='钢梁'&&x.f&&!x.f.vert),'沿屋面梁均匀布置，不分榀。',true);
+      continue;
+    }
+    // 悬挑雨篷梁、柱上的拉杆连接板：详图只给每组多重，哪根梁柱上有按拉杆根数，不逐点对
+    if(r.bitTo==='canopy'){post('雨篷梁节点',r.id,'带拉杆的雨篷梁',v*r.n,slots.filter(x=>x.category==='雨棚梁'),'按拉杆根数，不分是哪一根。',true);continue;}
+    if(r.bitTo==='col'){post('节点钢柱',r.id,'挂雨篷拉杆的柱',v*r.n,slots.filter(x=>x.category==='钢柱'&&x.f?.vert),'按拉杆根数，不分是哪一根。',true);continue;}
     if(r.footDet){
       const loc=r.footDet.locations||[];
       if(loc.length!==r.n){post('柱脚',r.id,'数量未能分解',v*r.n,[],why);continue;}
