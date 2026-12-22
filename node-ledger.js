@@ -146,7 +146,24 @@ export function reconcile(R,rows,raw,categoryOf) {
     return {pool:named,why:'同榀同轴唯一柱底。'};
   }
   const picked=new Map(),occupied=new Map();
+  // 房中房、楼层柱只画在柱平面上，没有刚架可配。哪一两种编号的柱脚个数加起来，正好等于平面上从柱底起的柱数，又多半配不到刚架柱上，这些柱脚就是它们的：
+  // 柱脚板已逐块计了，柱子按比例估的那份里要扣掉柱脚部分，不能两边都算；也不能扣到凑巧同轴的刚架柱头上。凑不出整数的照旧。
+  const footKey=(u,id)=>(u.building||'')+'|'+id.replace(/柱脚板件.*$/,''), planPool=new Map();
+  {
+    const by=new Map();
+    for(const r of rows)if(r.inc&&r.footDet&&!r.allIndex)for(const u of r.footDet.locations||[]){const k=footKey(u,r.id);if(!by.has(k))by.set(k,new Set());by.get(k).add(u);}
+    const plain=slots.filter(z=>z.bottom&&!z.bottom.part&&!z.r.corCol), bOf=z=>z.bottom.building||z.r.bldg||'';
+    for(const b of new Set(plain.map(bOf))){
+      const pool=plain.filter(z=>bOf(z)===b), c=[...by].filter(([k])=>k.split('|')[0]===b&&by.get(k).size<=pool.length)
+        .filter(([,v])=>[...v].filter(u=>locate(u).pool.length!==1).length>=0.5*v.size).map(([k,v])=>[k,v.size]);
+      const one=c.filter(([,n])=>n===pool.length); let hit=one.length===1?[one[0][0]]:null;
+      if(!one.length){const two=[];for(let i=0;i<c.length;i++)for(let j=i+1;j<c.length;j++)if(c[i][1]+c[j][1]===pool.length)two.push([c[i][0],c[j][0]]);if(two.length===1)hit=two[0];}
+      for(const k of hit||[])planPool.set(k,pool);
+    }
+  }
+  const planFeet=new Set(rows.filter(r=>r.inc&&r.footDet).flatMap(r=>(r.footDet.locations||[]).filter(u=>planPool.has(footKey(u,r.id)))));
   for(const u of footPoints){
+    if(planFeet.has(u))continue;
     const z=locate(u);if(z.pool.length!==1)continue;
     const x=z.pool[0],last=occupied.get(x);
     if(last && last!==u){
@@ -306,6 +323,7 @@ export function reconcile(R,rows,raw,categoryOf) {
     return plans;
   };
   for(const z of uncertain)z.pool=possible(z);
+  for(const z of uncertain){const p=planPool.get(footKey(z.u,z.id));if(p){z.pool=p;z.why+=`柱脚个数和柱平面上从柱底起的 ${p.length} 根柱正好相等。`;}}
   for(const {id,where,v,why,pool} of uncertain.sort((a,b)=>a.pool.length-b.pool.length)){
     post('柱脚',id,where,v,pool,why+(pool.length?'限同范围未配对柱底。':'无剩余匹配，未跨轴划扣。'),true);
   }

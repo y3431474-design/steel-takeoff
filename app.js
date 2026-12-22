@@ -1415,6 +1415,18 @@ function build() {
         mk(`M|踏步|${nm}`, '图中提到的构件（建议值，可改）', `${nm}钢梯踏步板`, `${chk ? '花纹钢板' : ''}PL${R.tread}x280`, nT, 1200, `${nm}钢梯`,
           `建议值：图中写“踏步${R.tread}mm厚${chk ? '花纹' : ''}钢板”；踏步数 ≈ ${nm}钢梯剖面里的梯斜梁 ${sid || ''} 总长 ${Ls}mm ÷ 2 根 × 0.85 ÷ 每步 280mm；踏步宽按 1200mm；楼梯平台板没有估，请按楼梯详图核对`);
         S.rows[S.rows.length - 1].sumFix = `${nm}钢梯${chk ? '-花纹钢板' : ''}`; } }
+    // 预埋件：详图里画了锚板 + 锚筋（门柱脚、梯柱脚、梯段落地处），图上没编号、没列表：个数 = 落地的门柱 / 梯柱 / 梯段斜梁根数
+    { const E = R.embeds || [], live = r => r.inc && r.st !== 'dup' && r.spec?.wPerM, doors = S.rows.filter(r => live(r) && /^MZ[-\d]*[a-z]?$/i.test(r.id || '') && /墙|立面/.test(r.grp || '')), tz = S.rows.filter(r => live(r) && (/^TZ[-\d]*[a-z]?$/i.test(r.id || '') || /梯柱|平台柱|楼梯柱/.test(r.tb?.name || '')));
+      const sum = a => a.reduce((t, r) => t + r.n, 0), sts = R.stairPlates || [], cp = st => st.copies?.n || (typeof st.copies === 'number' ? st.copies : 1), nSt = sts.reduce((t, st) => t + cp(st), 0), tubeOf = r => r.spec?.dims?.b || r.spec?.dims?.D || 0, ids = a => [...new Set(a.map(r => r.id))].join('、');
+      const by = { door: [], stairCol: [], flight: [], '': [] }; for (const e of E) by[e.use || (e.tube && tz.some(r => Math.abs(tubeOf(r) - e.tube) <= 0.12 * e.tube) ? 'stairCol' : '')].push(e);
+      const put = (e, use, n, why, ok) => { const text = `PL${e.t}×${e.w}×${e.L}＋${e.nBar}Φ${e.dBar}锚筋(长${e.lBar})`; S.rows.push({ key: `EMB|${use}|${e.w}x${e.L}x${e.t}`, grp: '预埋件（按节点详图）', id: { door: '门柱埋件', stairCol: '梯柱埋件', flight: '梯段落地埋件' }[use] || '埋件', tb: null, spec: { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM: e.kg, sPerM: 0, ...(ok ? {} : { noDefault: true }) }, specText: text, mat: '', len: 1000, n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: ok, tbd: true, tbdOff: '', catFix: '埋件', sumFix: '埋件', embed: true,
+        remark: `「${e.title || '节点详图'}」画了锚板 ${e.w}×${e.L}×${e.t}${e.tText ? '' : '（板厚按图量）'}、${e.nBar} 根 Φ${e.dBar} 锚筋${e.nText && e.nText !== e.nBar ? `（文字写 ${e.nText} 根，平面画了 ${e.nBar} 根，按画的计，请核对）` : ''}，每个 ${e.kg} kg（“长度”栏按 1 m 折算）；${why}` }); };
+      // 同一用途有几种锚板：梯柱按柱子大小对，对不上、分不开的用第一种，另一种写在备注里
+      const pick = (L, rs) => { if (L.length < 2 || !rs.length) return L[0]; const b = tubeOf(rs[0]); return L.find(e => e.tube && b && Math.abs(e.tube - b) <= 0.12 * e.tube) || L[0]; }, other = (L, e) => L.length > 1 ? `；同类详图还画了 ${L.filter(q => q !== e).map(q => `${q.w}×${q.L}×${q.t}`).join('、')}，哪几处用哪种图上没写，请核对` : '';
+      if (by.door.length) { const e = pick(by.door, []), n = sum(doors); put(e, 'door', n || 1, n ? `个数按墙面图上落地的门柱 ${ids(doors)} 共 ${n} 根，每根柱脚 1 个${other(by.door, e)}（推算，请核对）` : '墙面图上没有数到门柱，个数不知道，没有计入，请填个数', n > 0); }
+      if (by.stairCol.length) { const groups = new Map(); for (const r of tz) { const e = pick(by.stairCol, [r]); groups.set(e, (groups.get(e) || 0) + r.n); } if (!groups.size) put(by.stairCol[0], 'stairCol', 1, '没有数到梯柱，个数不知道，没有计入，请填个数', false); for (const [e, n] of groups) put(e, 'stairCol', n, `个数按落地的梯柱 ${ids(tz)} 共 ${n} 根，每根柱脚 1 个${other(by.stairCol, e)}（推算，请核对）`, true); }
+      if (by.flight.length) { const e = by.flight[0]; put(e, 'flight', nSt ? 2 * nSt : 1, nSt ? `个数按楼梯部数推算：${nSt} 部楼梯（${sts.map(st => st.name + (cp(st) > 1 ? ` ${cp(st)} 部` : '')).join('、')}），每部最下面一跑两侧斜梁各落地 1 个${other(by.flight, e)}，请核对` : '没有读到有几部楼梯，个数不知道，没有计入，请填个数', nSt > 0); }
+      for (const e of by['']) put(e, '', 1, '图上没写这种埋件用在哪里，个数不知道，没有计入，请填个数', false); }
     // 典型雨篷（结构图只画一跨）：一跨的构件 × 处数；处数、每处宽度取一起上传的建筑平面里同样大小的雨篷投影（R.typCanopy、S.extraCanopy）
     S.canopyNote = [];
     const tcSeen = new Set();
@@ -1748,12 +1760,15 @@ function rawPartsFor(r, P = rules()) {
     const pCrane = P.pa.length > 5 && isFinite(P.pa[5]) ? P.pa[5] : null, craneC = !corC && isCol && r.craneCol && pCrane !== null;
     const pct = isCol ? (corC ? pCor : craneC ? pCrane : (isBox || isFrame) ? P.pa[1] : portal ? P.pa[0] : pOther) : isRafter ? P.pa[2] : crane ? 0 : (r.spec.kind === 'H' || r.spec.kind === 'H2') ? P.pa[3] : 0;
     if(pct>0){
-      const base=calc(r).W*pct/100;
+      // 山墙的方管/箱型柱从地面一根通到屋面，中间没有楼层梁：板件只有柱脚和柱顶，跟柱子有几头有关、跟柱子多长没关系。
+      // 比例是按 5 m 左右一层高的柱标的，长过 5 m 的只按 5 m 那一份估，不跟着长度往上涨。
+      const tall = isBox && isCol && r.frame && !craneC && !corC && r.len > 5000 ? 5000 / r.len : 1;
+      const base=calc(r).W*pct/100*tall;
       const rec=!settling&&r.inc&&base>0?connectionLedger(P).credit.get(r):null;
       const kg=Math.max(0,base-(rec?.cut||0));
       const name=isCol?(corC?'吊车柱（牛腿已按图另计）':craneC?'吊车柱':isBox?'箱形柱':isFrame?'框架柱':portal?'门式刚架柱':'H型柱'):isRafter?'刚架梁':'H梁';
       if(kg>1e-7)out.push({name:'连接板/加劲肋',cat:isCol?'柱节点板':'梁节点板',L:null,W:null,t:null,q:1,kg,m2:kg/94.2*2,ratio:pct,
-        rule:`${name}重量×${pct}%`+(rec?`，按部位抵扣 ${[...rec.kinds].join('、')} ${rec.cut.toFixed(2)} kg，见节点核销`:'，无已定位的可抵扣明细，保留推算')});
+        rule:`${name}重量×${pct}%`+(tall<1?`（通高柱中间没有楼层梁，只按 5 m 一段估）`:'')+(rec?`，按部位抵扣 ${[...rec.kinds].join('、')} ${rec.cut.toFixed(2)} kg，见节点核销`:'，无已定位的可抵扣明细，保留推算')});
     }
   }
   // 深化阶段附加件（施工图上不画、深化清单里有）：按两份深化清单反推的比例估，只作推算待确认
