@@ -395,7 +395,7 @@ const materialToken=s=>/^Q\d{3}[A-Z]{0,2}$/i.test((s||'').trim());
 export const isIdText = s => ID_RE.test(s) && !materialToken(s);
 
 // ---------- 图框 / 图名 ----------
-function findSheets(F) {
+export function findSheets(F) {
   const rects = [];
   for (const g of F) {
     if (g.kind !== 'pl' || g.pts.length < 4) continue;
@@ -430,7 +430,7 @@ function findSheets(F) {
   for (const r of rects) if (!sheets.some(s => (r.x0 >= s.x0 - 1 && r.y0 >= s.y0 - 1 && r.x1 <= s.x1 + 1 && r.y1 <= s.y1 + 1) || (r.x0 < s.x1 - 1 && r.x1 > s.x0 + 1 && r.y0 < s.y1 - 1 && r.y1 > s.y0 + 1))) sheets.push(r);
   return sheets;
 }
-const TITLE_RE = /(布置图|(?:立面|平面|剖面)布置\s*$|平面图|立面图|剖面图|结构图|结构施工图|檩条图|支撑图|平台图\s*[一二三四五六七八九十\d]*\s*$)/;
+export const TITLE_RE = /(布置图|(?:立面|平面|剖面)布置\s*$|平面图|立面图|剖面图|结构图|结构施工图|檩条图|支撑图|平台图\s*[一二三四五六七八九十\d]*\s*$)/;
 
 // ---------- 门式刚架立面图 ----------
 // 截面文字（H400x200x6x8、H(600~900~600)x280x8x12、B400x400x12x12、十400x220x270x6x12…）配到图上的双线构件：

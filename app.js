@@ -79,6 +79,8 @@ import { flagEstimates, rowChecks, standardRows, standardCategory, compositionAl
 import { fillFormulaValues } from './xlsx-values.js';
 import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
+import { planBuildings } from './buildings.js';
+import { crossCheck } from './cross-check.js';
 import { guard, guardHeadline, guardFills } from './takeoff-guard.js';
 
 const $ = id => document.getElementById(id);
@@ -149,14 +151,43 @@ async function load(f, keepExtra) {
     S.proxy = S.db.entities.filter(e => e.type === 'ACAD_PROXY_ENTITY').length;
     $('status').textContent = `已读取 ${S.db.entities.length.toLocaleString()} 个图元，用时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒，正在识别构件…`;
     await new Promise(r => setTimeout(r, 30));
-    S.over.clear(); S.layers = null; $('lvBase').value = ''; $('lvRoof').value = '';
-    run();
+    S.pick = null; S.multi = null; S.over.clear(); S.layers = null; $('lvBase').value = ''; $('lvRoof').value = '';
+    await run();
   } catch (e) { console.error(e); $('status').textContent = '解析失败：' + e.message; }
 }
 
-function run() {
-  const t0 = performance.now();
-  S.R = analyze(S.db, Object.assign(S.layers ? { memberLayers: S.layers } : {}, { extraTexts: S.extra || [] }));
+// ---------- 分栋 ----------
+// 一个文件里有几栋时，每栋单独读图、单独出清单，最后相加。S 上除了下面这些公用项，存的都是“当前这一栋”的结果；切换楼栋 = 换一份
+const COMMON = new Set(['lib', 'db', 'file', 'proxy', 'extra', 'extraNames', 'extraCanopy', 'importIssues', 'multi', 'plan', 'pick']);
+function stash() { const o = {}; for (const k of Object.keys(S)) if (!COMMON.has(k)) o[k] = S[k]; o._lv = [$('lvBase').value, $('lvRoof').value]; return o; }
+function unstash(o) { for (const k of Object.keys(S)) if (!COMMON.has(k)) delete S[k];
+  for (const k of Object.keys(o)) if (k !== '_lv') S[k] = o[k]; $('lvBase').value = o._lv[0]; $('lvRoof').value = o._lv[1]; settlement = null; }
+const blankState = () => ({ R: null, rows: [], over: new Map(), layers: null, selKey: null, checks: [], _lv: ['', ''] });
+function swapTo(k) { const M = S.multi; if (!M || k === M.cur) return; M.list[M.cur].st = stash(); M.cur = k; unstash(M.list[k].st); M.list[k].st = null; }
+function showBuilding(k) { swapTo(k); renderLayers(); renderTable(); renderSide(); renderGroups(); }
+// 改参数、改面积口径这类操作对每一栋都要重算：先算别的栋，最后算当前栋（页面显示当前栋）
+function eachBuilding(fn) { const M = S.multi; if (!M) return fn(); const c = M.cur; M.list.forEach((_, k) => { if (k !== c) { swapTo(k); fn(); } }); swapTo(c); fn(); }
+
+async function run(only) {
+  const t0 = performance.now(), done = () => `识别完成（${((performance.now() - t0) / 1000).toFixed(1)} 秒）：`;
+  if (only === 'cur' && S.multi) { runOne(Object.assign({}, S.db, { __F: S.plan.entitiesOf(S.multi.cur) })); $('status').textContent = done() + `已按选中的图层重新识别「${S.multi.list[S.multi.cur].label}」。`; return; }
+  const F = S.db.__F || flatten(S.db); S.multi = null;
+  S.plan = planBuildings(F, { file: S.file, pick: S.pick });
+  if (!S.plan.multi) { // 只有一栋（同一栋里去掉了重复或旧版的图时，用去掉以后的图元）
+    const G = S.plan.drop.length ? S.plan.entitiesOf(0) : F; S.plan.entitiesOf = null;
+    runOne(Object.assign({}, S.db, { __F: G }));
+    $('status').textContent = done() + `构件编号 ${S.R.stats.labels} 处，构件表 ${S.R.specMap.size} 条。`; return; }
+  const M = S.multi = { cur: 0, list: S.plan.list.map(g => ({ key: g.key, label: g.label, st: blankState() })) };
+  $('rerun').disabled = true; $('xlsx').disabled = true;
+  for (let k = 0; k < M.list.length; k++) {
+    $('status').textContent = `这个文件里有 ${M.list.length} 栋，正在算「${M.list[k].label}」（${k + 1}/${M.list.length}）…`; await new Promise(r => setTimeout(r, 30));
+    if (k) { M.list[M.cur].st = stash(); M.cur = k; } unstash(blankState());
+    runOne(Object.assign({}, S.db, { __F: S.plan.entitiesOf(k) }), true); }
+  showBuilding(0); $('rerun').disabled = false; $('xlsx').disabled = false;
+  $('status').textContent = done() + `${M.list.length} 栋（${M.list.map(b => b.label).join('、')}）分开算，最后相加。`;
+}
+function runOne(db, quiet) {
+  S.R = analyze(db, Object.assign(S.layers ? { memberLayers: S.layers } : {}, { extraTexts: S.extra || [] }));
   S.R.parseSpecFn = parseSpec; // 给出结果前的“写法与图示对数”估吨数用
   S.evidence=collectEvidence(S.R,parseSpec);
   S.partOK=new Map();
@@ -165,15 +196,14 @@ function run() {
   const L = S.R.levels;
   if ($('lvBase').value === '') $('lvBase').value = L['基础顶'] ?? L['柱底'] ?? L['1F'] ?? 0;
   if ($('lvRoof').value === '' && (L['屋面'] ?? L['柱顶']) !== undefined) $('lvRoof').value = L['屋面'] ?? L['柱顶'];
-  const s = S.R.stats;
-  $('status').textContent = `识别完成（${((performance.now() - t0) / 1000).toFixed(1)} 秒）：构件编号 ${s.labels} 处，构件表 ${S.R.specMap.size} 条。`;
-  renderLayers(); build(); $('rerun').disabled = false; $('xlsx').disabled = false;
+  renderLayers(); build(); if (!quiet) { $('rerun').disabled = false; $('xlsx').disabled = false; }
 }
-$('rerun').onclick = () => run();
-['lenMode', 'areaMode', 'zf', 'ded', 'lvBase', 'lvRoof'].forEach(id => $(id).addEventListener('change', () => S.R && build()));
-['sp2', 'sp2on', 'gut', 'wpDir', 'wpN', 'pi50', 'pi100'].forEach(id => $(id)?.addEventListener('change', () => S.R && build()));
-['incQ', 'ek'].forEach(id => $(id)?.addEventListener('change', () => { if (S.R) build(); }));
-['sdS', 'sdR', 'conn', 'base', 'bolt', 'bp', 'pa', 'da'].forEach(id => $(id).addEventListener('change', () => S.R && (renderTable(), renderSide())));
+$('rerun').onclick = () => run('cur');
+['lenMode', 'areaMode', 'zf', 'ded'].forEach(id => $(id).addEventListener('change', () => S.R && eachBuilding(build)));
+['lvBase', 'lvRoof'].forEach(id => $(id).addEventListener('change', () => S.R && build())); // 标高只管当前这一栋
+['sp2', 'sp2on', 'gut', 'wpDir', 'wpN', 'pi50', 'pi100'].forEach(id => $(id)?.addEventListener('change', () => S.R && eachBuilding(build)));
+['incQ', 'ek'].forEach(id => $(id)?.addEventListener('change', () => { if (S.R) eachBuilding(build); }));
+['sdS', 'sdR', 'conn', 'base', 'bolt', 'bp', 'pa', 'da'].forEach(id => $(id).addEventListener('change', () => S.R && eachBuilding(() => { renderTable(); renderSide(); })));
 
 function renderLayers() {
   const hits = new Map(S.R.layerHits);
@@ -2162,6 +2192,7 @@ function renderSide(fillPass = false) {
   $('kP').textContent = (Wq + Wr + ruleKg) ? fmt((Wq + Wr + ruleKg) / 1000, 2) + ' t' : '0';
   $('kD').textContent = W ? `按图确定 ${fmt((W - Wq - Wr - ruleKg) / 1000, 2)} t，推算 ${fmt((Wq + Wr) / 1000, 2)} t，其他规则 ${fmt(ruleKg/1000,2)} t，合计 ${fmt(W / 1000, 2)} t` : '';
   S.pendW = Wq; S.ratioW = Wr; S.Wsum = W;
+  S.xc = crossCheck({ rows: S.rows, R: S.R });
   // 最上方醒目横幅：图上没画、按规则估的“待确定”项（已计入），和没计入、要补的
   { const C = S.craneAcc, tb = S.rows.filter(r => r.tbd && r.inc), yes = [], no = [];
     // 同一编号几行（长度不同）合成一条列出
