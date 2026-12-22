@@ -178,6 +178,25 @@ main:has(#focus[aria-pressed=true]) .setup { display:none }
 .kpi b { display:block; font-size:clamp(23px,1.8vw,29px); line-height:1.26; margin-top:3px;
   letter-spacing:-.02em; font-weight:650; overflow-wrap:anywhere }
 #kW { color:var(--main) }
+#kSec { margin-top:4px; color:var(--red); font-size:13px; font-weight:600; white-space:normal; text-align:left; text-decoration:underline; text-underline-offset:3px }
+#kSec[hidden] { display:none }
+
+/* 同一编号两种截面：并排给用户选 */
+#secPick { flex:none; padding:14px 18px 16px }
+#secPick h2 { margin:0; font-size:16px }
+#secPick .note { margin:4px 0 10px }
+.secs { display:grid; gap:10px; max-height:300px; overflow:auto }
+.secrow { display:grid; grid-template-columns:150px 1fr; gap:14px; align-items:center }
+.sechead b { display:block; font-size:15px }
+.sechead span { color:var(--muted); font-size:13px }
+.secopts { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px }
+.secopt { display:grid; grid-template-columns:1fr auto; gap:2px 10px; padding:9px 13px; border:1px solid var(--control); border-radius:6px; background:var(--paper); text-align:left; white-space:normal; font-weight:500 }
+.secopt b { font-size:14px; justify-self:start; overflow-wrap:anywhere }
+.secopt strong { font-size:15px }
+.secopt small { grid-column:1/-1; justify-self:start; color:var(--muted); font-weight:400 }
+.secopt:hover,.secopt.on { border-color:var(--main) }
+.secopt.on { background:var(--wash); box-shadow:inset 0 0 0 1px var(--main) }
+@media (max-width:720px) { .secrow { grid-template-columns:1fr; gap:6px } }
 .bad,.tbdbox { --tone:var(--red); --tint:var(--red-bg) }
 .mid { --tone:var(--yellow); --tint:var(--yellow-bg) }
 .ok,.covbox:not(.bad) { --tone:var(--green); --tint:var(--green-bg) }
@@ -651,7 +670,7 @@ dialog h2 { font-size:17px }
 
   <section class="stats card" aria-label="工程量概览">
     <div class="kpis">
-      <div class="kpi"><span>总重<small id="kWs">仅已计入项</small></span><b id="kW">—</b></div>
+      <div class="kpi"><span>总重<small id="kWs">仅已计入项</small></span><b id="kW">—</b><button type="button" id="kSec" hidden></button></div>
       <div class="kpi"><span>总展开面积</span><b id="kA">—</b></div>
       <div class="kpi"><span>识别构件</span><b id="kN">—</b></div>
       <div class="kpi"><span>可信度<small>已识别重量占比</small></span><b id="kQ">—</b></div>
@@ -665,6 +684,8 @@ dialog h2 { font-size:17px }
       <span class="go"><span id="reviewAction">查看复核</span><svg class="ico" aria-hidden="true"><use href="#i-right"/></svg></span>
     </button>
   </section>
+
+  <section class="card" id="secPick" aria-label="同一编号两种截面" hidden></section>
 
   <section class="results card" aria-label="算量结果">
     <div class="tabs-head hrow">
