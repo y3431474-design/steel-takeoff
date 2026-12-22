@@ -80,7 +80,9 @@ import { fillFormulaValues } from './xlsx-values.js';
 import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
 import { planBuildings } from './buildings.js';
-import { crossCheck } from './cross-check.js';
+import { crossCheck, compareBuildings } from './cross-check.js';
+import { specClass, frameColClass, annotateAttachments, isColClass, COL_CLASSES } from './column-class.js';
+import { buildMaterials, gradesIn, usualGrade, NOMAT } from './material.js';
 import { guard, guardHeadline, guardFills } from './takeoff-guard.js';
 
 const $ = id => document.getElementById(id);
@@ -608,7 +610,7 @@ function build() {
       const hit = lib.map(x => ({ o: x.o, d: Math.abs(x.o.spec.dims.h - c.h) / c.h })).filter(x => x.d <= 0.35).sort((a, b) => a.d - b.d || b.o.n - a.o.n)[0];
       const sp = hit ? hit.o.spec : parseSpec(`H${c.h}x${Math.min(400, Math.max(250, cd.b || 300))}x12x20`), d = sp.dims, hw = d.h - 2 * d.tf, seat = Math.min(400, d.b - 40);
       const kH = sp.wPerM * c.e / 1000, kS = 2 * 14 * (d.b - d.tw) / 2 * hw * q + seat * seat * 25 * q, share = [...bySide.values()].find(v => v.includes(c)).length, bc = cd.b || 300, kC = (4 * (bc - (cd.tw || 12)) / 2 * Math.max(200, (cd.h || (cd.hs ? Math.min(...cd.hs) : 500)) - 2 * (cd.tf || 20)) * d.tf + 2 * 12 * (bc - (cd.tw || 12)) / 2 * hw) * q / share, kg = kH + kS + kC;
-      const r = add(`CRANE|corb|${grp}|${f.frame}|${sp.text}|${c.h}|${c.e}|${f.spec.text}|${share}`, { grp, id: f.frame + ' 吊车牛腿', tb: null, spec: { kind: 'SUM', dims: { parts: [] }, text: `牛腿 ${sp.text} 伸出 ${c.e}`, A: 0, wPerM: kg / c.e * 1000, sPerM: 0 }, specText: `牛腿 ${sp.text} 伸出 ${c.e}`, mat: '', len: c.e, st: hit && f.n > 0 ? 'ok' : 'q', inc: true, catFix: '钢柱', sumFix: '钢柱', corbRow: true, latMeasured: true,
+      const cls = frameColClass(f, R), r = add(`CRANE|corb|${grp}|${f.frame}|${sp.text}|${c.h}|${c.e}|${f.spec.text}|${share}${cls === 'H型钢柱' ? '' : '|' + cls}`, { colCls: cls, grp, id: f.frame + ' 吊车牛腿', tb: null, spec: { kind: 'SUM', dims: { parts: [] }, text: `牛腿 ${sp.text} 伸出 ${c.e}`, A: 0, wPerM: kg / c.e * 1000, sPerM: 0 }, specText: `牛腿 ${sp.text} 伸出 ${c.e}`, mat: '', len: c.e, st: hit && f.n > 0 ? 'ok' : 'q', inc: true, catFix: '钢柱', sumFix: '钢柱', corbRow: true, latMeasured: true,
         remark: `刚架立面里吊车柱 ${f.spec.text} 上画的牛腿：伸出柱外皮 ${c.e}、高 ${c.h}（图上比例 ${f.scale} 倍量的）；截面${hit ? `按牛腿大样里写的 ${sp.text}${Math.abs(d.h - c.h) > 0.05 * c.h ? `（立面画的高 ${c.h} 和大样高 ${d.h} 有出入，按大样）` : ''}` : `大样里没找到同高的，按常见的 ${sp.text} 估`}；每个约 ${Math.round(kg)} kg = 牛腿 ${Math.round(kH)} + 加劲板和垫板 ${Math.round(kS)} + 柱身加劲板 ${Math.round(kC)}；个数 = ${f.frame} 的榀数` });
       r.n += nF; } }
   if (!corbUse && !(R.craneBracket && R.craneBracket.length)) { const nidK = s0 => String(s0 || '').toUpperCase().replace(/[-－_\s]/g, '').replace(/^([A-Z]+)0+(\d)/, '$1$2');
@@ -1037,7 +1039,7 @@ function build() {
         return v && n ? { r, top: Math.max(...v), n } : null; }).filter(Boolean).sort((a, b) => a.top - b.top);
       if (!fl.length) continue; const bands = []; for (let i = 0; i < fl.length; i++) { const up = fl[i + 1] && fl[i + 1].n <= fl[i].n ? fl[i + 1].n : 0, end = fl[i].n - up; if (end > 0) bands.push({ n: end, top: fl[i].top, g: fl[i].r.grp }); if (!fl[i + 1] || fl[i + 1].n > fl[i].n) break; }
       for (const b of bands) { const base = stackBase.get(b.g) ?? base0, len = Math.round((b.top - base) * 1000); if (!(len > 1000 && len < 40000)) continue; const r0 = fl[0].r;
-        S.rows.push({ key: `EVAL|COLH|${id}|${b.top}`, grp: r0.grp, id, tb: r0.tb, spec: r0.spec, specText: r0.specText, mat: r0.mat, len, n: b.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: '钢柱',
+        S.rows.push({ key: `EVAL|COLH|${id}|${b.top}`, groundN: stackBase.has(b.g) ? 0 : b.n, grp: r0.grp, id, tb: r0.tb, spec: r0.spec, specText: r0.specText, mat: r0.mat, len, n: b.n, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'ok', inc: false, catFix: '钢柱',
           evalItem: { unit: '根', what: `${id} 柱（${r0.specText}）`, why: `平面图上只标了编号，没画柱身、没写柱高，网站量不出长度`, how: `柱高按「${b.g}」里写的标高 ${b.top} m 减柱底 ${base} m 估为 ${(len / 1000).toFixed(2)} m${fl.length > 1 ? `（各层平面：${fl.map(f => `${f.r.grp} ${f.n} 处`).join('、')}，上层还有的按伸到上层算）` : ''}` },
           remark: `需要你评估：平面上只有编号、量不到柱高；柱高按所在平面写的标高估 ${(len / 1000).toFixed(2)} m，默认没计入，确认后勾选计入` }); } } }
   // 编号只是点标注、但同一张图里已按分区表/推断计入的，不再算“没找到构件线”
@@ -1495,6 +1497,7 @@ function build() {
     if(r.evalItem&&!approvable(r))r.inc=false;
   }
   S.rows.sort((a, b) => a.grp.localeCompare(b.grp, 'zh') || (a.id === '未注明') - (b.id === '未注明') || a.id.localeCompare(b.id, 'en', { numeric: true }) || (b.len || 0) - (a.len || 0));
+  annotateAttachments(S.rows, S.R, sumCat); assignMaterials();
   renderTable(); renderSide(); renderGroups();
 }
 
@@ -1770,7 +1773,18 @@ const isStair = r => stairViews().has(r.grp) || /梯/.test((r.tb?.name || '') + 
 // 室外钢梯：图名写了“室外”，或这张剖面是从室外钢梯平面里剖出来的
 const stairOut = r => { if (/室外/.test((r.grp || '') + (r.tb?.name || '') + (r.catFix || ''))) return true;
   const ps = (S.R?.secParent?.[r.grp] || []).filter(v => /楼梯|钢梯|梯段|爬梯|^\s*LT\d/.test(v)); return ps.length > 0 && ps.every(v => /室外/.test(v)); };
+// 类别 = 老规则分出来的大类，再按用户定的分法把钢柱细分、箱型梁单列（只改名字，不改重量）。手动改过类别的照手动的
 function sumCat(r) {
+  const c = sumCat0(r); if (S.over?.get(r.key)?.sumFix) return c; const k = r.spec?.kind;
+  if (c === '钢梁' && k === 'BOX') return /^L\d*$/.test(r.id || '') ? '折件' : '箱型梁'; // 箱型梁单列；编号就是 L 的 35x35x1.5 是角钢折件的示意
+  if (!(c === '钢柱' || c === '箱型柱' || /方管柱$/.test(c) || /^格构柱/.test(c))) return c;
+  if (/^格构柱/.test(c)) return '格构柱';
+  if (k === 'C' || k === 'Z') return '墙面檩条' + ((r.spec.mult || 1) > 1 ? '（双拼）' : ''); if (k === 'CH') return '墙面槽钢檩条'; // 门窗洞边的 C 型、槽钢小立柱，手稿都放在墙面檩条里
+  if (r.colCls) return r.colCls; if (r.colKind && (r.footDet || k === 'SUM')) return r.colKind;
+  if (r.frameMembers?.length && r.frameMembers.every(f => f.onLat)) return '格构柱'; // 格构柱上面那段 H：整根柱归格构柱
+  return specClass(r.spec, (r.specText || '') + ' ' + (r.tb?.name || '')) || r.colKind || 'H型钢柱';
+}
+function sumCat0(r) {
   if (r.sumFix) return r.sumFix;
   const sp = r.spec, k = sp?.kind || '', d = sp?.dims || {}, id = r.id || '', g = r.grp || '';
   const nm = [r.cat, r.catFix, r.tb?.name].filter(Boolean).join('|'), q = gradeOf(r);
@@ -1813,6 +1827,18 @@ function sumCat(r) {
   if (k === 'L') return '角钢'; if (k === 'ROD') return '圆钢'; if (k === 'PIPE') return '圆管';
   return r.cat || '其他';
 }
+// 每行构件的材质和依据（只认图上写的，见 material.js）
+function assignMaterials() {
+  const M = S.matInfo = buildMaterials({ R: S.R }), bySpec = new Map();
+  for (const t of S.R.matTexts || []) { if (!t.sp) continue; const g = gradesIn(t.s)[0]; if (g) (bySpec.get(t.sp) || bySpec.set(t.sp, new Set()).get(t.sp)).add(M.full(g)); }
+  for (const r of S.rows) { const std = standardCategory(sumCat(r)), own = gradesIn(r.anchorMat || r.mat)[0], tb = gradesIn(r.tb?.mat)[0], sp = gradesIn((r.specText || '') + ' ' + (r.frameMembers?.[0]?.text || ''))[0], bs = bySpec.get(r.spec?.text);
+    let g = '', src = ''; if (own) { g = own; src = r.anchorMat ? '锚栓说明里写的' : r.tb?.matCell ? '构件表同一行的材质栏' : '构件表或编号旁写的'; } else if (tb) { g = tb; src = r.tb.matCell ? '构件表同一行的材质栏' : '构件表写的'; } else if (sp) { g = sp; src = '截面文字后面写的'; } else if (bs?.size === 1) { g = [...bs][0]; src = '图上同一截面旁边写的'; }
+    else { const n = M.byNote(std, r.grp); if (n) { g = n.g; src = n.src; } }
+    if (g) r.matO = { g: M.full(g), src }; else { const u = usualGrade(std); r.matO = { g: NOMAT, src: '图上没写' + (u ? `；手算稿里这一类都用 ${u}，仅供参考` : '') }; } }
+}
+const matOf = r => r.matO?.g || NOMAT;
+// 一行构件的重量分到哪几类：柱脚板件一个编号站着两类柱时按个数分，其余整行一类
+const classShares = r => r.colMix ? r.colMix.map(([c, n]) => [c, n / r.n]) : [[sumCat(r), 1]];
 const partCat = (p, r) => p.stud ? p.cat : p.bolt ? `${p.cat}-Q235B` : sumCat(r); // 节点板、加劲肋并入所属构件；栓钉、柱脚锚栓单列
 
 
@@ -2173,6 +2199,7 @@ function renderSide(fillPass = false) {
     const v=buckets.get(a);v.mass+=mass;if(estimated)v.estimated+=mass;
   };
   // 推算项确认后计入总重；“其中推算”只说明多少是推出来的。有疑问的项在结果上方“出结果前请先看”里集中列出
+  const CM = S.classMat = new Map(), addCM = (c, m, w) => { if (!(w > 0)) return; const o = CM.get(c) || CM.set(c, new Map()).get(c); o.set(m, (o.get(m) || 0) + w); };
   let W = 0, A = 0, N = 0, Wok = 0, studs = 0, bolts = 0, Wq = 0, Wr = 0; const cats = new Map(); const P = rules(); const qList = [];
   for (const r of S.rows) {
     if (!r.inc) continue; const c = calc(r); const ps = partsFor(r, P);
@@ -2182,13 +2209,13 @@ function renderSide(fillPass = false) {
       collect(partCat(p,r),kg,true);
       if(!p.ratio)ruleKg+=kg;
     }
-    for (const p of ps) { if (p.stud) studs += p.count; if (p.bolt) bolts += p.count; if (!p.stud) { const pc = partCat(p, r); const k = cats.get(pc) || { W: 0 }; k.W += p.bolt ? p.kg : p.kg * p.q; cats.set(pc, k); } if (p.ratio) Wr += p.kg; }
+    for (const p of ps) { if (p.stud) studs += p.count; if (p.bolt) bolts += p.count; if (!p.stud) { const pc = partCat(p, r); const k = cats.get(pc) || { W: 0 }; k.W += p.bolt ? p.kg : p.kg * p.q; cats.set(pc, k); addCM(pc, p.bolt ? 'Q235B' : matOf(r), p.bolt ? p.kg : p.kg * p.q); } if (p.ratio) Wr += p.kg; }
     const pk = partsKg(ps); W += pk; A += partsM2(ps);
     if (r.st === 'info' || isNaN(c.W)) continue;
     W += c.W; if (isM2(c.u)) A += c.A; N += r.n || 0; if (r.st === 'ok') Wok += c.W;
     if (r.st === 'q') { Wq += c.W; qList.push([r, c.W]); }
     if (r.anchor) bolts += r.n || 0;
-    const sc = sumCat(r), k = cats.get(sc) || { W: 0 }; k.W += c.W; cats.set(sc, k);
+    for (const [sc, q] of classShares(r)) { const k = cats.get(sc) || { W: 0 }; k.W += c.W * q; cats.set(sc, k); addCM(sc, matOf(r), c.W * q); }
   }
   $('kW').textContent = W ? fmt(W / 1000, 2) + ' t' : '—';
   $('kA').textContent = A ? fmt(A, 0) + ' m²' : '—';
@@ -2197,7 +2224,6 @@ function renderSide(fillPass = false) {
   $('kP').textContent = (Wq + Wr + ruleKg) ? fmt((Wq + Wr + ruleKg) / 1000, 2) + ' t' : '0';
   $('kD').textContent = W ? `按图确定 ${fmt((W - Wq - Wr - ruleKg) / 1000, 2)} t，推算 ${fmt((Wq + Wr) / 1000, 2)} t，其他规则 ${fmt(ruleKg/1000,2)} t，合计 ${fmt(W / 1000, 2)} t` : '';
   S.pendW = Wq; S.ratioW = Wr; S.Wsum = W;
-  S.xc = crossCheck({ rows: S.rows, R: S.R });
   // 最上方醒目横幅：图上没画、按规则估的“待确定”项（已计入），和没计入、要补的
   { const C = S.craneAcc, tb = S.rows.filter(r => r.tbd && r.inc), yes = [], no = [];
     // 同一编号几行（长度不同）合成一条列出
@@ -2238,6 +2264,7 @@ function renderSide(fillPass = false) {
   if (!S.guard && S.guardErr) S.checks.unshift(['bad', '可信度自检本身出错没跑完（' + S.guardErr.slice(0, 80) + '），这次结果没有经过自检，请把图纸发我看。']);
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
   S.ledger = ledger();
+  S.cats = Object.fromEntries([...buckets].map(([k, v]) => [k, v.mass])); S.xc = crossCheck({ rows: S.rows, R: S.R, total: W, colKg: S.cats['钢柱'] || 0 });
   S.checks = selfCheck().concat(compositionAlerts(buckets));
   const diffN=S.evidence.checks.filter(r=>!/^(数量相符|位置已配|跨数相符|已核下段高度)$/.test(r.state)).length;
   S.regression70={version:RULES_VERSION,kg:W,drawn:Wok,estimated:Wq+Wr,rules:ruleKg,pending:{...S.pending},classes:Object.fromEntries(buckets),byClass:S.classReview,alerts:diffN,studs,bolts};
