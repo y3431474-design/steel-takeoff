@@ -1998,7 +1998,7 @@ export function analyze(db, opt = {}) {
   const axisSegs = segs.filter(q => /轴|AXIS/i.test(q.layer) && Math.abs(Math.cos(q.ang)) < 0.02 && q.L > 5000);
   const axisXAt = (y, x0, x1) => [...new Set(axisSegs.filter(q => Math.min(q.a[1], q.b[1]) < y && Math.max(q.a[1], q.b[1]) > y && q.a[0] > x0 && q.a[0] < x1).map(q => Math.round(q.a[0] / 10) * 10))];
   // 6.5) 檩条分区表（“檩条编号 | WLT1 | WLT2 | WLT1”按轴线区段指定规格）
-  const strips = [];
+  const strips = [], zoneIdAt = new Set();
   // 分区表可能和平面一起转了 90°/270°（整张屋面平面竖着画：檩条是竖线，表头“檩条编号”竖着写）：
   //   按表头的方向建一个“局部坐标”（把表头转平），在局部坐标里照常找表格、分区；用的时候檩条线也转到同一个局部坐标里切分
   const stripFrames = new Map();
@@ -2040,6 +2040,7 @@ export function analyze(db, opt = {}) {
     const ids = texts.filter(u => Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > xL && u.p[0] < xR && u !== t && Math.abs(Math.sin(u.rot || 0)) < 0.1 && (specMap.has(u.text) || lead(u.text)))
       .map(u => ({ id: specMap.has(u.text) ? u.text : lead(u.text), x: textCenter(u)[0], inl: !specMap.has(u.text) })).sort((a, b) => a.x - b.x);
     if (!ids.length) return;
+    for (const u of texts) if (Math.abs(u.p[1] - t.p[1]) < t.h * 0.8 && u.p[0] > xL && u.p[0] < xR && specMap.has(u.text)) zoneIdAt.add(SF.W(u.p).map(v => Math.round(v)).join()); // 分区表里的编号是表头，不是一根构件
     // 同一格上方另有一行写“云线内檩条…”+另一个编号的：图上有云线框（弧段组成的闭合线）圈住檩条的，框里的檩条按那个编号；找不到云线框的提醒
     let cloud = null;
     { const cl = texts.filter(u => /云线内/.test(u.text) && Math.abs(u.p[1] - t.p[1]) < 6 * t.h && u.p[0] > xL && u.p[0] < xR);
@@ -2099,19 +2100,23 @@ export function analyze(db, opt = {}) {
     zones.sort((a, b) => a.x0 - b.x0);
     for (let k = 0; k + 1 < zones.length; k++) { const g = zones[k + 1].x0 - zones[k].x1; if (g > 0 && g <= 3000 && isFinite(g)) { const m = (zones[k].x1 + zones[k + 1].x0) / 2; zones[k].x1 = m; zones[k + 1].x0 = m; } }
     if (zones.length && isFinite(zones[0].x0)) zones[0].x0 -= 1000; if (zones.length && isFinite(zones[zones.length - 1].x1)) zones[zones.length - 1].x1 += 1000;
-    // 同一分区表中“搭接长度”行：每个分区内的数字之和 = 该区每跨檩条增加长度
+    // 同一分区表中“搭接长度”行（v75 改）：数字写在两跨交接的轴线两边，“450 | 800”是左边那跨右端伸 450、右边那跨左端伸 800；
+    //   一跨加长多少 = 它左端的数 + 右端的数，端跨靠外那头没有数、不加；并成一格的好几跨，格子中间写“375/375”，是中间每跨两端的数。
+    //   交接处一个数都没写（伸缩缝）的那头不加
     const lapHdr = texts.find(u => /搭接长度$/.test(hdrText(u.text)) && hdrText(u.text).length <= 8 && Math.abs(u.p[0] - t.p[0]) < 5 * t.h && Math.abs(u.p[1] - t.p[1]) < 12 * t.h);
-    if (lapHdr) for (const u of texts) {
-      if (Math.abs(u.p[1] - lapHdr.p[1]) > lapHdr.h * 0.8 || u === lapHdr || u.p[0] <= xmin || u.p[0] > xmax || (xR > t.p[0] ? u.p[0] <= lapHdr.p[0] : u.p[0] >= lapHdr.p[0])) continue;
-      const nums = (u.text.match(/\d{2,4}/g) || []).map(Number); if (!nums.length) continue;
-      const cx = textCenter(u)[0]; const z = zones.find(z => cx > z.x0 && cx < z.x1); if (!z) continue;
-      const v = u.text.includes('/') ? nums.reduce((a, b) => a + b, 0) : Math.max(...nums); // “550/550”=两端各搭接
-      // 一个分区跨好几十跨时，格子里常写好几组数：中间一般跨写“375/375”（两端各搭接），分区两头或个别跨写“375 1000”这种单边数。
-      //   有“a/b”写法的按它算（一般跨），没有才取最大
-      if (u.text.includes('/')) z.lapS = Math.max(z.lapS || 0, v); else z.lapM = Math.max(z.lapM || 0, v);
-      z.lap = z.lapS || z.lapM;
-    }
-    for (const z of zones) if (!z.lap) z.lap = Math.max(0, ...zones.filter(q => q.id === z.id).map(q => q.lap || 0));
+    if (lapHdr) { const bz = zones.flatMap(z => [z.x0, z.x1]), js = [...new Set([...bz, ...[t.p[1], t.p[1] + 15 * t.h, t.p[1] + 40 * t.h].flatMap(yy => axisXAt(yy, xmin, xmax)).filter(x => bz.every(b => Math.abs(b - x) > 2000)) /* 紧挨分区交界的附加轴线不算 */].map(v => Math.round(v / 10) * 10))].sort((a, b) => a - b);
+      const zAt = x => zones.find(z => x > z.x0 && x < z.x1), nj = x => js.reduce((p, q) => Math.abs(q - x) < Math.abs(p - x) ? q : p, js[0]), add = (z, k, v) => { if (z && v > 0) (z[k] ??= []).push(v); }; let joints = 0;
+      const put = (x, a, b) => { const ed = v => zones.reduce((p, z) => { const e = Math.abs(z[v] - x); return e < 2000 && (!p || e < Math.abs(p[v] - x)) ? z : p; }, null), l = ed('x1') || zAt(x - 60), r = ed('x0') || zAt(x + 60); joints++; if (l && l === r) /* 不在分区交界（差 2 m 以内算交界） */ { add(l, 'lapA', a); add(l, 'lapB', b); } else { if (l && a) l.lapR = a; if (r && b) r.lapL = b; } };
+      for (const u of texts) {
+        if (Math.abs(u.p[1] - lapHdr.p[1]) > lapHdr.h * 0.8 || u === lapHdr || u.p[0] <= xmin || u.p[0] > xmax || (xR > t.p[0] ? u.p[0] <= lapHdr.p[0] : u.p[0] >= lapHdr.p[0]) || !/^[\d\s\/|｜／]+$/.test(u.text)) continue;
+        const nums = (u.text.match(/\d{2,4}/g) || []).map(Number); if (!nums.length || nums.length > 2 || !js.length) continue;
+        const cx = textCenter(u)[0], x = nj(cx), d = Math.abs(cx - x), lo = js.filter(v => v < cx - 1).slice(-1)[0] ?? cx - 1e4, hi = js.find(v => v > cx + 1) ?? cx + 1e4;
+        if (nums.length === 2) { if (d < Math.min(5 * u.h, 0.3 * (hi - lo)) || d < 1.5 * u.h) put(x, nums[0], nums[1]); else add(zAt(cx), 'lapS', nums[0] + nums[1]); }
+        else if (d < 0.36 * (hi - lo) || d < 3 * u.h) put(x, cx < x ? nums[0] : 0, cx < x ? 0 : nums[0]); else add(zAt(cx), 'lapS', nums[0]); }
+      const mid = a => a.slice().sort((p, q) => p - q)[a.length >> 1];
+      for (const z of zones) { const m = z.lapS ? mid(z.lapS) : z.lapA && z.lapB ? mid(z.lapA) + mid(z.lapB) : 0, ends = (z.lapL || 0) + (z.lapR || 0); if (!m && !ends) continue;
+        z.lapMid = m || (z.lapL && z.lapR ? ends : 2 * ends); if (!joints) z.lapL = z.lapR = m / 2; z.lapJ = true; z.lap = m || ends; } }
+    for (const z of zones) if (!z.lap) { const q = zones.filter(q => q.id === z.id && q.lap).sort((a, b) => b.lap - a.lap)[0]; if (q && !lapHdr) z.lap = q.lap; }
     if (cloud) for (const z of zones) { const c = cloud.alt.filter(u => u.x > z.x0 && u.x < z.x1); if (c.length) z.alt = c[0].id; }
     strips.push({ cloud: cloud?.box || null, sheet: sheetOf(SF.W(t.p)), y: t.p[1], title: titleOf(SF.W(t.p)), zones, x0: Math.min(...zones.map(z => z.x0)), x1: Math.max(...zones.map(z => z.x1)), th: SF.th });
     })(SF.texts, SF.segs, SF.axisXAt);
@@ -2213,7 +2218,7 @@ export function analyze(db, opt = {}) {
       for (const q of L) { const s = Math.min(q.up, q.dn), g = Math.max(q.up, q.dn); if (s < 0.5 * med && g > 1.8 * med && g < 15000) out.set(q.r, h[0].id); } }
     return out; })();
   // “此跨未注明檩条均为：WLT5”（见 5.1）：按轴线把这一排线切成一跨一段，每跨用写在这一跨上的那句说明；挨着的同编号几跨并成一段。
-  //   搭接长度取檩条分区表里同一编号写的（各处写得一样时），没有就按系数估
+  //   搭接长度取檩条分区表里同一编号写得最多的那种，没有就按系数估
   const bayZones = r => { const cl = bayOwn.get(r); if (!cl) return null; const F = stripFrame(cl.th), A = F.L(r.pt(r.t0)), B = F.L(r.pt(r.t1)), xa = Math.min(A[0], B[0]), xb = Math.max(A[0], B[0]), y = A[1];
     if (!cl.bays) { const ax = []; for (const x of F.axisXAt(y, xa + 1500, xb - 1500).sort((p, q) => p - q)) if (!ax.length || x - ax[ax.length - 1] > 1500) ax.push(x);
       const ns = cl.notes.map(n => ({ x: F.L(n.at)[0], id: n.id })).sort((p, q) => p.x - q.x), bd = [xa, ...ax, xb]; cl.bays = [];
@@ -2224,8 +2229,10 @@ export function analyze(db, opt = {}) {
         if (!q || Math.max(q.x1, b.x1) - Math.min(q.x0, b.x0) > 1.3 * med) continue; q.x0 = Math.min(q.x0, b.x0); q.x1 = Math.max(q.x1, b.x1); cl.bays.splice(i--, 1); } }
       const miss = cl.bays.filter(b => !b.own).length; if (miss) warnings.push(`檩条按“${cl.notes[0].t.text.trim()}”这类一跨一句的说明取规格：有 ${miss} 跨没写说明，按挨着的那一跨取，请核对`);
       const zs = []; for (const b of cl.bays) { const l = zs[zs.length - 1]; if (l && l.id === b.id) { l.x1 = b.x1; l.n++; } else zs.push({ x0: b.x0, x1: b.x1, id: b.id, n: 1 }); }
-      for (const z of zs) { const lp = new Set(strips.filter(q => q.sheet === cl.notes[0].sh).flatMap(q => q.zones).filter(q => q.id === z.id && q.lap).map(q => q.lap)); z.lap = lp.size === 1 ? [...lp][0] : 0; } cl.zones = zs; }
+      for (const z of zs) { const lp = new Map(); for (const q of strips.filter(q => q.sheet === cl.notes[0].sh).flatMap(q => q.zones)) if (q.id === z.id && q.lap) lp.set(q.lap, (lp.get(q.lap) || 0) + 1); z.lap = [...lp].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] || 0; } cl.zones = zs; }
     return cl.zones.map(z => ({ id: z.id, len: z.x1 - z.x0, x0: z.x0, x1: z.x1, lap: z.lap, bays: z.n, F, y, xa, xb, note: cl.notes[0].t.text.trim().replace(/[:：].*$/, ''), canopy: cl.canopy })); };
+  // 分区表这一格里平均每跨加多长：两头按各自写的数，中间几跨按中间的数
+  const lapPer = (z, n) => z.lapJ ? Math.round(((z.lapL || 0) + (z.lapR || 0) + (n - 1) * z.lapMid) / n) : z.lap || 0;
   const zoneSplit = r => { // 水平构件线按分区表切分
     if (r.isArc || !/檩/.test(r.layer) || rodLayer(r.layer)) return null; // “檩间支撑”层是拉条，不是檩条
     const bz = bayZones(r); if (bz) return bz;
@@ -2236,7 +2243,7 @@ export function analyze(db, opt = {}) {
     const out = [];
     for (const z of zonesAt(st, A[1])) {
       let L = 0; for (const v of r.iv) { const p = SF.L(r.pt(v[0]))[0], q = SF.L(r.pt(v[1]))[0]; const lo = Math.max(Math.min(p, q), z.x0), hi = Math.min(Math.max(p, q), z.x1); if (hi > lo) L += hi - lo; }
-      if (L > 200) { const xa2 = Math.max(xa, z.x0), xb2 = Math.min(xb, z.x1); const inner = nAxes(SF.axisXAt(A[1], xa2 + 1500, xb2 - 1500)); out.push({ id: z.id, len: L, x0: xa2, x1: xb2, lap: z.lap || 0, bays: inner + 1, F: SF, y: A[1], xa, xb }); }
+      if (L > 200) { const xa2 = Math.max(xa, z.x0), xb2 = Math.min(xb, z.x1); const inner = nAxes(SF.axisXAt(A[1], xa2 + 1500, xb2 - 1500)); out.push({ id: z.id, len: L, x0: xa2, x1: xb2, lap: lapPer(z, inner + 1), bays: inner + 1, F: SF, y: A[1], xa, xb }); }
     }
     { const e = openEdge.get(r); if (e) for (const z of out) { z.id = e; z.lap = 0; z.edge = true; } }
     return out.length ? out : null;
@@ -2263,7 +2270,7 @@ export function analyze(db, opt = {}) {
     for (const [a, b] of [[xa, lo], [hi, xb]]) { if (b - a < 1) continue;
       for (const z of zonesAt(st, y)) { const a2 = Math.max(a, z.x0), b2 = Math.min(b, z.x1); if (b2 - a2 < 1) continue; const L = covered(a2, b2); if (L < 200) continue;
         const inner = nAxes(SF.axisXAt(y, a2 + 1500, b2 - 1500));
-        zoneBack.push({ len: L, layer: r.layer, sheet: sh, title: p.title, def: null, inferId: oe || z.id, zone: true, edge: !!oe, lap: oe ? 0 : z.lap || 0, bays: inner + 1, bayNote: z.note, canopy: !!z.canopy, p0: SF.W([a2, y]), p1: SF.W([b2, y]) }); } }
+        zoneBack.push({ len: L, layer: r.layer, sheet: sh, title: p.title, def: null, inferId: oe || z.id, zone: true, edge: !!oe, lap: oe ? 0 : lapPer(z, inner + 1), bays: inner + 1, bayNote: z.note, canopy: !!z.canopy, p0: SF.W([a2, y]), p1: SF.W([b2, y]) }); } }
     p.len *= f; if (p.axisLen) p.axisLen *= f; if (p.clearLen) p.clearLen *= f;
     const dir = P1[0] >= P0[0]; p.p0 = SF.W([dir ? lo : hi, y]); p.p1 = SF.W([dir ? hi : lo, y]); p.zoneCut = true;
   }
@@ -5524,7 +5531,7 @@ export function analyze(db, opt = {}) {
       const w = x1 - x0, h = y1 - y0; if (w < 100 || h < 100 || w > 1500 || h > 1500 || Math.abs(w - h) > 0.6 * Math.max(w, h)) continue; const c = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(w, h)], tt = titleOf(c); if (tt) (byV.get(tt) || byV.set(tt, []).get(tt)).push(c); }
     siteCopy = siteCopies({ titles, colSyms: byV, axPos, baseFeet, titleOf, levelOf: tt => viewLevels[tt.text] ?? (colNotes.find(n => n.tt === tt) || {}).v });
     for (const c of siteCopy.out) warnings.push(`「${c.titles.map(t => t.text).join('」「')}」：${c.why}，按 ${c.k} 座计（多出来的 ${c.k - 1} 座列为推算，请核对）`); }
-  const result70 = { matTexts, siteCopies: siteCopy.out.map(c => ({ ...c, titles: c.titles.map(t => t.text) })), siteCopyDbg: siteCopy.dbg, strutSpecs, braceAsm, braceLace, craneDet, craneNode, embeds, smallPlates, canopyNode, latInfo, corbSpec, corbUse, frameColMiss, frameTxt, lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, colAtFrame, colDefDbg, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  const result70 = { matTexts, siteCopies: siteCopy.out.map(c => ({ ...c, titles: c.titles.map(t => t.text) })), siteCopyDbg: siteCopy.dbg, strutSpecs, braceAsm, braceLace, craneDet, craneNode, embeds, smallPlates, canopyNode, zoneIdAt, latInfo, corbSpec, corbUse, frameColMiss, frameTxt, lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, colAtFrame, colDefDbg, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
   Object.defineProperty(result70, 'evidenceInput', {value:{F, titles, titleOf, sheetOf, tableIdKeys, extraTexts:opt.extraTexts||[], lostArcs}});
   return result70;
 }
@@ -6015,7 +6022,7 @@ export function measureNodes({ F, dims, titleOf, frameOf, frameCnt, sheetOf, fla
     { const got = new Map(); for (const o of txt) { const m = FLG.exec(o.s); if (!m) continue; const two = /双面|两侧/.test(o.s) || txt.some(u => /双面|两侧/.test(u.s) && dist(u.g.p, o.g.p) < 3 * (o.g.h || 300)), r = pointed(o); if (!r) { node.miss.push(`“${o.s}”的加劲板：引线指的板没认出来，没算`); continue; }
         const key = m[1]; const L = got.get(key) || got.set(key, []).get(key); if (!L.some(q => q.r === r || (dist(q.r.a, r.a) < 0.5 * r.s * k && dist(q.r.b, r.b) < 0.5 * r.s * k))) L.push({ r, two, s: o.s }); }
       for (const [mem, L] of got) { const fz = flangeOf ? flangeOf(node.locations, mem) : null; if (!fz) { node.miss.push(`“同${mem}翼缘”的加劲板 ${L.length} 处：刚架上没找到对应的${mem}，宽厚不知道，没算`); continue; }
-        for (const { r, two, s } of L) { const w = Math.floor((fz.b - fz.tw) / 2), t = Math.round(fz.t); node.plates.push({ name: `加劲板（同${mem}翼缘）`, col: mem === '梁', t, W: Math.round(r.l), L: w, q: two ? 2 : 1, est: `宽厚按“同${mem}翼缘”取这个节点所在${mem}的翼缘（${fz.names.slice(0, 2).join('、')}${fz.names.length > 2 ? ` 等 ${fz.names.length} 种，取平均` : ''}）`, why: `文字“${s}${two ? '，双面设置' : ''}”，长按图量 ${Math.round(r.l)}` }); } } }
+        for (const { r, two, s } of L) { const w = Math.floor((fz.b - fz.tw) / 2), t = Math.round(fz.t); node.plates.push({ name: `加劲板（同${mem}翼缘${fz.names.length > 1 ? `，${fz.names.length} 种翼缘的平均尺寸` : ''}）`, col: mem === '梁', t, W: Math.round(r.l), L: w, q: two ? 2 : 1, est: `宽厚按“同${mem}翼缘”取这个节点所在${mem}的翼缘（${fz.names.slice(0, 2).join('、')}${fz.names.length > 2 ? ` 等 ${fz.names.length} 种，取平均` : ''}）`, why: `文字“${s}${two ? '，双面设置' : ''}”，长按图量 ${Math.round(r.l)}` }); } } }
     // 加劲肋：“-10x105x170”这类规格（同一行或旁边有“加劲”二字）；块数按图上画的：端板加劲肋（三角形）按端板块数×2（上下各一），写“双面”的再 ×2
     for (const o of txt) { const m = RIB.exec(o.s); if (!m || +m[1] > 30 || PLT.test(o.s)) continue; const h = o.g.h || 300;
       const lab = /加劲/.test(o.s) ? o.s : (txt.find(u => u !== o && /加劲/.test(u.s) && dist(u.g.p, o.g.p) < 3 * h) || {}).s; if (!lab) continue;

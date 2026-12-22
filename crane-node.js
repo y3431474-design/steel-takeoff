@@ -44,6 +44,11 @@ export function readCraneNodes({ F }) {
   for (const t of texts) { const m = /^填板[（(](\d+)块[)）]/.exec(t.t); if (!m) continue; const s = texts.filter(u => /^-?\d{1,2}x\d{2,3}x\d{2,3}(mm)?$/.test(u.t) && Math.hypot(u.p[0] - t.p[0], u.p[1] - t.p[1]) < 5 * t.h).sort((a, b) => Math.hypot(a.p[0] - t.p[0], a.p[1] - t.p[1]) - Math.hypot(b.p[0] - t.p[0], b.p[1] - t.p[1]))[0];
     if (s) { const v = s.t.match(/\d+/g).map(num); out.fill = { t: v[0], w: v[1], l: v[2], n: +m[1], text: s.raw }; break; } }
 
+  // 框里真有螺栓的板：短竖线和短横线十字相交算一个螺栓，板里至少两个、上下分两排。柱子轮廓、角钢肢没有螺栓，不会混进来
+  const bolted = (box, k) => { const sg = pls.filter(g => g.pts.length === 2 && inBox(g.pts[0], box) && inBox(g.pts[1], box)).map(g => bb(g.pts)), ok = v => v > 40 * k && v < 160 * k, V = sg.filter(b => b.w < 2 * k && ok(b.h)), Hz = sg.filter(b => b.h < 2 * k && ok(b.w)), X = [];
+    for (const v of V) for (const h of Hz) if (Math.abs((v.x0 + v.x1) / 2 - (h.x0 + h.x1) / 2) < 12 * k && Math.abs((v.y0 + v.y1) / 2 - (h.y0 + h.y1) / 2) < 12 * k) X.push([(v.x0 + v.x1) / 2, (v.y0 + v.y1) / 2]);
+    const seen = new Set(), m = new Map(); for (const r of rects) { if (!rIn(r, box) || r.w < 90 * k || r.w > 320 * k || r.h < 180 * k || r.h > 700 * k) continue; const ys = X.filter(q => inBox(q, r)).map(q => (q[1] - r.y0) / r.h); if (!ys.some(y => y < 0.4) || !ys.some(y => y > 0.6)) continue; const at = [r.x0, r.y0].map(v => Math.round(v / (5 * k))).join(); if (seen.has(at)) continue; seen.add(at); const z = `${Math.round(r.w / k)}x${Math.round(r.h / k)}`; m.set(z, (m.get(z) || 0) + 1); }
+    return [...m].map(([z, q]) => ({ w: +z.split('x')[0], L: +z.split('x')[1], q })).sort((a, b) => b.q - a.q); };
   // 二、上翼缘连接板。厚度：和“L110x10”（柱上角钢）上下写在一起的“t=12mm”
   { const pair = []; for (const t of texts) { if (!/^(t=\d{1,2}|-\d{1,2}x\d{3})(mm)?$/.test(t.t)) continue; const L = texts.find(u => /^L\d{2,3}(x\d{2,3})?x\d{1,2}$/.test(u.t) && Math.abs(u.p[0] - t.p[0]) < 4 * t.h && Math.abs(u.p[1] - t.p[1]) < 4 * t.h && Math.abs(u.p[1] - t.p[1]) > 0.5 * t.h); if (L) pair.push({ t: +/\d+/.exec(t.t)[0], L: L.t }); }
     const key = mode(pair.map(q => q.t + '|' + q.L)); if (key) out.colAngle = { t: +key.split('|')[0], spec: key.split('|')[1] };
@@ -51,7 +56,7 @@ export function readCraneNodes({ F }) {
       const box = { x0: xl, x1: xr, y0: c.p[1] + 0.5 * H, y1: c.p[1] + (H < 600 ? 36 : 24) * H }, k = kOf(box); if (!k) continue; const R = rects.filter(r => rIn(r, box));
       // 连接板：成对出现的同样矩形，宽 100~260、长 200~600，内部有螺栓（长向两排孔）
       const cand = R.filter(r => r.w >= 90 * k && r.w <= 300 * k && r.h >= 180 * k && r.h <= 700 * k).map(r => `${Math.round(r.w / k)}x${Math.round(r.h / k)}`); const s = mode(cand);
-      if (s) { const [w, L] = s.split('x').map(num), own = texts.filter(u => inBox(u.p, box) && /^-\d{1,2}$/.test(u.t)).map(u => +u.t.slice(1)); const o = { w, L, t: own.length ? mode(own) : out.colAngle?.t || out.bottom?.t || 0, tGuess: !own.length && !out.colAngle, n: cand.filter(x => x === s).length, title: c.raw.trim() }; if (o.t) { (out.tops ??= []).push(o); if (!out.top) { out.top = o; note('top', o.title); } } }
+      if (s) { const [w, L] = s.split('x').map(num), own = texts.filter(u => inBox(u.p, box) && /^-\d{1,2}$/.test(u.t)).map(u => +u.t.slice(1)); const o = { w, L, t: own.length ? mode(own) : out.colAngle?.t || out.bottom?.t || 0, tGuess: !own.length && !out.colAngle, n: cand.filter(x => x === s).length, title: c.raw.trim(), ton: +(/^(?:注[:：])?(\d+(?:\.\d+)?)t/i.exec(c.t)?.[1] || 0), sizes: bolted(box, k) }; if (o.t) { (out.tops ??= []).push(o); if (!out.top) { out.top = o; note('top', o.title); } } }
       // 柱上那根角钢的长度：平面图里高＝角钢肢宽、长 200~600 的框
       if (out.colAngle && !out.colAngle.L) { const leg = +/^L(\d+)/.exec(out.colAngle.spec)[1], g = pls.map(q => bb(q.pts)).find(b => rIn(b, box) && near(b.h, leg * k, 0.03) && b.w >= 180 * k && b.w <= 700 * k); if (g) out.colAngle.L = Math.round(g.w / k); }
       // 斜撑：45° 左右的长线，最长的一对；规格取这个图里写的角钢
@@ -64,6 +69,14 @@ export function readCraneNodes({ F }) {
           const at = (p, v) => { let z = 0; for (const q of pls) { if (q === g || q.pts.length !== 2) continue; const [c, d] = q.pts, w = Math.abs(c[0] - d[0]), h = Math.abs(c[1] - d[1]); if ((v ? w : h) > e || (v ? h : w) < 50 * k || (v ? h : w) > 400 * k) continue; if (Math.hypot(c[0] - p[0], c[1] - p[1]) < e || Math.hypot(d[0] - p[0], d[1] - p[1]) < e) z = Math.max(z, v ? h : w); } return z / k; };
           const v = [at(a, 1), at(b, 1)], h = [at(a, 0), at(b, 0)], vv = v[0] && h[1] ? [v[0], h[1]] : v[1] && h[0] ? [v[1], h[0]] : null; if (!vv) continue; const W = Math.round(vv[1] + dx / k), Hh = Math.round(vv[0] + dy / k); out.gus ??= { t: mode(gt), w: W, h: Hh, A: Math.round(W * Hh - dx * dy / 2 / k / k) }; }
         if (gt.length && gp) { out.gus ??= { t: mode(gt), w: Math.round(gp.b.w / k), h: Math.round(gp.b.h / k), A: Math.round(areaOf(gp.g.pts) / k / k) }; } } } }
+
+  // 只写编号的节点（圆圈里“01”“02”）：标题没写“吊车梁与上翼缘连接”，画的却是同一种板（“-12”、10.9s 螺栓、走道板收边角钢）。
+  //   旁边写了“3t吊车梁与柱连接节点”的那几个编号已经在上面按吨位读过，不重复
+  if (!(out.tops || []).some(t => !t.ton)) { const cap = texts.filter(u => caps.top.test(u.t)), nb = texts.filter(u => /^0\d$/.test(u.t) && !cap.some(c => Math.abs(c.p[1] - u.p[1]) < 6 * u.h && Math.abs(c.p[0] - u.p[0]) < 14 * u.h));
+    for (const c of nb) { const H = c.h, up = nb.filter(u => u !== c && Math.abs(u.p[0] - c.p[0]) < 4 * H && u.p[1] > c.p[1]).map(u => u.p[1] - 1.5 * H), box = { x0: c.p[0] - 18 * H, x1: c.p[0] + 18 * H, y0: c.p[1] + 0.5 * H, y1: Math.min(c.p[1] + 22 * H, ...up) }, tx = texts.filter(u => inBox(u.p, box));
+      const ts = tx.map(u => /^-(\d{1,2})$/.exec(u.t)).filter(Boolean).map(m => +m[1]); if (!ts.length || !tx.some(u => /^M\d\d[,，]?10\.9s$/i.test(u.t)) || !tx.some(u => /走道|收边角钢|^W\d{2,3}x\d/.test(u.t))) continue;
+      const k = kOf(box); if (!k) continue; const z = bolted(box, k); if (z.length) (out.nums ??= []).push({ title: c.raw.trim(), t: mode(ts), sizes: z }); }
+    if (out.nums) note('nums', `节点 ${out.nums.map(n => n.title).join('、')}`); }
 
   // 三、制动板（两条吊车梁之间的走道板）在柱子处的连接：走道板断开多宽、两头端板“-10x150”、柱边异形板“-10”
   for (const c of title('walk')) { const H = c.h, box = { x0: c.p[0] - 30 * H, x1: c.p[0] + 32 * H, y0: c.p[1] + 0.5 * H, y1: c.p[1] + 32 * H }, k = kOf(box); if (!k) continue; const R = rects.filter(r => rIn(r, box));

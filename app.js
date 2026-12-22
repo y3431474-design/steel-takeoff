@@ -512,6 +512,7 @@ function build() {
     r.n++; r.pieces.push(p); r.colEnds += ce; r.beamEnds += be;
   }
   for (const l of R.pointLabels) {
+    if (R.zoneIdAt?.has(l.p.map(v => Math.round(v)).join())) continue; // 檩条分区表里的编号：各分区的檩条已按图上的线数算，表头本身不是一根构件
     const grp = gname(l.title), tb = R.specFor(l.id, l.sheet);
     const base = /柱脚|地脚螺栓|预埋螺栓/.test(grp);
     const nmL = tb?.name || defaultCat(l.id, tb, tb?.spec);
@@ -916,16 +917,17 @@ function build() {
         const g0 = gs.length ? gs.slice().sort((a, b) => a - b)[Math.floor(gs.length / 2)] : 0; return 1 + gs.filter(g => g >= 300 && g >= g0 + 300 && g <= 3000).length; }, nSeg = rails.reduce((a, o) => a + segOf(o), 0), nJoint = nSeg - rails.length;
       // 车挡：每条轨道线两头各 1 个；同一条轨道线上吊车梁在伸缩缝处断开（相邻两跨之间的空比这条线上平常的缝大 300 mm 以上、且不超过 3 m——
       //   每跨都画一道缝的图按平常的缝算，空了一整跨以上的是那跨没量到，不当伸缩缝），断开处两边的车挡单列待确认
+      const bayL = (() => { const v = main.flatMap(r => r.len >= 3000 ? Array(Math.min(r.n || 1, 400)).fill(r.len) : []).sort((a, b) => a - b); return v[v.length >> 1] || 9000; })(); // 一跨多长：取图上吊车梁长度的中位数，没有才按 9 m
       const nStop = (rails.length || 1) * 2, single = walks.filter(w => w.n === 1), dbl = walks.filter(w => w.n === 2);
       const C = { _rails: rails, lines: rails.length, Lrail, walks: walks.length, truss, brkPl, rail, rkg, stop, nStop, rows: [], aux: [] };
       // 图上既没画走道板（吊车梁节点详图里没有），全套图文字里也没出现“走道/检修道”：走道板和走道板栏杆列出来但不计入（勾上才计入）
       const noWalk = !S.R.craneWalk && !tl.some(t => /走道|检修道|检修平台/.test(t) && !enumer(t)) /* 说明里“制动桁架、走道板等”这种列举不算画了走道 */, NOWALK = '图上没画、也没写走道板，不计入；实际有的话请勾上';
       const est = (key, id, text, wPerM, len, n, cat, why, off, ex) => { if (noWalk && /^(walk|rail2|wang|wedge)/.test(key)) { off = off || NOWALK; why = why + '。' + NOWALK; } const sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM, sPerM: 0, ...(ex || {}), ...(noWalk && /^(walk|rail2|wang|wedge)/.test(key) ? { noDefault: true } : {}) }; // 图上既没画也没写的，列出来但不默认计入
-        const r = { key: 'CRANE|' + key, grp: '吊车附属件（图上没画，按规则估，待确定）', id, tb: null, spec: sp, specText: text, mat: 'Q235B', len: Math.round(len), n, pieces: [], pts: [], st: 'q', inc: !off, catFix: cat, sumFix: cat, tbd: true, tbdOff: off || '', remark: why };
+        const r = { key: 'CRANE|' + key, grp: /^bracket/.test(key) || (/^stop/.test(key) && S.R.craneNode?.stop) || (/^(walk|wang|wedge)/.test(key) && S.R.craneWalk) ? '吊车附属件（按节点详图）' : '吊车附属件（图上没画，按规则估，待确定）', id, tb: null, spec: sp, specText: text, mat: 'Q235B', len: Math.round(len), n, pieces: [], pts: [], st: 'q', inc: !off, catFix: cat, sumFix: cat, tbd: true, tbdOff: off || '', remark: why };
         S.rows.push(r); C.rows.push(r); };
       // 吊车牛腿：详图（“吊车梁,牛腿,柱连接节点图”）里读到牛腿截面、长度和加劲板（R.craneBracket），个数 = 每条轨道线上吊车梁的支座数（吊车梁根数 + 段数）
       { const B = S.R.corbUse ? null : S.R.craneBracket; if (B && B.length) {
-          const countOf=o=>((o.iv || []).length || Math.round(o.L / 9000))+segOf(o);
+          const countOf=o=>((o.iv || []).length || Math.round(o.L / bayL))+segOf(o);
           // 吊车梁落在格构柱肩梁上的支座没有牛腿（肩梁已单独算）：按支座的刚架号、字母轴对到刚架立面里认出的格构柱，扣掉
           const lf=(S.R.frameParts||[]).filter(f=>f.vert&&f.len), latG=new Map(), kf=f=>String(f||'').toUpperCase().replace(/[-－_\s]/g,'').replace(/^([A-Z]+)0+(\d)/,'$1$2');
           for(const f of lf){ if(!f.grid)continue; const g=latG.get(f.grid)||latG.set(f.grid,{lat:0,all:0,fr:new Map()}).get(f.grid), id=kf(f.frame); if(!g.fr.has(id)){g.fr.set(id,{lat:false,n:f.n||1});} if(f.lat)g.fr.get(id).lat=true; }
@@ -975,16 +977,26 @@ function build() {
           `栏杆按米数统计、重量单列待核；按 ${CRANE_ACC.railKgM} kg/m 折算约 ${fmt(CRANE_ACC.railKgM * Lr * nRail / 1e6, 1)} t，仅供参考。有走道板就有栏杆，图上没画。${offSingle ? '只算中柱两侧的走道板（边柱一侧按没有走道），' : '单侧走道板外侧一道、'}中柱两侧共用的走道板两侧各一道，共 ${nRail} 道，长度同走道板（平均 ${fmt(Lr / 1000, 0)} m）、${CRANE_ACC.railKgM} kg/m 估（含立柱、扶手、中横杆），请按深化图核对`);
       }
       // 吊车梁和柱、牛腿之间单独下料的件（v75）：连接板、填板、斜撑、走道板端板，按节点详图里写的厚度、画的长宽算，个数按吊车梁的端头数、支座数
-      { const N = S.R.craneNode; if (N) { const q = 7.85e-6, crP = cr.filter(r => r.grp === g0 || (byG.get(r.grp) || 0) >= 0.1 * byG.get(g0)), nBeam = crP.reduce((a, r) => a + r.n, 0), nEnd = 2 * nBeam, seatOf = o => ((o.iv || []).length || Math.round(o.L / 9000)) + segOf(o), nSeat = rails.length ? rails.reduce((a, o) => a + seatOf(o), 0) : nBeam + 1;
+      { const N = S.R.craneNode; if (N) { const q = 7.85e-6, crP = cr.filter(r => r.grp === g0 || (byG.get(r.grp) || 0) >= 0.1 * byG.get(g0)), nBeam = crP.reduce((a, r) => a + r.n, 0), nEnd = 2 * nBeam, seatOf = o => ((o.iv || []).length || Math.round(o.L / bayL)) + segOf(o), nSeat = rails.length ? rails.reduce((a, o) => a + seatOf(o), 0) : nBeam + 1;
           // 中柱两侧共用走道板的那几条线、边柱线，分开数端头
-          const lin = ws => ws.flatMap(w => w.n === 2 ? [w.first, w.last] : [w.first]), cnt = os => os.reduce((a, o) => a + ((o.iv || []).length || Math.round(o.L / 9000)), 0), c1 = cnt(lin(single)), c2 = cnt(lin(dbl)), nE2 = c1 + c2 ? Math.round(nEnd * c2 / (c1 + c2)) : 0, nE1 = nEnd - nE2;
+          const lin = ws => ws.flatMap(w => w.n === 2 ? [w.first, w.last] : [w.first]), cnt = os => os.reduce((a, o) => a + ((o.iv || []).length || Math.round(o.L / bayL)), 0), c1 = cnt(lin(single)), c2 = cnt(lin(dbl)), nE2 = c1 + c2 ? Math.round(nEnd * c2 / (c1 + c2)) : 0, nE1 = nEnd - nE2;
           const grpN = '吊车梁连接件（按节点详图）', nod = (key, id, text, kg, L, n, cat, why) => { if (!(kg > 0) || !(n > 0)) return; const sp = { kind: 'SUM', dims: { parts: [] }, text, A: 0, wPerM: kg / L * 1000, sPerM: 0 };
             const r = { key: 'CRANE|N|' + key, grp: grpN, id, tb: null, spec: sp, specText: text, mat: '', len: L, n, pieces: [], pts: [], st: 'ok', inc: true, catFix: cat, sumFix: cat, craneNod: true, remark: why }; S.rows.push(r); C.rows.push(r); };
           const src = t => `「${t}」`, endTxt = `吊车梁 ${nBeam} 根，每根两头各一块`;
           if (N.bottom) { const b = N.bottom, byW = new Map(); for (const r of crP) { const d = r.spec.dims || {}, w = Math.min(...[d.b, d.b1, d.b2].filter(v => v > 0)); if (isFinite(w)) byW.set(w, (byW.get(w) || 0) + 2 * r.n); }
-            for (const [w, n] of byW) nod('bot' + w, '吊车梁梁底连接板', `-${b.t}x${w}x${b.L}`, b.t * w * b.L * q, b.L, n, '吊车梁', `${src('吊车梁与牛腿连接节点图')}里梁底和支座垫板之间的连接板：厚 ${b.t} 是图上写的（“先与支座垫板焊接，再安装吊车梁”），长 ${b.L} 按图量，宽同吊车梁下翼缘 ${w}；${endTxt}，共 ${n} 块`); }
+            for (const [w, n] of byW) nod('bot' + w, '吊车梁梁底连接板', `-${b.t}x${w}x${b.L}`, b.t * w * b.L * q, b.L, n, '吊车梁', `${src('吊车梁与牛腿连接节点图')}里梁底和支座垫板之间的连接板：厚 ${b.t} 是图上写的（“先与支座垫板焊接，再安装吊车梁”），长 ${b.L} 按图量；宽图上没标，按和吊车梁下翼缘一样宽 ${w} 推算，请核对；${endTxt}，共 ${n} 块`), n && S.rows.at(-1).key === 'CRANE|N|bot' + w && (S.rows.at(-1).st = 'q'); }
           if (N.fill && nEnd) nod('fill', '吊车梁填板', `-${N.fill.t}x${N.fill.w}x${N.fill.l}`, N.fill.t * N.fill.w * N.fill.l * q, N.fill.l, nEnd * N.fill.n, '吊车梁', `${src('吊车梁与牛腿连接节点图')}写“${N.fill.text} 填板(${N.fill.n}块)”：每个梁端 ${N.fill.n} 块，梁端 ${nEnd} 个${N.bottom?.filler ? `。有下柱支撑的开间图上改用一整块 ${N.bottom.filler} 宽的填板，每处重几公斤，没有分开算` : ''}`);
-          if (N.top) { const t = N.top, per = t.n >= 2 ? 1 : 0, L2 = N.walk?.top?.L || t.L, one = (k, L, n, w) => nod('top' + k, '吊车梁上翼缘连接板', `-${t.t}x${t.w}x${L}`, t.t * t.w * L * q, L, n, '吊车梁', `${src(k === '2' && N.walk?.top ? '制动板连接节点' : t.title)}里吊车梁上翼缘和柱上角钢之间的连接板：宽 ${t.w}、长 ${L} 按图量，厚 ${t.t}${t.tGuess ? ' 图上没找到，按梁底连接板的厚度' : ' 是图上写的'}；${w}`);
+          // 节点图标题写了“3t”“10t”的，只管编号里是这个吨位的吊车梁（GDL-10Z → 10t）；只写编号“01”“02”的节点管其余的。没有对应节点的列出来、不计入
+          const tonN = (N.tops || []).filter(t => t.ton && t.sizes?.length), byTon = tonN.length || N.nums?.length;
+          if (byTon) { const idT = r => +(/^[A-Za-z]+[-－]?(\d+(?:\.\d+)?)/.exec(r.id || '')?.[1] || 0), said = new Set(tl.flatMap(t => [...String(t).matchAll(/(\d+(?:\.\d+)?)(?:\/\d+)?\s*[tT吨]/g)].map(m => +m[1]))), idOk = crP.reduce((a, r) => a + (said.has(idT(r)) ? r.n : 0), 0) >= 0.8 * nBeam;
+            // 一组节点里画了几种长度：每种各占几块按节点图里画的块数分，不取平均
+            const share = (key, sizes, th, n, title, w) => { const Q = sizes.reduce((a, z) => a + z.q, 0); let left = n; sizes.forEach((z, i) => { const m = i === sizes.length - 1 ? left : Math.round(n * z.q / Q); left -= m; nod('top' + key + '_' + i, '吊车梁上翼缘连接板', `-${th}x${z.w}x${z.L}`, th * z.w * z.L * q, z.L, m, '吊车梁', `${title}里吊车梁上翼缘和柱子之间的连接板：厚 ${th} 是图上写的，宽 ${z.w}、长 ${z.L} 按图量；${w}${sizes.length > 1 ? `，图里画了 ${sizes.length} 种尺寸，按画的块数分，这种 ${m} 块` : '，每个一块'}`); }); };
+            const merge = L => { const m = new Map(); for (const t of L) for (const z of t.sizes) { const k = z.w + 'x' + z.L; m.set(k, { ...z, q: (m.get(k)?.q || 0) + z.q }); } return [...m.values()].sort((a, b) => b.q - a.q); };
+            let rest = nEnd; if (idOk) for (const T of new Set(tonN.map(t => t.ton))) { const L = tonN.filter(t => t.ton === T), n = 2 * crP.reduce((a, r) => a + (idT(r) === T ? r.n : 0), 0); if (!n) continue; rest -= n; share(T + 't', merge(L), L[0].t, n, src(L[0].title), `只用在编号是 ${T}t 的吊车梁上，梁端 ${n} 个`); }
+            const nums = N.nums || [], one = nums.filter(t => t.sizes.reduce((a, z) => a + z.q, 0) <= 2), two = nums.filter(t => !one.includes(t)), nm = L => `节点 ${L.map(t => t.title).join('、')} `, r2 = one.length && two.length && nEnd ? Math.round(rest * nE2 / nEnd) : one.length ? 0 : rest, r1 = rest - r2, wh = tonN.length && idOk ? '其余吨位' : '';
+            if (nums.length) { if (r1 > 0) share('n1', merge(one), one[0].t, r1, nm(one), `${wh}边柱一侧梁端 ${r1} 个`); if (r2 > 0) share('n2', merge(two), two[0].t, r2, nm(two), `${wh}${one.length ? '中柱两侧' : ''}梁端 ${r2} 个`); }
+            else if (rest > 0) { const t = tonN[tonN.length - 1], z = t.sizes[0]; nod('topx', '吊车梁上翼缘连接板（没有对应节点）', `-${t.t}x${z.w}x${z.L}`, t.t * z.w * z.L * q, z.L, rest, '吊车梁', `推算：图上只有${[...new Set(tonN.map(t => src(t.title)))].join('')}，${idOk ? '其余吨位的吊车梁' : '吊车梁编号里看不出吨位，'}没找到对应的节点图。这里借用 ${t.ton}t 的板，先不计入；确认一样的话请勾上`); const r = S.rows.at(-1); r.inc = false; r.st = 'q'; r.spec.noDefault = true; } }
+          else if (N.top) { const t = N.top, per = t.n >= 2 ? 1 : 0, L2 = N.walk?.top?.L || t.L, one = (k, L, n, w) => nod('top' + k, '吊车梁上翼缘连接板', `-${t.t}x${t.w}x${L}`, t.t * t.w * L * q, L, n, '吊车梁', `${src(k === '2' && N.walk?.top ? '制动板连接节点' : t.title)}里吊车梁上翼缘和柱上角钢之间的连接板：宽 ${t.w}、长 ${L} 按图量，厚 ${t.t}${t.tGuess ? ' 图上没找到，按梁底连接板的厚度' : ' 是图上写的'}；${w}`);
             if (per && nE2 && L2 !== t.L) { one('1', t.L, nE1, `边柱一侧梁端 ${nE1} 个，每个一块`); one('2', L2, nE2, `中柱两侧梁端 ${nE2} 个，每个一块`); } else one('', t.L, per ? nEnd : nSeat, per ? `${endTxt}` : `每个支座一块，支座 ${nSeat} 个`); }
           if (N.colAngle?.L) { const sp = parseSpec(N.colAngle.spec); if (sp?.wPerM) nod('ang', '柱上连接角钢', sp.text, sp.wPerM * N.colAngle.L / 1000, N.colAngle.L, nSeat, '钢柱', `「吊车梁,牛腿,柱连接节点图」里焊在柱上、接上翼缘连接板的角钢 ${N.colAngle.spec}，长 ${N.colAngle.L} 按平面图量；每个支座一根，支座 ${nSeat} 个`); }
           if (N.brace?.length) { const b = N.brace.find(x => x.n >= 2) || N.brace[0], sp = parseSpec(b.spec), only = !!((N.walk || S.R.craneWalk) && nE2 && nE1), n = only ? nE1 : nEnd; if (sp?.wPerM && n) { nod('br', '吊车梁上翼缘角钢撑', sp.text, sp.wPerM * b.L / 1000, b.L, n, '吊车梁', `${src(b.title)}里从柱斜拉到吊车梁上翼缘的角钢 ${b.spec}，长 ${b.L} 按图量；${only ? `中柱两侧有走道板（制动板）拉着、不设撑，只有边柱一侧的梁端 ${n} 个各一根` : `梁端 ${n} 个各一根`}`);

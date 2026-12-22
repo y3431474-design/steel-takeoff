@@ -10,6 +10,8 @@ export function pairChecks(rows, R, cls) {
   // 雨篷
   const beams = on.filter(r => cls(r) === '雨棚梁' && r.len >= 3000 && /^(H|H2)$/.test(r.spec?.kind || '') && !key(r, /^T\|/)), nB = sum(beams), nTie = sum(on.filter(r => r.catFix === '雨篷拉杆' && !key(r, /^CNP/)));
   if (nB && nTie && nTie < nB) out.push(['mid', `雨篷拉杆：挑出 3 m 以上的雨篷梁有 ${nB} 根，拉杆只有 ${nTie} 根。有几根雨篷梁上没读到拉杆，请看雨篷立面`]);
+  if (nTie && !R.canopyNode) out.push(['mid', `雨篷拉杆连接板：有 ${nTie} 根雨篷拉杆，图里没读到雨篷梁和拉杆的连接节点，两头的板只按比例估`]);
+  const rp = sum(on.filter(r => cls(r) === '屋面檩条' && r.len >= 3000)); if (rp >= 50 && !R.smallPlates?.cleat) out.push(['mid', `檩托板：有 ${rp} 根屋面檩条，图里没读到檩托板详图，檩托板只按比例估`]);
   if (nB >= 3 && !on.some(r => cls(r) === '雨棚檩条')) out.push(['mid', `雨篷檩条：清单里有 ${nB} 根雨篷梁，没有一根雨篷檩条。雨篷檩条可能没编号，或者已经算在屋面檩条里，请看屋面檩条平面的雨篷范围`]);
   // 吊车梁
   const cb = on.filter(r => cls(r) === '吊车梁' && r.len >= 3000 && !key(r, /^CRANE\|/)); if (cb.length && !on.some(r => key(r, /^CRANE\|N\|/))) out.push(['mid', `吊车梁连接板：有 ${sum(cb)} 根吊车梁，图里没读到吊车梁和柱子的连接节点详图，连接板只按比例估`]);
