@@ -84,6 +84,8 @@ import { planBuildings } from './buildings.js';
 import { buildVerify } from './verify.js';
 import { renderVerify, initVerify } from './verify-view.js';
 import { crossCheck, compareBuildings } from './cross-check.js';
+import { sectionChoices, applySectionPick, sectionTally, renderSectionPick } from './sec-pick.js';
+import { pairChecks } from './pair-check.js';
 import { loneFeet } from './lone-feet.js';
 import { parapetSpec, parapetPosts } from './parapet.js';
 import { specClass, frameColClass, annotateAttachments, isColClass, COL_CLASSES } from './column-class.js';
@@ -199,6 +201,7 @@ function renderBuildings() {
   const el = $('bld'), M = S.multi, P = S.plan, ask = P?.ask, notes = (P?.notes || []).slice(); if (!el) return;
   const L = M ? M.list : [], done = L.length && L.every(b => b.sum), cmp = done ? compareBuildings(L.map(b => ({ label: b.label, W: b.sum.W, cats: b.sum.cats })), P.pairSim) : [];
   if (M) M.cmp = cmp; for (const c of cmp) notes.unshift([c.lv === 'bad' ? 'bad' : 'ok', c.msg]);
+  if (M) for (const b of L) if (b.sum?.sec) notes.unshift(['mid', `「${b.label}」${b.sum.sec}，点开这一栋来选`]);
   const bad = L.filter(b => b.sum?.verify?.lv === 'bad'), anyBad = bad.length || cmp.some(c => c.lv === 'bad') || S.sum?.verify?.lv === 'bad';
   $('kWs').textContent = anyBad && (S.sum?.verify?.lv === 'bad' || M) ? '先别用，图纸和清单没对上' : M ? `只是「${M.list[M.cur].label}」这一栋` : '仅已计入项'; $('kWs').className = anyBad ? 'bad' : '';
   const why = M ? [...cmp.filter(c => c.lv === 'bad').map(c => c.msg), ...bad.map(b => `「${b.label}」${b.sum.verify.why.slice(0, 2).join('；')}`)] : S.sum?.verify?.lv === 'bad' ? S.sum.verify.why.slice(0, 3) : [];
@@ -231,7 +234,7 @@ function runOne(db, quiet) {
   S.R.parseSpecFn = parseSpec; // 给出结果前的“写法与图示对数”估吨数用
   S.evidence=collectEvidence(S.R,parseSpec);
   S.partOK=new Map();
-  S.over.clear();
+  S.over.clear(); S.secPick = null;
   if (!S.layers) S.layers = S.R.memberLayers.slice();
   const L = S.R.levels;
   if ($('lvBase').value === '') $('lvBase').value = L['基础顶'] ?? L['柱底'] ?? L['1F'] ?? 0;
@@ -739,6 +742,8 @@ function build() {
       r.n = 1; r.len += g.len; r.nr++; r.nl += g.labels; if (g.full) r.full++;
       r.remark = `构件表“${g.id} ${g.name}${g.specText ? ' ' + g.specText : ''}”没写截面；长度按平面上「${g.id}」标注旁的檐口线量：${r.nr} 条共 ${(r.len / 1000).toFixed(1)} m（${r.full ? '写“通长”的取整条线' : ''}${r.full && r.nr > r.full ? '，' : ''}${r.nr > r.full ? `逐跨标的按所标线段，共标 ${r.nl} 处` : ''}）；板厚 ${t} mm（${g.t ? g.tWhy : '图上没读到，按参数'}）；展开宽度图上没有可靠尺寸，暂按参数假设 ${w} mm（不是图纸数据），请按天沟大样/建筑图填实际展开宽度后再确认`; } }
   S.rows = [...map.values()].filter(r => !(r.frame && r.n <= 0)); // 刚架柱整根改归 T型柱/十字柱后，原行数量减到 0 的不再列出
+  // 同一编号图上写了两种截面：用户选过的，这个编号每一根都换成选定的截面（后面的连接板、面积都跟着变）
+  S.secCh = sectionChoices(R, parseSpec); applySectionPick(S.rows, S.secCh, S.secPick);
   // 出结果前的自动修正留痕：先记下每行刚从图上读出来时的状态，后面各条规则（去重、按标高/同类推长度、乘处数、改归类……）改过的，
   //   最后逐行比一遍，写进 Excel“自动修正明细”页（原值、新值、依据）
   const snap0 = new Map(S.rows.map(r => [r, { st: r.st, inc: r.inc, n: r.n, len: r.len, spec: r.specText, cat: r.cat }]));
@@ -2097,6 +2102,7 @@ function selfCheck() {
   for(const note of [...(S.importIssues||[]),...(S.dupReview||[])])out.push(['bad',note]);
   for(const x of R.readIssues||[])out.push(['bad',[x.code,x.id,x.sheet>=0?'图框 '+(x.sheet+1):'未定位图框',x.x==null?'':'('+Math.round(x.x)+','+Math.round(x.y)+')',x.text,x.reason].filter(Boolean).join(' ')]);
   for(const check of rowChecks(S.rows))out.push(check);
+  for (const c of pairChecks(S.rows, R, r => standardCategory(sumCat(r)))) out.push(c);
   const unknown=[...new Set(S.rows.filter(r=>r.inc).map(sumCat).filter(c=>standardCategory(c)==='待定用途'))];
   if(unknown.length)out.push(['bad','用途待核，保留原类型 '+unknown.join('、')]);
   // 柱脚详图逐块量：量出来的、量不全的、整张没量出来的（后两种柱脚仍留在柱节点板比例里）
@@ -2372,6 +2378,11 @@ function renderSide(fillPass = false) {
   $('kN').textContent = N ? N.toLocaleString() + ' 件' : '—';
   $('kQ').textContent = W ? (Wok / W * 100).toFixed(0) + '%' : '—';
   $('kP').textContent = (Wq + Wr + ruleKg) ? fmt((Wq + Wr + ruleKg) / 1000, 2) + ' t' : '0';
+  // 截面有两种写法、还没选的：总重旁边写明最多差多少，下面列出来给用户选
+  S.secT = sectionTally(S.rows, S.secCh || [], S.secPick);
+  { const up = S.secT.filter(o => !o.picked).reduce((a, o) => [a[0] + Math.min(0, ...o.opts.map(x => x.t - o.now)), a[1] + Math.max(0, ...o.opts.map(x => x.t - o.now))], [0, 0]), m = S.secT.filter(o => !o.picked).length, el = $('kSec');
+    el.hidden = !m; el.textContent = m ? `${m} 处截面没选，可能${[up[1] > 0.004 && '多 ' + fmt(up[1], 2) + ' t', up[0] < -0.004 && '少 ' + fmt(-up[0], 2) + ' t'].filter(Boolean).join('、或')}` : ''; el.onclick = () => $('secPick').scrollIntoView({ block: 'center' });
+    renderSectionPick($('secPick'), S.secT, (id, t) => { S.secPick ??= new Map(); if (t) S.secPick.set(id, t); else S.secPick.delete(id); build(); }); }
   $('kD').textContent = W ? `按图确定 ${fmt((W - Wq - Wr - ruleKg) / 1000, 2)} t，推算 ${fmt((Wq + Wr) / 1000, 2)} t，其他规则 ${fmt(ruleKg/1000,2)} t，合计 ${fmt(W / 1000, 2)} t` : '';
   S.pendW = Wq; S.ratioW = Wr; S.Wsum = W;
   // 最上方醒目横幅：图上没画、按规则估的“待确定”项（已计入），和没计入、要补的
@@ -2499,7 +2510,7 @@ function renderSide(fillPass = false) {
       c.sheets.map(sh => sh.titles.length ? sh.titles.map(e => tr(e.lv, [`${LV[e.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, e.grp, e.kind + (e.by !== '图名' ? '（按图面内容）' : ''), kg(e.incW), e.lv === 'ok' ? e.cats.slice(0, 3).join('；') : e.st + (e.content && e.lv !== 'info' ? '。图面：' + e.content : '')])).join('')
         : tr(sh.lv, [`${LV[sh.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, sh.name ? `（图签：${sh.name}）` : '（没有认出图名）', '', '', sh.st])).join('') +
       c.missFrames.map(f => tr('bad', ['✗', f.id, '刚架编号', '', `图上出现在 ${[...f.views].slice(0, 3).join('、')}，清单里没有这榀刚架`])).join('') + '</table>'; }
-  S.sum = { W, A, N, cats: S.cats, classMat: S.classMat, verify: S.verify && { lv: S.verify.lv, why: S.verify.why, items: S.verify.items } }; if (S.multi) S.multi.list[S.multi.cur].sum = S.sum;
+  S.sum = { W, A, N, sec: $('kSec').textContent, cats: S.cats, classMat: S.classMat, verify: S.verify && { lv: S.verify.lv, why: S.verify.why, items: S.verify.items } }; if (S.multi) S.multi.list[S.multi.cur].sum = S.sum;
   renderBuildings(); renderClasses();
   $('chk').innerHTML = S.checks.map(([lv, t]) => `<p class="${lv}">${lv === 'ok' ? '✓' : lv === 'bad' ? '✗' : '!'} ${esc(t)}</p>`).join('');
   $('warns').innerHTML = '<p class="note">“已识别”= 编号和构件线直接对应；“推算”= 按规则推导（柱高、分区檩条、相邻推断、余同等），已计入总重，依据列在“推算项”里；“没量到长度”= 图上找到编号但量不到，未计入。类别和手算稿汇总表同名，节点板、加劲肋并入所属构件。可信度 = 已识别构件重量 ÷ 总重。</p>';
@@ -2660,6 +2671,7 @@ function buildBook(X) {
     if (c.bad.length) { s0.push([`✗✗ 图纸全覆盖核对：有 ${c.bad.length} 处图纸可能没读到（${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍；每张图的去向见“图纸清单”页）`]); for (const t of c.bad) s0.push(['✗ ' + t]); }
     else s0.push([`✓ 图纸全覆盖核对：${sm.nSheets} 张图框、${sm.nViews} 个图名逐张过了一遍，没有发现有构件却没读到的图（每张图的去向见“图纸清单”页）`]);
     for (const t of c.mid) s0.push(['! ' + t]); s0.push([]); }
+  if (S.secT?.length) { s0.push(['同一编号图上写了两种截面（吨数只算构件本身，不含连接板）']); for (const o of S.secT) for (const x of o.opts) s0.push([`${o.id}　${x.text}`, o.n + ' 根', x.t.toFixed(3) + ' t', `${x.where.join('、')}写的${o.picked === x.text ? '，你选了这个' : !o.picked && o.cur === x.text ? '，没选之前按这个算' : ''}`]); s0.push([]); }
   if (S.xlsxRecon?.err) { s0.push(['✗ 导出对账没做成（' + S.xlsxRecon.err.slice(0, 60) + '），明细页合计没有和网页核对过，请以网页为准并告诉我']); s0.push([]); }
   else if (S.xlsxRecon) { const R0 = S.xlsxRecon, d = R0.XT - R0.W;
     s0.push([R0.bad ? `✗ 导出对账：明细页有 ${R0.bad} 行重量公式网页算不出来，没法核对，请以网页为准并告诉我` : Math.abs(d) > 0.01 || R0.diff.length ? `✗ 导出对账：明细页合计 ${fmt(R0.XT / 1000, 2)} t，网页总重 ${fmt(R0.W / 1000, 2)} t，差 ${fmt(d / 1000, 2)} t${R0.diff.length ? '；按类型差：' + R0.diff.slice(0, 6).map(([t, x]) => `${t} ${x > 0 ? '+' : ''}${fmt(x / 1000, 2)} t`).join('、') : ''}。请以网页为准并告诉我` : `✓ 导出对账：明细页合计 ${fmt(R0.XT / 1000, 2)} t，和网页总重一致，各类型逐项一致`]); s0.push([]); }
@@ -2773,6 +2785,7 @@ function classSheet(X, aoa, fx) {
   { const r = D.length + 1, S2 = c => F([cr ? `${c}${cr}` : '', rb >= ra ? `SUM(${c}${ra}:${c}${rb})` : ''].filter(Boolean).join('+') || '0'); D.push(['总计', '', '', S2('D'), F(`D${r}/1000`), pct(r), S2('G'), S2('H'), S2('I')]); }
   const ms = [...new Set(L.map(o => o.m))].sort((a, b) => (a === NOMAT) - (b === NOMAT) || String(a).localeCompare(String(b))); D.push([]); D.push(['按材质汇总', '', '材质', '总重(kg)', '总重(t)', '占比']); const m0 = D.length + 1;
   for (const m of ms) { const r = D.length + 1; D.push(['', '', m, F(idx.filter(o => o.m === m).map(o => 'D' + o.r).join('+')), F(`D${r}/1000`), pct(r)]); } { const r = D.length + 1; D.push(['材质合计（应等于总计）', '', '', F(ms.length ? `SUM(D${m0}:D${r - 1})` : '0'), F(`D${r}/1000`), pct(r)]); }
+  { const m = (S.secT || []).filter(o => !o.picked); if (m.length) { D.push([]); for (const o of m) D.push([`${o.id} 图上写了两种截面，还没选：${o.opts.map(x => `${x.text} 是 ${x.t.toFixed(2)} t（${x.where[0]}${x.where.length > 1 ? `等 ${x.where.length} 处` : ''}）`).join('；')}。现在按 ${o.cur} 算`]); } }
   D.push([]); for (const t of CLASS_NOTES()) D.push([t]);
   const ws = X.utils.aoa_to_sheet(D); ws['!cols'] = [14, 26, 14, 14, 11, 9, 14, 14, 15].map(wch => ({ wch })); return [ws, idx];
 }

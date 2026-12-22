@@ -12,7 +12,8 @@ export function parapetSpec(texts) {
 // frames：刚架立面里量到的柱 [{ frame, title, gx, y0, y1, k, n }]；dims：女儿墙柱截面
 export function parapetPosts({ F, frames, dims, titleOf }) {
   const ws = [...new Set([dims.b, dims.h].filter(v => v > 0))]; if (!frames.length || !ws.length) return [];
-  const byT = new Map(); for (const f of frames) (byT.get(f.title) || byT.set(f.title, []).get(f.title)).push(f);
+  // 一个图名下面可能上下画着两榀刚架，按“图名 + 刚架号”分开，免得同一条竖轴上下两根只算一根
+  const byT = new Map(); for (const f of frames) { const t = [...byT.keys()].find(q => q.title === f.title && q.frame === f.frame) || { title: f.title, frame: f.frame }; (byT.get(t) || byT.set(t, []).get(t)).push(f); }
   const box = [...byT].map(([t, l]) => ({ t, l, k: l[0].k || 1, x0: Math.min(...l.map(f => f.gx)), x1: Math.max(...l.map(f => f.gx)), y0: Math.min(...l.map(f => f.y0)), y1: Math.max(...l.map(f => f.y1)) }));
   const out = new Map(), hit = (a, c, b, d) => { const w = c - a, h = d - b, x = (a + c) / 2;
     for (const o of box) { if (h < 600 * o.k || h > 5000 * o.k || x < o.x0 - 1500 * o.k || x > o.x1 + 1500 * o.k || d < o.y0 || b > o.y1 + 6000 * o.k) continue; const wd = ws.find(v => Math.abs(w - v * o.k) <= 0.03 * v * o.k); if (!wd) continue;
@@ -26,5 +27,5 @@ export function parapetPosts({ F, frames, dims, titleOf }) {
     if (P.some(p => Math.min(p[0] - a, c - p[0]) > 0.05 * (c - a))) continue; hit(a, c, b, d); }
   const topAt = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const v = V.get((Math.round(x / 50) + i) + '|' + (Math.round(y / 50) + j))?.find(q => Math.abs(q.x - x) < 3 && Math.abs(q.y1 - y) < 5); if (v) return v; } return null; };
   for (const h of caps) { const l = topAt(h.x0, h.y), r = topAt(h.x1, h.y); if (l && r && Math.abs(l.y0 - r.y0) < 0.15 * (l.y1 - l.y0)) hit(h.x0, h.x1, Math.min(l.y0, r.y0), h.y); }
-  return [...out].filter(([, l]) => l.length >= 3).map(([title, l]) => ({ title, frame: l[0].frame, n: l[0].n, posts: l.sort((p, q) => p.x - q.x) }));
+  return [...out].filter(([, l]) => l.length >= 3).map(([t, l]) => ({ title: t.title, frame: l[0].frame, n: l[0].n, posts: l.sort((p, q) => p.x - q.x) }));
 }

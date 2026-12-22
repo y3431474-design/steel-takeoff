@@ -3706,16 +3706,16 @@ export function analyze(db, opt = {}) {
       if (H < 1500) continue; // 全在同一高度（浮点误差）：没有“中间高度”的构件
       for (const p of ps) { const ym = Math.max(p.p0[1], p.p1[1]); if (ym < y1 - 0.08 * H) p.elevLow = true; } } }
   // 7.97) 构件表以外的地方（平面、剖面、详图、说明）写了“编号 + 规格”的，和构件表对一遍，不一致的列为需核对
-  const specConflicts = elevSpec.filter((e, i) => elevSpec.findIndex(o => o.id === e.id && o.other === e.other) === i);
+  const specConflicts = elevSpec.filter((e, i) => elevSpec.findIndex(o => o.id === e.id && o.other === e.other) === i).map(e => ({ ...e, wheres: [...new Set(elevSpec.filter(o => o.id === e.id && o.other === e.other).map(o => o.where))] }));
   for (const t of texts) {
     if (tableIdKeys.has(t.p.join(','))) continue;
     let id = null, sp = null; const m = /^\s*([A-Z]{1,5}-?\d{1,4}[a-z]?)\s*[:：]?\s+(.+)$/.exec(t.text || '');
     if (m && specMap.has(m[1])) { id = m[1]; sp = parseSpec(m[2]); }
-    else if (specMap.has(t.text)) { id = t.text; const nb = texts.find(u => u !== t && Math.abs(u.p[1] - t.p[1]) < t.h * 0.6 && u.p[0] > t.p[0] && u.p[0] - t.p[0] < 6 * t.h && parseSpec(u.text)); if (nb) sp = parseSpec(nb.text); }
+    else if (specMap.has(t.text)) { id = t.text; const nb = texts.find(u => u !== t && Math.abs(u.p[1] - t.p[1]) < t.h * 0.6 && u.p[0] > t.p[0] && u.p[0] - t.p[0] < 6 * t.h && Math.abs(Math.sin((u.rot || 0) - (t.rot || 0))) < 0.5 && parseSpec(u.text)); if (nb) sp = parseSpec(nb.text); }
     if (!id || !sp) continue; const tb = specFor(id, sheetOf(t.p))?.spec; if (!tb) continue;
     if (Math.abs(sp.wPerM - tb.wPerM) / tb.wPerM > 0.03) { const tt = titleOf(t.p); specConflicts.push({ id, table: tb.text, other: sp.text, where: tt ? tt.text : '图中', p: t.p }); }
   }
-  for (const c of specConflicts.slice(0, 30)) warnings.push(`${c.id}：构件表写 ${c.table}，「${c.where}」写 ${c.other}，两处不一致，请核对用哪个（暂按构件表算）`);
+  for (const c of specConflicts.slice(0, 30)) warnings.push(`${c.id}：构件表写 ${c.table}，「${c.where}」写 ${c.other}，两处不一致，请在总重下面选用哪个（没选之前按构件表算）`);
   // 8) 点状构件（柱等）：编号未贴在任何构件线上 → 计数，长度需人工
   const pointLabels = unmatched;
   // 8.1) “未注明钢柱均为 B300x300x16x16”：平面柱图层上外形和这个截面一样大、旁边没写柱编号的小图形，一个算一根柱。
