@@ -1,18 +1,21 @@
 // 逐栋自查：同一栋里，图上两处各写各的数量应该对得上——刚架榀数对轴线、落地柱对柱脚、节点图里不该有成批的梁。
 //   每一项都写清“图上有多少、算进去多少、差什么”。估出来的漏量合计超过这栋总量的 3%（验收线），或者刚架榀数对不上，这栋的总量就不能用。
-const nid = s => String(s || '').toUpperCase().replace(/[-－_\s]/g, '').replace(/^([A-Z]+)0+(\d)/, '$1$2');
+export const nid = s => String(s || '').toUpperCase().replace(/[-－_\s]/g, '').replace(/^([A-Z]+)0+(\d)/, '$1$2');
 const T = kg => kg >= 9500 ? `${Math.round(kg / 1000)} 吨` : `${(kg / 1000).toFixed(1)} 吨`;
 export const LIMIT = 0.03;
 
 // 落地柱：刚架立面里底端落在柱脚高度的柱（按柱位数，不按截面段数）× 榀数；平面图里从柱底起的柱另算
-function groundColumns(rows, R) {
+export function groundColumns(rows, R) {
   const fc = R.frameCnt || {}, cntOf = id => { let n = 0; for (const [k, v] of Object.entries(fc)) if (nid(k) === nid(id)) n = Math.max(n, v); return n; };
   const by = new Map();
   for (const f of R.frameParts || []) { if (!f.vert || f.brace || f.outside || f.insteadOf || f.gx == null || !f.geom?.length) continue; const n = f.nAll || f.n || cntOf(f.frame); if (!(n > 0)) continue;
-    const k = nid(f.frame) + '|' + f.sheet + '|' + (f.title?.text || ''), o = by.get(k) || by.set(k, { id: nid(f.frame), n, ps: [] }).get(k); o.ps.push({ x: f.gx, y: Math.min(...f.geom.flatMap(g => [g[1], g[3]])), s: f.scale || 1, only: f.only || null }); }
+    const k = nid(f.frame) + '|' + f.sheet + '|' + (f.title?.text || ''), o = by.get(k) || by.set(k, { id: nid(f.frame), n, ps: [] }).get(k); o.ps.push({ x: f.gx, y: Math.min(...f.geom.flatMap(g => [g[1], g[3]])), s: f.scale || 1, L: f.len || 0, only: f.only || null }); }
   let frame = 0; const per = new Map();
-  for (const o of by.values()) { const y0 = Math.min(...o.ps.map(p => p.y)), s = o.ps[0].s, low = o.ps.filter(p => p.y < y0 + 2500 * s).sort((a, b) => a.x - b.x), xs = [];
-    for (const p of low) { const l = xs[xs.length - 1]; if (!l || p.x - l.x > 700 * s) xs.push({ x: p.x, only: p.only }); else if (!p.only) l.only = null; }
+  for (const o of by.values()) { const s = o.ps[0].s, cs = []; // 同一根轴线位置上下几段算一根柱，取最低那段的底
+    for (const p of o.ps.sort((a, b) => a.x - b.x)) { const l = cs[cs.length - 1]; if (!l || p.x - l.x > 700 * s) cs.push({ x: p.x, y: p.y, L: p.L, only: p.only }); else { l.L += p.L; if (p.y < l.y) l.y = p.y; if (!p.only) l.only = null; } }
+    // 柱脚高度 = 柱子总长最多的那一层；同一张图里另画在别的高度的局部立面（只画一两根柱）不能把它带偏
+    let y0 = 0, best = -1; for (const c of cs) { const t = cs.reduce((a, d) => a + (d.y > c.y - 100 * s && d.y < c.y + 2500 * s ? d.L : 0), 0); if (t > best) { best = t; y0 = c.y; } }
+    const xs = cs.filter(c => c.y > y0 - 2500 * s && c.y < y0 + 2500 * s);
     for (const x of xs) frame += x.only ? Math.min(o.n, x.only.length) : o.n; if (!per.has(o.id)) per.set(o.id, xs); }
   // 平面图里从柱底起的柱；已并到刚架里的（根数减掉了的）、写明是二层以上柱平面的不算
   let plan = 0; for (const r of rows) { if (!r.inc || r.st === 'info' || /[二三四五六七八九]层柱/.test(r.grp || '')) continue; if (r.lowerPoints?.length) plan += Math.min(r.n || 0, r.lowerPoints.filter(u => u && !u.part).length * (r.siteCopy || 1)); else plan += r.groundN || 0; }

@@ -334,7 +334,7 @@ export function collectEvidence(R,parse){
    if(k==='系杆'&&txt===geo&&matchBars(labels,lines).size!==geo&&!reason)reason='数量相符但位置未全配';
    const state=reason||(!txt?'缺独立标注':!geo?'缺独立图形':!canCompare?'单位或画法待核':txt!==geo?'数量差异':'数量相符');
    mk(k,view,txt,geo,length,state,desc.join('')+' 图层 '+[...r.layers].slice(0,5).join('、'),loc(nd),axisInfo,idText);
-   out.views.push({k,view,sh,txt,geo,length,mult,ids:Object.fromEntries(ids),pos:loc(nd),state});
+   out.views.push({k,view,sh,txt,geo,length,mult,ids:Object.fromEntries(ids),pos:loc(nd),state,title:lines[0]?getView(lines[0].p):labels[0]?getView(labels[0].t.p):null,lines,labels});
  }
  for(const a of R.baseAnchors||[]){
    const state=a.diameterConflict?'直径冲突':a.d?(a.holesDrawn?'孔数冲突':a.diameterFrom==='孔径反推'?'孔径反推':'核套数及做法'):'未定直径';

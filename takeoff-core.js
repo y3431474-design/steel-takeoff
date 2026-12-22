@@ -2757,6 +2757,10 @@ export function analyze(db, opt = {}) {
     { const cand = titles.filter(t => !frameTitles.includes(t) && /(?:^|[^A-Z])(GJ|GJL|RF)-?\d{1,3}[a-z]?(?![0-9])/i.test(t.text) && !/平面|基础|柱脚|锚栓|支撑|檩条|墙面|屋面|节点|大样|示意|^\d+\s*[-~～]\s*\d+\s*轴/.test(t.text));
       if (cand.length) { const nSec = new Map(); for (const u of texts) { if (!SEC.test((u.text || '').trim())) continue; const v = viewAt(u.p); if (v && cand.includes(v)) nSec.set(v, (nSec.get(v) || 0) + 1); }
         for (const t of cand) if ((nSec.get(t) || 0) >= 3) { frameTitles.push(t); t.byContent = true; } } }
+    // “5、17、30轴墙架柱布置图”：在这几根轴的刚架中间另立的墙架柱、隔墙柱，图上只写截面不写编号，画法和刚架立面一样，按刚架立面读；
+    //   图里照样画出的那榀刚架的梁柱不重复算，只留刚架里没有的柱和柱间的系杆、支撑，数量 = 图名里的轴线数
+    for (const t of titles) { if (t.detail || frameTitles.includes(t)) continue; const m = /^((?:\d{1,3}|[A-Z]{1,2})(?:\s*轴?\s*[、,，和及与&]\s*(?:\d{1,3}|[A-Z]{1,2}))*)\s*轴线?\s*(?:防火)?(?:隔墙柱?|墙架柱|隔墙墙架柱)\s*(?:结构)?(?:立面)?(?:布置)?图$/.exec(t.text.trim());
+      if (m) { t.wallCols = m[1].match(/\d{1,3}|[A-Z]{1,2}/g); frameTitles.push(t); } }
     // 刚架立面图里每榀只在图下方写“GJ-01  1:100”（编号 + 比例），不另写图名：这种编号也当作一榀刚架的图名
     const FIDRE = /^(GJ|GJL|RF)-?\d+[a-z]?$/i;
     const bareFT = texts.filter(t => FIDRE.test(t.text.trim()) && Math.abs(Math.sin(t.rot || 0)) < 0.1 && texts.some(u => /^1\s*[:：]\s*\d+$/.test(u.text.trim()) && Math.abs(u.p[1] - t.p[1]) < t.h && u.p[0] > t.p[0] && u.p[0] - t.p[0] < 12 * t.h))
@@ -3110,6 +3114,17 @@ export function analyze(db, opt = {}) {
     const cntRaw = mergeCnt(rawF).out;
     for (const [k, set] of rawByKey) if (set.size > 1) warnings.push(`刚架编号 ${[...set].join('、')} 写法相近、又各有一份立面：当作不同的刚架，按原编号分别数榀数，请核对`);
     for (const f of frameParts) { const k = nidF(f.frame); f.n = (rawByKey.get(k).size > 1 ? cntRaw[rawF(f.frame)] : cnt[k]) || 0; }
+    // 墙架柱布置图：去掉和这几根轴上的刚架一样的截面，剩下的按轴线数计
+    for (const ft of frameTitles) { if (!ft.wallCols) continue; const nr = ft.wallCols.length, h0 = ft.h || 500, tag = f => (f.brace ? '撑' : f.vert ? '柱' : '梁') + f.spec.text;
+      // 图里画的是哪一榀：图名下面或图里写的 GJ 编号；没写就取截面种类重合最多的那一榀
+      let at = new Set(texts.filter(t => FIDRE.test(t.text.trim()) && (viewAt(t.p) === ft || Math.abs(t.p[0] - ft.p[0]) < 20 * h0 && Math.abs(t.p[1] - ft.p[1]) < 5 * h0)).map(t => nidF(t.text.trim())));
+      if (!frameParts.some(f => !f.title?.wallCols && at.has(nidF(f.frame)))) { const V = new Set(frameParts.filter(f => f.title === ft).map(tag)), by = new Map(); for (const f of frameParts) if (!f.title?.wallCols && V.has(tag(f))) (by.get(nidF(f.frame)) || by.set(nidF(f.frame), new Set()).get(nidF(f.frame))).add(tag(f));
+        const b = [...by].sort((a, b) => b[1].size - a[1].size)[0]; at = new Set(b ? [b[0]] : []); }
+      const own = new Set(frameParts.filter(f => !f.title?.wallCols && at.has(nidF(f.frame))).map(tag));
+      let kept = 0; for (let i = frameParts.length - 1; i >= 0; i--) { const f = frameParts[i]; if (f.title !== ft) continue;
+        if (!f.vert && !f.brace || own.has(tag(f))) { frameParts.splice(i, 1); continue; }
+        f.n = nr; f.wallCol = ft.wallCols; f.frame = '墙架柱'; kept++; }
+      if (kept) warnings.push(`「${ft.text}」：在这 ${nr} 根轴的刚架中间另立的墙架柱，图上只写截面没写编号，每根轴按图上画的 ${kept} 件计入，共 ${nr} 处；图里一起画出的刚架本身没有重复计`); }
     // 一张立面管几种刚架：图名“GJ03c 1:150”下面另写“(GJ03b)”（括号里的编号），说明 GJ03b 和 GJ03c 共用这张立面，榀数相加；
     //   立面里括号写的截面旁注“仅GJ3b有”的构件，只按括号里那种刚架的榀数计
     //   括号里也可以写成图名“(GJ-3a结构布置图)”；立面里主截面正下方紧挨着另写一个括号截面“(H525X220X6X12)”的，括号截面是括号刚架用的（按括号刚架的榀数另计），主截面只按本榀计
@@ -4983,7 +4998,7 @@ export function analyze(db, opt = {}) {
         const add = axs.filter(a => a !== own); if (!own && axs.length < 2) continue; let n0 = extra.size; for (const a of add) extra.add(a); if (extra.size > n0) why.push(`图上写了“${x.slice(0, 30)}”`); equivNotes.push({ title: tx, text: x.slice(0, 40), used: extra.size > n0 }); }
       // 另有专门的图画了那根轴（如既有“1轴立面”又有“47轴立面”）：那根轴已经单独算了，不再乘
       for (const a of [...extra]) if (a === own || titles.some(t2 => t2 !== tt && axOfTitle.get(t2) === a && (t2.text || '').replace(/^.*?轴/, '') === tx.replace(/^.*?轴/, ''))) extra.delete(a);
-      if (extra.size) viewMult.push({ title: tx, k: 1 + extra.size, axes: [own, ...extra].filter(Boolean).join('、'), why: why.join('；') }); }
+      if (extra.size && !tt.wallCols) viewMult.push({ title: tx, k: 1 + extra.size, axes: [own, ...extra].filter(Boolean).join('、'), why: why.join('；') }); }
     // 没挂在任何视图标题上的说明（如总说明里的“XX轴与YY轴对称”）也记下来给自检
     for (const u of texts) { const x = (u.text || '').trim(); if (!x || x.length > 60 || !EQ.test(x) || !new RegExp(AXT + '\\s*轴.{0,6}(?:等同|同|对称|镜像|反向)').test(x)) continue; if (!titleOf(u.p)) equivNotes.push({ title: '', text: x.slice(0, 40), used: false }); } }
   const platPlate = (() => { const out = []; const HX = /(DIM|标注|轴|AXIS|TEXT|文字|说明|表格|TAB|TK|图框|PUB|HATCH|填充|引线|LEAD|符号|DEFPOINTS|^_TCH|THIN|焊缝|WELD|NUM|DOT|DASH|虚|CENTER|中心|HIDDEN)/i;

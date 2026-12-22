@@ -80,6 +80,7 @@ import { fillFormulaValues } from './xlsx-values.js';
 import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
 import { planBuildings } from './buildings.js';
+import { buildVerify } from './verify.js';
 import { crossCheck, compareBuildings } from './cross-check.js';
 import { specClass, frameColClass, annotateAttachments, isColClass, COL_CLASSES } from './column-class.js';
 import { buildMaterials, gradesIn, usualGrade, NOMAT } from './material.js';
@@ -593,7 +594,7 @@ function build() {
     if (f.outside && !f.brace) remark += `；这段在刚架柱外侧（外挑梁${f.canopy ? (f.canopyBy === 'mid' ? '，挂在柱半腰、比柱顶低很多，不是屋面挑檐，按雨篷梁归类' : '，挂着斜拉杆或构件表叫雨篷梁，按雨篷梁归类') : ''}）`;
     if (f.inColCut) remark += `；量到的线里有 ${f.inColCut}mm 落在柱截面里（柱翼缘之间），外挑梁从柱外边起算，已扣掉`;
     if (f.sameAs) { const u = R.frameDupIds?.[f.sameAs]; remark += `；平面图里标的 ${f.sameAs}（构件表：${u?.name || ''} ${u?.spec || ''}，${u?.n || ''} 处）就是这批外挑梁，按刚架立面计（立面写得更细：变截面段、个别榀改过的截面），平面图的 ${f.sameAs} 不重复计`; }
-    remark += f.n ? `；榀数取平面图中 ${f.frame} 出现 ${f.n} 次` : '；平面图里没找到榀数，按 1 榀，请核对';
+    remark += f.wallCol ? `；墙架柱布置图，图名写了 ${f.wallCol.join('、')} 轴，每根轴一套，共 ${f.n} 套` : f.n ? `；榀数取平面图中 ${f.frame} 出现 ${f.n} 次` : '；平面图里没找到榀数，按 1 榀，请核对';
     if (!f.brace && f.lev !== 2) remark += `；图上画的构件高约 ${f.depth}，和截面文字（高 ${H0}）对不上，请核对`;
     const r = add(`F|${grp}|${f.frame}|${f.spec.text}|${f.len}|${f.vert ? 'v' : 'b'}${f.how === '十字柱' ? '|x' : ''}${f.crane ? '|c' : ''}${(R.corbUse && f.corCol) || f.onLat ? '|m' : ''}${f.outside ? '|o' + cat : ''}`, { grp, id: f.frame, tb: null, spec: f.spec, specText: f.spec.text, mat: '', len: f.len, st: sure && f.how !== '十字柱' ? 'ok' : 'q', inc: true, frame: true, craneCol: f.crane || undefined, corCol: (R.corbUse && f.corCol) || f.onLat || undefined, catFix: cat, remark, tbd: f.how === '十字柱' || undefined, tbdOff: f.how === '十字柱' ? '' : undefined });
     if (f.sharedBearing || f.bearing) r.remark+='。'+(f.sharedBearing||f.bearing);
@@ -2265,6 +2266,8 @@ function renderSide(fillPass = false) {
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
   S.ledger = ledger();
   S.cats = Object.fromEntries([...buckets].map(([k, v]) => [k, v.mass])); S.xc = crossCheck({ rows: S.rows, R: S.R, total: W, colKg: S.cats['钢柱'] || 0 });
+  { let pk = 0; for (const r of S.rows) if (r.inc) pk += partsKg(partsFor(r, P)); // 核对页：图上重新数一遍，和清单对
+    S.verify = buildVerify({ rows: S.rows, R: S.R, ev: S.evidence, xc: S.xc, total: W, partsKg: pk, stdOf: r => standardCategory(sumCat(r)), wOf: r => { const w = calc(r).W; return r.st === 'info' || isNaN(w) ? 0 : w; } }); }
   S.checks = selfCheck().concat(compositionAlerts(buckets));
   const diffN=S.evidence.checks.filter(r=>!/^(数量相符|位置已配|跨数相符|已核下段高度)$/.test(r.state)).length;
   S.regression70={version:RULES_VERSION,kg:W,drawn:Wok,estimated:Wq+Wr,rules:ruleKg,pending:{...S.pending},classes:Object.fromEntries(buckets),byClass:S.classReview,alerts:diffN,studs,bolts};
