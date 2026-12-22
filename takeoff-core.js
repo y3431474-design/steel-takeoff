@@ -3927,7 +3927,7 @@ export function analyze(db, opt = {}) {
             const k = (e1 - e0) / (u1 - u0), ex = e0 + (u - u0) * k, eqS = f => f.spec && (f.spec.text === sp.text || (f.spec.kind === sp.kind && Math.abs(f.spec.wPerM - sp.wPerM) < 0.02 * sp.wPerM));
             const cand = (colsOf.get(fk) || []).filter(x => Math.abs(x.gx - ex) <= 2500 * Math.abs(k)).sort((x, y) => Math.abs(x.gx - ex) - Math.abs(y.gx - ex)), col = cand.find(x => x.ps.some(eqS)) || cand[0]; if (!col) continue;
             const low = col.ps.slice().sort((x, y) => y.len - x.len), same = low.find(eqS);
-            if (!same && !low.some(f => f.spec?.wPerM && f.spec.wPerM / sp.wPerM > 0.6 && f.spec.wPerM / sp.wPerM < 1.67)) continue; /* 截面差太多（每米重差 40% 以上）不是同一根柱：多半是把详图索引圈当成轴号对错了位置 */
+            if (!same && isN(a.v)) { const o = [...new Set(lines(tt)[kf].map(ln => ln.v))].filter(v => isN(v) && v !== a.v).map(Number); if (o.length && Math.min(...o.map(v => Math.abs(v - +a.v))) > 5) continue; } /* 这张平面的数字轴号是 40、41，却冒出个孤零零的 25：是详图索引圈，不是轴号 */
             const h = { id: l.id, p: l.t.p, title: tt.text, fa: a.v, gx: Math.round(col.gx), frame: low[0].frame, spec: (same || low[0]).text, len: (same || low[0]).len, same: !!same }; if (!hit || (h.same && !hit.same)) hit = h; }
           if (hit) { hit.uk = tt.text + '|' + a.v + '|' + hit.frame + '|' + hit.gx; hits.push(hit); } }
         // 立面上一根柱只对一个平面编号：截面相同的先占位，剩下的再按位置对（截面不同 → 同一根柱、两处图写的截面不一样，要提示）

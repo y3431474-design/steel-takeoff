@@ -2,13 +2,14 @@ import {collectEvidence,sharedAxes} from './evidence.js';
 import {checkLengths,coverageByClass,installCrane,expandAxes,addMeasuredOptions,applyReview,autoInclude,reviewGroups,ruleOptions,approvable} from './review.js';
 import { reconcile, moveColumn } from './node-ledger.js';
 import { measureCraneBeams } from './crane-beam.js';
-const RULES_VERSION = 'v72（2026-12-21）';
+const RULES_VERSION = 'v73（2026-12-22）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.6, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v73','2026-12-22','25 套图对照手算稿全部重新复核后的一批通用规则。格构柱：按“双肢＋缀条”的画法和截面写法认，缀条按节间推算；辅房柱、钢梁不再重复计。吊车梁：长度按吊车梁详图，同一编号有几种截面的分别量；上层吊车的线不再误配给小吊车；柱面上的短线不再误认成牛腿；走道边梁、边角钢补上。柱脚：几种柱脚写在一起、“-350*16”先写高度的、底板写“PL-900x660x40”的都能读，漏量的柱脚补齐。柱间支撑：只管自己那一跨；表里写了“设缀条”的双片支撑按说明推算缀条；桁架式支撑按详图量。刚架：截面漏写“H”（500x200x6x10）的山墙梁也算；图名写“B/E轴”的立面按两根轴线各算一份，门式支撑横梁和柱旁加的 T 补上。屋面檩条：两套轴网叠在一起时跨数不再多算一倍；檩条表写“云线内檩条”的按图上云线框换编号；天窗洞口边没标编号的 H 型檩条补上；檩间撑杆长度按两根檩条的净距，规格按“用于280高檩条”这类说明取。平面：几张图被通长轴线串在一起时，楼层平面的梁不再被旁边的楼梯图、剖面图抢走；楼层和屋面同一位置标不同柱编号的，按楼面标高分成上下两节。编号在表里没有时，按编号里的尺寸规律取（GL8520 → H850x200，板厚取最接近的同类）。整类构件很可能没读到时，按同类厂房常见下限补一行“估算补差”，算推算项，可以取消勾选。'],
   ['v72','2026-12-21','推算主体也默认计入：借用近似编号、柱高推算、无编号线借规格、新补候选等能算出量的，默认算进总量，仍在“需要你评估”里单独列出、标“推算”，去掉勾才不计；缺规格或缺长度的仍不计，要你补。'],
   ['v71','2026-12-21','证据够的主体直接计入：吊车梁逐跨定位、格构柱主肢、刚架立面按双线轮廓量出的柱、详图读到直径的锚栓及其锚板垫板、只是“别处同号截面不同”的已画已注构件，不再挂进“需要你评估”，冲突写在备注最前面提示。连接板、加劲肋、柱脚和节点规则件等附件默认计入，在“需要你评估”里单独列出，可去掉勾。靠推算的（节点板件推算、借用近似编号、柱高推算、无编号线借规格、吊车附属件、新补候选等）仍要你确认。'],
   ['v70','2026-12-21','独立扫描图形和文字，按视图核对，保留尺寸来源及冲突。补并列轴、双杆与镜像候选，柱脚局部配径，分开箱形板厚。推算与规则件须主动确认。'],
@@ -78,7 +79,7 @@ import { flagEstimates, rowChecks, standardRows, standardCategory, compositionAl
 import { fillFormulaValues } from './xlsx-values.js';
 import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
-import { guard, guardHeadline } from './takeoff-guard.js';
+import { guard, guardHeadline, guardFills } from './takeoff-guard.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2127,7 +2128,7 @@ function reviewSheets(X,wb){
 
 function renderSide(fillPass = false) {
   fillPass = fillPass === true;
-  S.guardFilled=[];
+  if (!fillPass) { S.rows = S.rows.filter(r => !r.guardFill); S.guardFilled = []; } // 估算补差行每次重新判断
   let ruleKg=0;
   const buckets=new Map();
   const collect=(name,mass,estimated)=>{
@@ -2189,7 +2190,14 @@ function renderSide(fillPass = false) {
     if (window.__guardDump) S.guardIn = { fp: S.R.footprint, crane: { Lrail: S.craneAcc?.Lrail, lines: S.craneAcc?.lines }, frameCnt: S.R.frameCnt, labelCount: S.R.labelCount, readIssues: S.R.readIssues, fixes: S.autoGuard || [],
       rows: S.rows.map(r => ({ id: r.id, st: r.st, inc: r.inc, pend: r.pend, n: r.n, frame: r.frame, cat: r.cat, anchor: r.anchor, remark: (r.remark || '').slice(0, 60), w: wOf(r), std: stdOf(r), est: estOf(r), tbId: r.tbId })) }; }
   catch (e) { S.guard = null; S.guardErr = String(e?.message || e); console.error('guard', e); }
-  // 统计缺口仅作提醒，绝不按吨位补差。
+  // 估算补差（用户要求“图上确定有、但没读到的，也要按同类情况考虑进去”）：整类很可能漏算（可信度自检红色、少算方向，且图名或已读到的构件证明有这一类）时，
+  //   按同类厂房常见下限把差额单列一行“估算补差”，算推算项、默认计入，可以取消勾选；找到漏读的图后自动消失
+  if (!fillPass && S.guard) { const fills = guardFills(S.guard, S.R.titles || []);
+    if (fills.length) { for (const f of fills) { const key = 'FILL|' + f.sys, ov = S.over.get(key);
+        S.rows.push({ key, grp: '估算补差（图上没读到，按同类厂房估）', id: `${f.cat}（估算补差）`, tb: null,
+          spec: { kind: 'EST', est: true, text: '估算', wPerM: f.kg, sPerM: 0 }, specText: '估算', mat: '', len: 1000, n: 1, pieces: [], pts: [], colEnds: 0, beamEnds: 0, st: 'q', inc: ov?.inc !== false,
+          catFix: f.cat, sumFix: f.cat, guardFill: true, remark: `估算，不是图上量的：${f.why} 已按这个差额计入总量；找到漏读的图后这一行会自动消失` }); }
+      S.guardFilled = fills.filter(f => S.rows.some(r => r.key === 'FILL|' + f.sys && r.inc)); return renderSide(true); } }
   renderGuard();
   if (!S.guard && S.guardErr) S.checks.unshift(['bad', '可信度自检本身出错没跑完（' + S.guardErr.slice(0, 80) + '），这次结果没有经过自检，请把图纸发我看。']);
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
