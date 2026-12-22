@@ -3188,7 +3188,7 @@ export function analyze(db, opt = {}) {
   //   ③ 端轴以外的外挑梁（山墙雨篷梁）：平面图同一端画了好几根同样长短、没写截面的线 → 本立面这根照计，
   //      其余各根按本立面的截面推算（待确认）；剖面图里配的拉杆（圆管）每根外挑梁一根，也按推算列出
   function secMembers({ SEC, lvl, depthOk, fsegs, frameTitles, fLab, secLeader }) {
-    const NUMRE = /^\d{1,3}$/, LETRE = /^(\d+\/)?[A-Z]{1,2}$/, GRIDRE = /^\s*((?:\d+\/)?[A-Z]{1,2}|\d{1,3})(?:\s*[、,，]\s*(?:(?:\d+\/)?[A-Z]{1,2}|\d{1,3}))*\s*轴/; // “B、F轴柱间支撑…”几根轴线合用一张立面：按第一根轴线认网格，根数倍数另按图名算
+    const NUMRE = /^\d{1,3}$/, LETRE = /^(\d+\/)?[A-Z]{1,2}$/, GRIDRE = /^\s*((?:\d+\/)?[A-Z]{1,2}|\d{1,3})(?:\s*[、,，&和]\s*(?:(?:\d+\/)?[A-Z]{1,2}|\d{1,3})|\s*\/\s*[A-Z]{1,2})*\s*轴/; // “B、F轴”“B/E轴柱间支撑…”几根轴线合用一张立面：按第一根轴线认网格，根数倍数另按图名算
     const cands = titles.filter(t => !t.detail && /立面|剖面/.test(t.text) && GRIDRE.test(t.text) && !/檩条|墙梁|墙面|屋面|女儿墙/.test(t.text) && !frameTitles.includes(t));
     // 没有“X轴立面”也要往下走：柱上另加的截面（④）也可能写在刚架立面里
     const viewTexts = new Map(); for (const t of texts) { const tt = titleOf(t.p); if (!tt) continue; (viewTexts.get(tt) || viewTexts.set(tt, []).get(tt)).push(t); }
@@ -3477,6 +3477,10 @@ export function analyze(db, opt = {}) {
           const sp = parseSpec(w); if (!sp || !/^(H|H2|BU)$/.test(sp.kind) || !sp.wPerM) continue;
           // 同一个截面文字已经按立面双线轮廓计入（上一步），不再按横线重复计一遍，只把类型改成门式支撑梁
           const dupQ = secParts.find(o => o.title === V && o.p && Math.abs(o.p[0] - t.p[0]) < 1 && Math.abs(o.p[1] - t.p[1]) < 1 && !o.vert);
+          // 一跨里的梁不会比这一跨的轴线间距还长：双线轮廓配错线（量出来比跨度长）时，按文字旁那根横线的长度
+          if (dupQ && dupQ.bay) { const gN = gridOf(V, false).N, xa = gN.get(dupQ.bay[0]), xb = gN.get(dupQ.bay[1]), kk = dupQ.scale || 1, gap = xa !== undefined && xb !== undefined ? Math.abs(xb - xa) / kk : 0, c0 = textCenter(t), h0 = t.h || 300;
+            if (gap > 1500 && dupQ.len > 1.05 * gap) { const q0 = fsegs.filter(q => HOR(q) && q.L >= 1500 * kk && q.L <= 1.02 * gap * kk && Math.min(q.a[0], q.b[0]) <= c0[0] && Math.max(q.a[0], q.b[0]) >= c0[0] && Math.abs(q.a[1] - c0[1]) <= 1.5 * h0).sort((p, q) => Math.abs(p.a[1] - c0[1]) - Math.abs(q.a[1] - c0[1]) || q.L - p.L)[0];
+              if (q0 && q0.L >= 0.6 * gap * kk) dupQ.len = Math.round(q0.L / kk / 5) * 5; } }
           if (dupQ) { if (dupQ.cat === '钢梁') { dupQ.cat = '门式支撑梁'; dupQ.note = (dupQ.note ? dupQ.note + '；' : '') + '横线上直接写的截面，没写编号，多为门式支撑的横梁'; } continue; }
           const c = textCenter(t), h = t.h || 300;
           const hz = fsegs.filter(q => HOR(q) && !usedQ.has(q) && q.L >= 1500 && Math.min(q.a[0], q.b[0]) <= c[0] && Math.max(q.a[0], q.b[0]) >= c[0] && Math.abs(q.a[1] - c[1]) <= 1.5 * h)

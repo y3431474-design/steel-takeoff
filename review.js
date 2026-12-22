@@ -9,7 +9,7 @@ export function expandAxes(rows,R){
    const a=sharedAxes(r.grp),k=a.length;
    if(/^EVAL\|LACE\|/.test(r.key))continue;
    if(k<2||r.axMul||r.viewMul||r.platMul||r._m||r.frame||r.st==='dup'||r.st==='info'||!r.n)continue;
-   if(!r.pieces?.length&&!r.evalItem&&!/^(L|I|U)\|/.test(r.key))continue;
+   if(!r.pieces?.length&&!r.evalItem&&!/^(L|I|U|S|ADD)\|/.test(r.key))continue; // S、ADD：立面里直接写截面的梁、柱旁加的 T/H，图名写“B/E轴”也是两根轴线各一份
    const suffix=r.grp.replace(/^.*?轴(?=[^轴]*$)/,'');
    const overlap=titles.some(t=>t!==r.grp&&a.some(v=>t===v+'轴'+suffix));
    r.axMul=k;r.n*=k;
