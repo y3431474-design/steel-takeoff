@@ -26,16 +26,9 @@ export function groundColumns(rows, R) {
 export function crossCheck({ rows, R, total = 0, colKg = 0 }) {
   const items = [], add = (lv, name, want, got, msg, kg = 0) => items.push({ lv, name, want, got, msg, kg });
   const g = groundColumns(rows, R), cols = g.frame + g.plan;
-  // ① 刚架榀数 ↔ 平面图上标了刚架编号的那组数字轴线
-  { const fcs = Object.values(R.frameCnt || {}), N = fcs.reduce((a, b) => a + (b || 0), 0), drawn = new Set((R.frameParts || []).map(f => nid(f.frame))), zero = [...drawn].filter(id => !(R.frameParts || []).some(f => nid(f.frame) === id && f.n > 0));
-    const axs = new Set(); for (const [t, l] of Object.entries(R.viewAxes || {})) { if (!/刚架|柱脚|柱网|锚栓|屋面|结构平面/.test(t) || /立面|详图|大样/.test(t)) continue; for (const x of l) { const v = String(x).trim(); if (/^\d{1,3}$/.test(v)) axs.add(+v); } }
-    const onAx = new Set([...(R.frameAtAxis || new Map()).keys()].map(k => k.split('|').pop()).filter(v => /^\d{1,3}$/.test(v)).map(Number)), nAx = axs.size;
-    if (drawn.size && !N) add('bad', '刚架榀数', nAx || '', 0, `刚架立面画了 ${drawn.size} 种，平面图里一榀都没数到`, total);
-    else if (drawn.size && nAx >= 5) { const miss = [...axs].filter(a => !onAx.has(a)).sort((a, b) => a - b);
-      if (N < 0.6 * nAx - 1) add('bad', '刚架榀数', nAx, N, `数字轴线有 ${nAx} 根，只数到 ${N} 榀刚架，没标到刚架的轴线：${miss.slice(0, 12).join('、')}${miss.length > 12 ? '…' : ''}`, total * (1 - N / nAx) * 0.5);
-      else if (N > 1.15 * nAx + 1) add('warn', '刚架榀数', nAx, N, `数字轴线有 ${nAx} 根，却数到 ${N} 榀刚架，可能把同一榀数了两遍（两排房子、分左右两跨的除外）`);
-      else add('ok', '刚架榀数', nAx, N, `数字轴线 ${nAx} 根，刚架 ${N} 榀`); }
-    if (N && zero.length) add('warn', '刚架编号', drawn.size, drawn.size - zero.length, `${zero.slice(0, 6).join('、')} 画了立面，平面图上没找到这个编号，按 1 榀计`); }
+  // ① 画了立面、平面图上却没有的刚架编号（榀数对轴线在核对页里从原图重新数，见 verify.js 的 recountFrames）
+  { const N = Object.values(R.frameCnt || {}).reduce((a, b) => a + (b || 0), 0), drawn = new Set((R.frameParts || []).filter(f => !f.wallCol).map(f => nid(f.frame))), zero = [...drawn].filter(id => !(R.frameParts || []).some(f => nid(f.frame) === id && f.n > 0));
+    if (N && zero.length) add('warn', '没找到位置的刚架', `${drawn.size} 种`, `${drawn.size - zero.length} 种`, `${zero.slice(0, 6).join('、')} 画了立面，平面图上没找到这个编号，按 1 榀计`); }
   // ② 落地柱 ↔ 柱脚
   const feet = (R.baseFeet || []).reduce((a, f) => a + (f.bases || 0), 0);
   if (feet && cols) { const d = feet - cols, each = cols ? colKg / cols : 0, tol = Math.max(3, 0.03 * feet);
@@ -48,7 +41,7 @@ export function crossCheck({ rows, R, total = 0, colKg = 0 }) {
       const tx = [...(off.size ? [`不在刚架轴线上的柱脚 ${[...off].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => `${k} ${n} 个`).join('、')}`] : []), ...(sh.length ? [`${sh.slice(0, 4).map(([a, n, c]) => `${a} 轴柱脚 ${n} 个、刚架立面只有 ${c} 根柱`).join('；')}`] : [])];
       add('miss', '柱子对柱脚', feet, cols, `柱脚 ${feet} 个，只算到 ${cols} 根落地柱，少 ${d} 根${tx.length ? '。先看：' + tx.join('；') : ''}`, d * each); } }
   // ③ 节点图、详图里成批的梁柱编号：节点图只画一两根做示例，一张图里同一个编号出现 8 处以上，多半是旁边的平面图被错认成了它
-  { const by = new Map(); for (const r of rows) { if (r.inc && r.st !== 'dup' || !(r.n >= 8) || !r.spec?.wPerM || !(r.len > 1500) || !/节点|详图|大样|示意/.test(r.grp || '') || /构件详图|刚架|吊车梁|楼梯|支撑详图/.test(r.grp)) continue; const o = by.get(r.grp) || by.set(r.grp, { kg: 0, ids: [] }).get(r.grp); o.kg += r.n * r.len / 1000 * r.spec.wPerM; o.ids.push(`${r.id} ${r.n} 处`); }
+  { const by = new Map(), frameId = /^(GJ|GJL|RF|KJ|GWJ)-?\d/i; for (const r of rows) { if (r.inc && r.st !== 'dup' || frameId.test(r.id || '') || !(r.n >= 8) || !r.spec?.wPerM || !(r.len > 1500) || !/节点|详图|大样|示意/.test(r.grp || '') || /构件详图|刚架|吊车梁|楼梯|支撑详图/.test(r.grp)) continue; const o = by.get(r.grp) || by.set(r.grp, { kg: 0, ids: [] }).get(r.grp); o.kg += r.n * r.len / 1000 * r.spec.wPerM; o.ids.push(`${r.id} ${r.n} 处`); }
     for (const [t, o] of by) if (o.kg > 1000) add('miss', '节点图里有成批构件', '', '', `「${t}」里有 ${o.ids.slice(0, 4).join('、')} 没有计入，节点图不会有这么多，可能是旁边的平面图被认成了它`, o.kg); }
   const missKg = items.reduce((a, i) => a + (i.lv === 'miss' ? i.kg : 0), 0), big = total > 0 && missKg > LIMIT * total;
   for (const i of items) if (i.lv === 'miss') i.lv = big && i.kg > 0.5 * LIMIT * total ? 'bad' : 'warn';

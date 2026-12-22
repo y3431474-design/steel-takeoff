@@ -81,6 +81,7 @@ import { drawingCoverage } from './coverage.js';
 import { STEEL_INDEX } from './steel-index.js';
 import { planBuildings } from './buildings.js';
 import { buildVerify } from './verify.js';
+import { renderVerify, initVerify } from './verify-view.js';
 import { crossCheck, compareBuildings } from './cross-check.js';
 import { specClass, frameColClass, annotateAttachments, isColClass, COL_CLASSES } from './column-class.js';
 import { buildMaterials, gradesIn, usualGrade, NOMAT } from './material.js';
@@ -188,6 +189,24 @@ async function run(only) {
     runOne(Object.assign({}, S.db, { __F: S.plan.entitiesOf(k) }), true); }
   showBuilding(0); $('rerun').disabled = false; $('xlsx').disabled = false;
   $('status').textContent = done() + `${M.list.length} 栋（${M.list.map(b => b.label).join('、')}）分开算，最后相加。`;
+}
+// 分栋条：几栋合计、每栋多少、对上没有；同一栋有两份图或看不准是不是两栋时，在这里问
+const VFT = { ok: ['ok', '✓ 对上了'], warn: ['mid', '! 有几处看一眼'], bad: ['bad', '✗ 没对上'] };
+function renderBuildings() {
+  const el = $('bld'), M = S.multi, P = S.plan, ask = P?.ask, notes = (P?.notes || []).slice(); if (!el) return;
+  const L = M ? M.list : [], done = L.length && L.every(b => b.sum), cmp = done ? compareBuildings(L.map(b => ({ label: b.label, W: b.sum.W, cats: b.sum.cats })), P.pairSim) : [];
+  if (M) M.cmp = cmp; for (const c of cmp) notes.unshift([c.lv === 'bad' ? 'bad' : 'ok', c.msg]);
+  const bad = L.filter(b => b.sum?.verify?.lv === 'bad'), anyBad = bad.length || cmp.some(c => c.lv === 'bad') || S.sum?.verify?.lv === 'bad';
+  $('kWs').textContent = anyBad && (S.sum?.verify?.lv === 'bad' || M) ? '先别用，图纸和清单没对上' : M ? `只是「${M.list[M.cur].label}」这一栋` : '仅已计入项'; $('kWs').className = anyBad ? 'bad' : '';
+  const why = M ? [...cmp.filter(c => c.lv === 'bad').map(c => c.msg), ...bad.map(b => `「${b.label}」${b.sum.verify.why.slice(0, 2).join('；')}`)] : S.sum?.verify?.lv === 'bad' ? S.sum.verify.why.slice(0, 3) : [];
+  $('xcBox').hidden = !why.length; $('xcBox').innerHTML = why.length ? `<div class="benchbox bad"><b>总量先别用：${esc(why[0])}</b>${why.slice(1).map(t => `<p>${esc(t)}</p>`).join('')}<p>打开“核对”页，点那一行就能看到差在图上哪里。</p></div>` : '';
+  if (!M && !ask && !notes.some(n => n[0] !== 'ok')) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false; const T = L.reduce((a, b) => a + (b.sum?.W || 0), 0);
+  el.innerHTML = (M ? `<div class="bldrow"><b>这个文件里有 ${L.length} 栋，分开算的：</b><div class="bldtabs">${L.map((b, k) => { const v = VFT[b.sum?.verify?.lv]; return `<button type="button" data-b="${k}" aria-pressed="${k === M.cur}">${esc(b.label)} <span>${b.sum ? fmt(b.sum.W / 1000, 1) + ' t' : '…'}</span>${v ? `<span class="vft ${v[0]}">${v[1]}</span>` : ''}</button>`; }).join('')}</div>${done ? `<span class="bldsum">${L.length} 栋合计 <b>${fmt(T / 1000, 1)} t</b></span>` : ''}</div>` : '') +
+    (ask ? `<div class="bldask"><b>请您定一下：</b>${esc(ask.msg)}<div>${ask.options.map(([t, n], i) => { const v = ask.type === 'unsure' && i === 2 ? 'both' : String(i), on = String(S.pick ?? ask.use) === v; return `<button type="button" class="btn" data-pick="${v}" aria-pressed="${on}">${esc(t)}（${n} 张图）${on ? (ask.chosen ? ' · 您选的' : ' · 现在按这个算的') : ''}</button>`; }).join('')}</div></div>` : '') +
+    (notes.length ? `<div class="bldnotes">${notes.map(([lv, t]) => `<p class="${lv === 'bad' ? 'bad' : ''}">${lv === 'bad' ? '✗' : lv === 'mid' ? '!' : '✓'} ${esc(t)}</p>`).join('')}</div>` : '');
+  el.querySelectorAll('button[data-b]').forEach(b => b.onclick = () => showBuilding(+b.dataset.b));
+  el.querySelectorAll('button[data-pick]').forEach(b => b.onclick = async () => { S.pick = b.dataset.pick; $('status').textContent = '按您选的重新算…'; await new Promise(r => setTimeout(r, 30)); await run(); });
 }
 function runOne(db, quiet) {
   S.R = analyze(db, Object.assign(S.layers ? { memberLayers: S.layers } : {}, { extraTexts: S.extra || [] }));
@@ -1052,6 +1071,9 @@ function build() {
   // 构件详图里画的同编号构件（如吊车梁构件图里的 GDL1 立面）：布置图里已按根数计入时，详图只是说明这根构件，不再重复计
   { const planInc = new Set(S.rows.filter(r => r.inc && !r.detail && r.st !== 'x').map(r => r.id));
     for (const r of S.rows) if (r.detail && /构件图|构件详图/.test(r.grp) && !/钢架|刚架|框架|轴/.test(r.grp) && r.inc && r.st !== 'x' && planInc.has(r.id) && r.id !== '未注明') { r.inc = false; r.st = 'dup'; r.remark = '构件详图中的同编号构件，已在布置图中按根数计入，不重复计'; } }
+  // 吊车梁：布置图里已经一跨一根数过的编号，节点图、焊缝示意图、车挡详图和没图名处再画的一截只是说明做法，不再计
+  { const plan = new Set(S.rows.filter(r => r.inc && r.st !== 'x' && r.pieces?.length && /^GDL/.test(r.id) && /平面|布置/.test(r.grp || '')).map(r => r.id));
+    for (const r of S.rows) if (r.inc && r.st !== 'x' && r.pieces?.length && plan.has(r.id) && !/平面|布置/.test(r.grp || '')) { r.inc = false; r.st = 'dup'; r.remark = '节点图、示意图里画的一截，这个编号的吊车梁已在布置图里按根数计入，不重复计'; } }
   for (const r of S.rows) if (r.st === 'x' && (r.detail || /未归属/.test(r.grp)) && incId.has(r.id)) { r.st = 'info'; r.remark = '详图/表格中的引用编号，该构件已在布置图中计入'; }
   // 图上画了交叉斜线、没写编号的支撑格（图形路比文字路多出来的）：按同图同图层的编号估，列进“需要你评估”
   for (const r of S.rows) { if (!/\|xUnl(\||$)/.test(r.key || '') || !r.inc) continue; r.inc = false; r.st = 'ok';
@@ -2266,8 +2288,11 @@ function renderSide(fillPass = false) {
   const top = qList.sort((a, b) => b[1] - a[1]); S.qList = top;
   S.ledger = ledger();
   S.cats = Object.fromEntries([...buckets].map(([k, v]) => [k, v.mass])); S.xc = crossCheck({ rows: S.rows, R: S.R, total: W, colKg: S.cats['钢柱'] || 0 });
-  { let pk = 0; for (const r of S.rows) if (r.inc) pk += partsKg(partsFor(r, P)); // 核对页：图上重新数一遍，和清单对
+  S.verify = null; // 核对页：图上重新数一遍，和清单对。它出错不影响算量，只在核对页写明没跑完
+  try { let pk = 0; for (const r of S.rows) if (r.inc) pk += partsKg(partsFor(r, P));
     S.verify = buildVerify({ rows: S.rows, R: S.R, ev: S.evidence, xc: S.xc, total: W, partsKg: pk, stdOf: r => standardCategory(sumCat(r)), wOf: r => { const w = calc(r).W; return r.st === 'info' || isNaN(w) ? 0 : w; } }); }
+  catch (e) { console.error('verify', e); S.verifyErr = String(e?.message || e).slice(0, 80); }
+  renderVerify({ verify: S.verify, err: S.verifyErr, F: S.R.evidenceInput?.F, label: S.multi ? S.multi.list[S.multi.cur].label : '', notes: [], weight: r => { const w = calc(r).W; return isNaN(w) ? 0 : w; } });
   S.checks = selfCheck().concat(compositionAlerts(buckets));
   const diffN=S.evidence.checks.filter(r=>!/^(数量相符|位置已配|跨数相符|已核下段高度)$/.test(r.state)).length;
   S.regression70={version:RULES_VERSION,kg:W,drawn:Wok,estimated:Wq+Wr,rules:ruleKg,pending:{...S.pending},classes:Object.fromEntries(buckets),byClass:S.classReview,alerts:diffN,studs,bolts};
@@ -2342,6 +2367,8 @@ function renderSide(fillPass = false) {
       c.sheets.map(sh => sh.titles.length ? sh.titles.map(e => tr(e.lv, [`${LV[e.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, e.grp, e.kind + (e.by !== '图名' ? '（按图面内容）' : ''), kg(e.incW), e.lv === 'ok' ? e.cats.slice(0, 3).join('；') : e.st + (e.content && e.lv !== 'info' ? '。图面：' + e.content : '')])).join('')
         : tr(sh.lv, [`${LV[sh.lv]} 第${sh.si + 1}张${sh.no ? ' ' + sh.no : ''}`, sh.name ? `（图签：${sh.name}）` : '（没有认出图名）', '', '', sh.st])).join('') +
       c.missFrames.map(f => tr('bad', ['✗', f.id, '刚架编号', '', `图上出现在 ${[...f.views].slice(0, 3).join('、')}，清单里没有这榀刚架`])).join('') + '</table>'; }
+  S.sum = { W, A, N, cats: S.cats, classMat: S.classMat, verify: S.verify && { lv: S.verify.lv, why: S.verify.why, items: S.verify.items } }; if (S.multi) S.multi.list[S.multi.cur].sum = S.sum;
+  renderBuildings();
   $('chk').innerHTML = S.checks.map(([lv, t]) => `<p class="${lv}">${lv === 'ok' ? '✓' : lv === 'bad' ? '✗' : '!'} ${esc(t)}</p>`).join('');
   $('warns').innerHTML = '<p class="note">“已识别”= 编号和构件线直接对应；“推算”= 按规则推导（柱高、分区檩条、相邻推断、余同等），已计入总重，依据列在“推算项”里；“没量到长度”= 图上找到编号但量不到，未计入。类别和手算稿汇总表同名，节点板、加劲肋并入所属构件。可信度 = 已识别构件重量 ÷ 总重。</p>';
   $('specs').innerHTML = [...S.R.specMap].map(([k, v]) => `${esc(k)}：${esc(v[0].spec.text)}${v[0].mat ? ' ' + esc(v[0].mat) : ''}`).join('<br>');
@@ -2356,6 +2383,7 @@ function renderGroups() {
   draw();
 }
 $('grpSel').onchange = () => { S.selKey = null; renderTable(); draw(); };
+initVerify();
 const cv = $('cv'); const ro = new ResizeObserver(() => draw()); ro.observe(cv);
 function draw() {
   const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
