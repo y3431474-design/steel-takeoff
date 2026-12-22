@@ -160,6 +160,10 @@ export function reconcile(R,rows,raw,categoryOf) {
     if(provisional&&!settlePending){pending.push([kind,detail,where,kg,targets,why,true]);return;}
     const T=totals[kind]??={total:0,cut:0,open:0,provisional:0};
     T.total+=kg;
+    // 牛腿、肩梁已按立面量的吊车柱：比例只含端板和拼接加劲板，本来就不含柱脚板件，柱脚不从里面扣
+    if(kind==='柱脚'&&targets.length&&targets.every(x=>x.r.corCol)){
+      log.push([kind,detail,where,kg,0,kg,'','柱脚单独计量，该柱比例不含柱脚。'+why]);return;
+    }
     const candidates=[...new Set(targets)].filter(x=>x.category===(kind==='节点钢梁'?'钢梁':'钢柱'));
     if(!Number.isFinite(kg)||kg<0)throw new Error('节点重量无效，已停止核销：'+detail);
     if(!candidates.length)T.open+=kg;
