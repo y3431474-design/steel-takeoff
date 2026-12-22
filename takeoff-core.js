@@ -2225,8 +2225,10 @@ export function analyze(db, opt = {}) {
       for (let i = 0; i + 1 < bd.length; i++) { const m = (bd[i] + bd[i + 1]) / 2, own = ns.filter(n => n.x >= bd[i] - 300 && n.x < bd[i + 1] - 300)[0];
         const q = own || ns.slice().sort((p, o) => Math.abs(p.x - m) - Math.abs(o.x - m))[0]; cl.bays.push({ x0: bd[i], x1: bd[i + 1], id: q.id, own: !!own }); }
       // 没写说明、又比一般一跨窄很多的一小段：是中间多画的一根附加轴线，不是一跨，并到旁边较窄的那一跨里
-      { const wd = cl.bays.map(b => b.x1 - b.x0).sort((p, q) => p - q), med = wd[wd.length >> 1]; for (let i = 0; i < cl.bays.length; i++) { const b = cl.bays[i]; if (b.own || b.x1 - b.x0 > 0.6 * med) continue; const L = cl.bays[i - 1], R = cl.bays[i + 1], q = !L ? R : !R ? L : L.x1 - L.x0 <= R.x1 - R.x0 ? L : R;
-        if (!q || Math.max(q.x1, b.x1) - Math.min(q.x0, b.x0) > 1.3 * med) continue; q.x0 = Math.min(q.x0, b.x0); q.x1 = Math.max(q.x1, b.x1); cl.bays.splice(i--, 1); } }
+      { const wd = cl.bays.map(b => b.x1 - b.x0).sort((p, q) => p - q), med = wd[wd.length >> 1]; for (let i = 0; i < cl.bays.length; i++) { const b = cl.bays[i]; if (b.own) continue; const wb = b.x1 - b.x0, L = cl.bays[i - 1], R = cl.bays[i + 1], q = !L ? R : !R ? L : L.x1 - L.x0 <= R.x1 - R.x0 ? L : R;
+        // 说明写在窄的那半边、宽的半边没写（淮安15 右雨篷：7750 一跨被附加轴线切成 2250 + 5500）也一样：两半合起来正好是一跨的宽度
+        const half = q && wb > 0.6 * med && q.x1 - q.x0 <= 0.6 * med && Math.abs(q.x1 - q.x0 + wb - med) <= 0.15 * med;
+        if (!q || wb > 0.6 * med && !half || Math.max(q.x1, b.x1) - Math.min(q.x0, b.x0) > 1.3 * med) continue; q.x0 = Math.min(q.x0, b.x0); q.x1 = Math.max(q.x1, b.x1); cl.bays.splice(i--, 1); } }
       const miss = cl.bays.filter(b => !b.own).length; if (miss) warnings.push(`檩条按“${cl.notes[0].t.text.trim()}”这类一跨一句的说明取规格：有 ${miss} 跨没写说明，按挨着的那一跨取，请核对`);
       const zs = []; for (const b of cl.bays) { const l = zs[zs.length - 1]; if (l && l.id === b.id) { l.x1 = b.x1; l.n++; } else zs.push({ x0: b.x0, x1: b.x1, id: b.id, n: 1 }); }
       for (const z of zs) { const lp = new Map(); for (const q of strips.filter(q => q.sheet === cl.notes[0].sh).flatMap(q => q.zones)) if (q.id === z.id && q.lap) lp.set(q.lap, (lp.get(q.lap) || 0) + 1); z.lap = [...lp].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] || 0; } cl.zones = zs; }
@@ -2689,6 +2691,7 @@ export function analyze(db, opt = {}) {
     let nonMem = null; // 非构件图层的线段（引线、斜杠），用到时再建
     for (let i = unmatched.length - 1; i >= 0; i--) {
       const lb = unmatched[i]; if (lb.colPlan) continue; const h = lb.t.h;
+      if (zoneIdAt.has(lb.t.p.map(v => Math.round(v)).join())) continue; // 檩条分区表表头里的编号管的是整列分区，不会再拉引线；旁边恰好有别的长线经过（剖切线、接图线）不能当它的引线
       if (!nonMem) { nonMem = []; for (const g of lines) if (!mset.has(g.layer) && !AXL.test(g.layer)) nonMem.push(...segOf(g)); }
       // 引线起点：从文字下方/旁边经过的线（文字下划线或从文字引出的线）
       const starts = nonMem.filter(q => q.L > 0.8 * h && segD(lb.c, q) <= 1.2 * h);
