@@ -2382,6 +2382,7 @@ $('xlsx').onclick = async () => {
       if (p.stud) { curP = '规则'; push([null, pc, r.n, r.len, null, null, `=ROUNDDOWN((D#/${p.sp ?? P.sdS}),0)*${p.rows ?? P.sdR}`, null, null, null, null, null, null, '规则', p.rule], { K: 'G#*C#' }); }
       else if (p.bolt) { curP = '规则'; push([r.colBase ? `${r.id}*${r.n}` : null, pc, r.n, p.L, p.d, null, P.bn, null, null, null, null, null, 'Q235B', '规则', '柱脚锚栓'], { H: 'D#/1000*3.14*(E#/2/1000)^2*7850', I: 'H#*G#*C#', K: 'G#*C#' }); }
       else if (p.ratio) { curP = '推算'; push([p.name, pc, 1, null, null, null, 1, p.kg, null, p.m2, null, null, null, '规则', '按比例估：' + p.rule], { I: 'H#*G#*C#', K: 'J#*G#*C#' }); }
+      else if (!(p.L > 0 && p.W > 0 && p.t > 0) && p.kg > 0) { curP = p.est ? '推算' : keep; push([p.name, pc, 1, null, null, null, 1, p.kg * (p.q || 1), null, p.m2 || 0, null, null, null, '图上', p.rule || '按详图逐块量的合计'], { I: 'H#*G#*C#', K: 'J#*G#*C#' }); } // 按详图量出来的一组板件（只有合计重量、没有单块长宽厚）：直接写重量，不能套“长×宽×厚”公式（会算成 0）
       else if(p.name==='系杆封口板') {curP='规则';push([p.name,pc,r.n,p.L,p.W,p.t,p.q/r.n,null,null,null,null,'圆板',null,'规则',p.rule],
         { ...plateF,H:'3.141592653589793/4*E#^2*F#*7850/1000000000',J:'3.141592653589793/2*E#^2/1000000' });}
       else { curP = '规则'; push([p.name, pc, r.n, p.L, p.W, p.t, (p.q / r.n), null, null, null, null, null, null, '规则', '节点小件按规则估算'], plateF); }
