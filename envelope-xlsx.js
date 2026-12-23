@@ -35,6 +35,10 @@ export function envelopeBook(X, R) {
   // 第 3 页：推算和冲突
   const none = [['没有']], q = [];
   const part = (title, head, body) => { if (q.length) q.push([]); q.push([title]); if (body.length) q.push(head, ...body); else q.push(...none); };
+  const ST = R.struct;
+  if (ST) part('建筑图和结构图核对', ['项目', '建筑图', '结构图', '结果', '说明'], ST.none ? [['没放结构图', '', '', '没核', '下面的数量只按建筑图算']] : ST.rows.map(r => [r.what, r.a, r.b, r.res, r.why]));
+  if (R.options?.length) { part('单独列项（勾选了才计入）', ['项目', '勾没勾', '图上量的数量', '单位', '说明'], R.options.map(o => [o.name, o.on ? '已勾选，计入' : '没勾选，不计入', o.v == null ? '没算出来：缺 ' + o.bad.join('、') : value(o.v), o.unit, o.why]));
+    for (const o of R.options) if (o.rows.length) q.push([`${o.name}：怎么算的`], ['部位', '长(m)', '高(m)', '工程量(㎡)', '依据'], ...o.rows.map(r => [r[0], value(r[1], '0.000'), value(r[2], '0.000'), value(r[1] * r[2] * r[3]), r[4]])); }
   part('一、推算项（图上没有直接依据，请确认）', ['项目', '数量', '说明'], R.infer.map(c => [c.what, c.v, c.why]));
   part('二、图纸互相对不上的地方', ['项目', '一处', '另一处', '本清单用的', '为什么', '差多少'], R.conf.map(c => [c.what, c.x, c.y, c.used, c.why, c.diff]));
   if (R.skipped?.length) part('没算的东西（图上有，不在本清单里）', ['项目', '图上情况', '说明'], R.skipped);

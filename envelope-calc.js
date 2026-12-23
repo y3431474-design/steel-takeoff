@@ -1,8 +1,9 @@
 // 围护算量：按图算各分项。规则都从图上的说明、标高、填充图例里读，不写死某一栋的尺寸、坐标、轴号。
 import { flattenArch, readSheets, phrases, boxOf, areaOf, inside, median } from './envelope-read.js';
+import { crossStruct, structOf, wrongStruct } from './envelope-struct.js';
 
 export const ITEMS = [ // 键、版块、分项、单位、默认损耗系数
-  ['roof', '屋面系统', '屋面板', '㎡', 1.01], ['roofWool', '屋面系统', '屋面保温棉', '㎡', 1.01], ['skylight', '屋面系统', '采光板', '㎡', 1], ['smoke', '屋面系统', '排烟天窗', '㎡', 1], ['fireCeil', '屋面系统', '屋面防火吊顶', '㎡', 1, true], ['roofIn', '屋面系统', '屋面内衬板', '㎡', 1, true], ['ridgeVent', '屋面系统', '气楼洞口', '㎡', 1],
+  ['roof', '屋面系统', '屋面板', '㎡', 1.01], ['roofWool', '屋面系统', '屋面保温棉', '㎡', 1.01], ['skylight', '屋面系统', '采光板', '㎡', 1], ['smoke', '屋面系统', '排烟天窗', '㎡', 1], ['fireCeil', '屋面系统', '屋面防火吊顶', '㎡', 1, true], ['beamWrap', '屋面系统', '包钢梁的防火板', '㎡', 1, true], ['roofIn', '屋面系统', '屋面内衬板', '㎡', 1, true], ['ridgeVent', '屋面系统', '气楼洞口', '㎡', 1],
   ['ridgeCap', '屋面收边', '屋脊盖板', 'm', 1], ['skyTrim', '屋面收边', '采光板内收边', 'm', 1],
   ['gutter', '排水系统及配件', '外天沟', 'm', 1], ['pipe', '排水系统及配件', '雨水管', 'm', 1], ['sump', '排水系统及配件', '雨水斗', '个', 1], ['ladder', '排水系统及配件', '爬梯', 'm', 1],
   ['deck', '楼层板系统', '钢筋桁架楼承板', '㎡', 1], ['deckEdge', '楼层板系统', '边模', 'm', 1],
@@ -28,20 +29,10 @@ export function slabsOf(db) {
     const t = heads.filter(t => t.y < s.box[1] && s.box[1] - t.y < w + 8000 && Math.abs(t.x - cx) < w / 2 + 6000).sort((a, b) => Math.hypot(a.x - cx, a.y - s.box[1]) - Math.hypot(b.x - cx, b.y - s.box[1]))[0]; if (!t) continue;
     const lv = F.phr.filter(q => /板顶面?标高/.test(q.s) && num(q.s) != null && q.y < t.y && t.y - q.y < 3000 && Math.abs(q.x - t.x) < 6000).sort((a, b) => b.y - a.y)[0];
     if (!out.some(o => o.name === t.s && Math.abs(areaOf(o.Q) - areaOf(Q)) < 1e4 && Math.abs(o.x - s.box[0]) < 10)) out.push({ Q, box: s.box, x: s.box[0], name: t.s.replace(/楼(承)?板布置图.*/, '').trim() || '楼板', lv: lv ? num(lv.s) : null, title: t.s }); }
-  out.sort((a, b) => a.name.localeCompare(b.name, 'zh')); out.purl = purlinsOf(F); return out;
+  out.sort((a, b) => a.name.localeCompare(b.name, 'zh')); return out;
 }
 
-// 结构图屋面檩条布置：每根通长檩条离 A 轴多远。防火吊顶的侧板要固定在檩条上，宽度得靠它定
-function purlinsOf(F) {
-  const A = F.T.filter(t => /^[A-Z]$/.test(t.s)).flatMap(t => { const c = F.C.find(c => c.r > 500 && c.r < 3000 && Math.hypot(c.x - t.x, c.y - t.y) < 1.3 * c.r); return c ? [{ s: t.s, x: c.x, y: c.y }] : []; });
-  const by = new Map(); for (const s of F.L) { if (!/檩条/.test(s.ly) || s.box[3] - s.box[1] > 3 || s.box[2] - s.box[0] < 3000) continue; const y = Math.round(s.box[1]); (by.get(y) || by.set(y, []).get(y)).push(s.box); }
-  const out = []; for (const a of A.filter(t => t.s === 'A')) { const col = A.filter(t => Math.abs(t.x - a.x) < 100 && t.y >= a.y).sort((p, q) => p.y - q.y); let n = 1; while (n < col.length && col[n].s > col[n - 1].s && col[n].y - a.y < 400000) n++; if (n < 3) continue; const span = col[n - 1].y - a.y;
-    const off = []; for (const [y, B] of by) { if (y < a.y - 1000 || y > a.y + span + 1000) continue; const near1 = B.filter(b => b[2] > a.x - 350000 && b[0] < a.x + 350000 && Math.min(Math.abs(b[0] - a.x), Math.abs(b[2] - a.x)) < 350000), L = near1.reduce((t, b) => t + b[2] - b[0], 0); if (L > 50000) off.push({ d: (y - a.y) / 1000, L }); }
-    const M = Math.max(0, ...off.map(o => o.L)), O = off.filter(o => o.L > .8 * M).map(o => o.d).sort((p, q) => p - q); const axes = F.C.filter(c => c.r > 500 && c.r < 3000 && Math.abs(c.x - a.x) < 100 && c.y > a.y - 100 && c.y < a.y + span + 100).map(c => (c.y - a.y) / 1000);
-    if (O.length > 10 && !out.some(o => near(o.span, span / 1000, .01) && o.axes.length === axes.length && o.axes.every(d => axes.some(v => near(d, v, .05))) && o.off.every((d, i) => near(d, O[i], .01)))) out.push({ span: span / 1000, last: col[n - 1].s, axes, off: O }); }
-  return out; }
-
-export function sheetsOf(db) { const F = flattenArch(db); return { F, sets: readSheets(F) }; }
+export function sheetsOf(db) { const F = flattenArch(db), sets = readSheets(F); return { F, sets, struct: structOf(F) }; }
 
 export function calcEnvelope(F, set, opt = {}) {
   const rows = [], conf = [], notes = [], check = [], missing = [];
@@ -109,6 +100,8 @@ export function calcEnvelope(F, set, opt = {}) {
   // 室外地坪：各面墙看自己立面上的标高。k 墙、[a, b] 是立面上的左右范围；范围里标了就用，没标用这面墙上最高的那个负标高
   const groundOf = (k, a, b) => { if (given('ground')) return P.ground; const v = walls[k].v, L = LV.filter(l => l.v === v && l.val < 0), q = a == null ? [] : L.filter(l => l.x > a && l.x < b); return q.length ? Math.min(...q.map(l => l.val)) : L.length ? Math.max(...L.map(l => l.val)) : P.ground; };
   if (!given('ground') && new Set(LV.filter(l => l.val < 0).map(l => l.val)).size > 1) { const g = notes.find(n => n.k === 'ground'); g.name = '室外地坪标高（全图最低处）'; for (const k of ['b', 'r', 't', 'l']) if (walls[k].v) { const q = [...new Set(LV.filter(l => l.v === walls[k].v && l.val < 0).map(l => l.val))].sort((a, b) => b - a); if (q.length) notes.push({ name: `室外地坪标高，${walls[k].on}这一面`, v: q.join('；局部 '), unit: 'm', src: '立面图标高，雨水管和爬梯按所在位置的地坪算' }); } }
+  const ST0 = opt.struct || [], wrong = ST0.length && wrongStruct(ST0, xl, G.ax, yl, G.ay), cross = { ceil: [], wrap: F.phr.some(t => /包覆钢梁/.test(t.s)) }; // 结构图读到的东西；和它核对要用的数
+  const deckN = {};
   const ceil = []; // 顶到屋面的防火隔墙，防火吊顶沿着它做
   const extra = []; // 图上看得出、但要用户确认的加量
   let paras = [...new Set(LV.filter(l => l.k === 'para').map(l => l.val))].sort((a, b) => b - a), paraSrc = '立面图标高（女儿墙）';
@@ -230,7 +223,8 @@ export function calcEnvelope(F, set, opt = {}) {
       const cut = a * c - areaOf(Q) / 1e6; if (cut <= .05) return; const xs = [...new Set(Q.map(p => Math.round(p[0])))].filter(x => x > bx[0] + 20 && x < bx[2] - 20), ys = [...new Set(Q.map(p => Math.round(p[1])))].filter(y => y > bx[1] + 20 && y < bx[3] - 20);
       if (xs.length === 1 && ys.length === 1) for (const p of [xs[0] - bx[0], bx[2] - xs[0]]) for (const q of [ys[0] - bx[1], bx[3] - ys[0]]) if (near(p * q / 1e6, cut, .02)) { row('deck', nm + '，扣没有楼板的一角', m3(p), m3(q), -1, src); return; }
       row('deck', nm + '，扣没有楼板的部分（按板边线围的面积）', cut, null, -1, src); };
-    const ST = opt.slabs || [], fillA = slabs.reduce((t, o) => t + o.h.area / 1e6, 0);
+    const ST = wrong ? [] : opt.slabs || []; // 别的楼栋的板边线不能拿来用
+     Object.assign(deckN, { arcSlabs: slabs.length, strSlabs: ST.length }); const fillA = slabs.reduce((t, o) => t + o.h.area / 1e6, 0);
     if (ST.length) { for (const o of ST) plate(o.Q, `${o.name}${o.lv != null ? '，板顶标高 ' + o.lv.toFixed(3) : ''}`, `结构图 ${o.title}，板边线`); const A = ST.reduce((t, o) => t + areaOf(o.Q) / 1e6, 0);
       check.push({ what: '楼承板块数', a: `建筑图填充 ${slabs.length}`, b: `结构图板边线 ${ST.length}`, ok: slabs.length === ST.length });
       if (Math.abs(A - fillA) > .5) conflict('楼承板范围', `建筑图填充 ${fillA.toFixed(2)}㎡`, `结构图板边线 ${A.toFixed(2)}㎡`, A.toFixed(2) + '㎡', '有结构图时按楼板布置图的板边线：板铺过钢梁，建筑图填充只画到墙边', (A - fillA).toFixed(2) + '㎡'); }
@@ -349,16 +343,16 @@ if (q.box[1] < v.zero + 300) { // 泄爆墙从地面起，砖墙高度以下这�
     '门窗只扣砖墙顶以上的部分。门在砖墙顶以上不到 2.5㎡ 的不扣；其他门外板、内板按放得下的整块板宽扣，棉按洞口扣。', '窗：棉按洞口扣，内板按整块板宽扣，外板只扣被窗盖住八成以上的板，板的位置看图上排板线；图上没画排板线时，假设从每面墙左端起排。', '墙面收边按通长算，遇门窗洞不断开；门窗收边：窗算四边，门算两侧加顶边，门侧边从门底算起。', '雨棚收边按四边周长算。防火内隔墙按单面面积算。'];
   if (notes.some(n => /不扣板、不算收边/.test(n.name))) rules.push('门窗整个在砖墙高度以内的，只列面积，不扣板，也不算门窗收边。');
   { // ---- 屋面防火吊顶：防火墙顶到屋面的地方，沿墙做一条吊顶，两侧往上翻到屋面 ----
-    const W = [...ceil], note = PH.some(t => /防火(?:挑檐|吊顶)/.test(t.s)) || F.phr.some(t => /防火吊顶/.test(t.s)); if (note && W.length) { const up = given('ceilUp') ? +opt.ceilUp : .5, pur = (opt.purlins || []).find(p => near(p.span, spanY ? axH : axW, .02) && G.ay.every(y => p.axes.some(d => near(d, (y - G.A[1]) / 1000, .05)))) /* 一份结构图常放几栋：字母轴线位置要一根根对得上 */, strips = [];
+    const W = [...ceil], note = PH.some(t => /防火(?:挑檐|吊顶)/.test(t.s)) || F.phr.some(t => /防火吊顶/.test(t.s)); if (note && W.length) { const up = given('ceilUp') ? +opt.ceilUp : .5, pur = ST0.flatMap(s => s.purlins).find(p => near(p.span, spanY ? axH : axW, .02) && G.ay.filter((y, i) => /^[A-Z]$/.test(yl[i])).every(y => p.axes.some(d => near(d, (y - G.A[1]) / 1000, .05)))) /* 一份结构图常放几栋：字母轴线位置要一根根对得上 */, strips = [];
       const uniqL = new Map(); for (const q of W) { const k = q.hz + '|' + Math.round(q.pos / 300); (uniqL.get(k) || uniqL.set(k, []).get(k)).push(q); }
       const ax = (q) => { const S = q.hz ? G.ay.map(y => y - G.A[1]) : G.ax.map(x => x - G.A[0]); return S.reduce((a, b) => Math.abs(b - q.pos) < Math.abs(a - q.pos) ? b : a); };
       const G1 = [...uniqL.values()].map(A => ({ hz: A[0].hz, pos: A[0].pos, S: union(A.map(q => [q.a, q.b]), -1e9, 1e9) })), par = q => q.hz === spanY; // par：墙和檩条同方向
-      for (const q of G1.filter(par)) { const c0 = ax(q) / 1000, lo = pur?.off.filter(d => d <= c0 - 1.95).pop(), hi = pur?.off.find(d => d >= c0 + 1.95), ok = lo != null && hi != null, w1 = ok ? c0 - lo : 2, w2 = ok ? hi - c0 : 2; strips.push({ lo: c0 - w1, hi: c0 + w2 });
+      for (const q of G1.filter(par)) { const c0 = ax(q) / 1000, lo = pur?.off.filter(d => d <= c0 - 1.95).pop(), hi = pur?.off.find(d => d >= c0 + 1.95), ok = lo != null && hi != null, w1 = ok ? c0 - lo : 2, w2 = ok ? hi - c0 : 2; strips.push({ lo: c0 - w1, hi: c0 + w2 }); cross.purlinOk = ok;
         for (const [a, b] of q.S) { const L = m3(b - a), full = L > .98 * (spanY ? axW : axH), l = full ? run : L; row('fireCeil', `沿${(q.hz ? yl : xl)[(q.hz ? G.ay : G.ax).findIndex(v => near(v - (q.hz ? G.A[1] : G.A[0]), ax(q), 1))]}轴防火墙，两侧到檩条 ${w1.toFixed(2)}+${w2.toFixed(2)}，再加两边上翻各 ${up}m`, l, +(w1 + w2 + 2 * up).toFixed(3), 1, ok ? '结构图屋面檩条位置；详图两侧各不少于 2m' : '没有檩条图，按详图两侧各 2m'); }
         if (!ok) notes.push({ name: '防火吊顶宽度', v: '两侧各 2m', unit: '', src: '没放结构图或没读到屋面檩条，和檩条同方向的防火墙应该做到 2m 外第一根檩条，可能偏小' }); }
       for (const q of G1.filter(q => !par(q))) for (const [a0, b0] of q.S) { const D = spanY ? LY : LX, ext = (D - (spanY ? axH : axW)) / 2; let a = a0 / 1000, b = b0 / 1000; if (a < .5) a = -ext; if (b > D - 2 * ext - .5) b = D - ext; for (const s of strips) { if (a > s.lo && a < s.hi) a = s.hi; if (b > s.lo && b < s.hi) b = s.lo; }
         row('fireCeil', `沿${(q.hz ? yl : xl)[(q.hz ? G.ay : G.ax).reduce((m, v, i, A) => Math.abs(v - (q.hz ? G.A[1] : G.A[0]) - q.pos) < Math.abs(A[m] - (q.hz ? G.A[1] : G.A[0]) - q.pos) ? i : m, 0)]}轴防火墙，两侧各 2m，再加两边上翻各 ${up}m`, +(b - a).toFixed(3), 4 + 2 * up, 1, '详图两侧各 2m；和另一条吊顶相交处不重复算'); }
-      extra.push({ what: '防火吊顶两边上翻高度', v: `每边 ${up}m，已计入`, why: '详图画了两侧往上翻到屋面檩条，但没标高度，现在按 0.5m' }); mat.fireCeil = F.phr.find(t => /防火吊顶耐火极限/.test(t.s) && !/包覆/.test(t.s))?.s || ''; } }
+      cross.ceil = G1.filter(q => !par(q)).map(q => ({ ax: (q.hz ? yl : xl)[(q.hz ? G.ay : G.ax).findIndex(v => near(v - (q.hz ? G.A[1] : G.A[0]), ax(q), 1))], from: Math.min(...q.S.map(s => s[0])), to: Math.max(...q.S.map(s => s[1])) })); notes.push({ name: '防火吊顶两边上翻', v: up, unit: 'm', src: given('ceilUp') ? '手填' : '每边 0.5m，通用做法；图上标了高度就改成图上的' }); mat.fireCeil = '详图：防火墙与屋面交接处的防火吊顶'; } }
   // 缺参数的分项不出数，不拿别的图的数顶替
   const NEED = { brick: ['砖墙高度', 'outer wool inner tCorner'], eave: ['檐口标高', 'pipe outer wool inner back fire ladder pEnd tCorner'], slope: ['屋面坡度', 'gutter pipe sump ridgeCap outer wool inner back band fire ladder pCap pBase pEnd tTop tCorner'], ground: ['室外地坪标高', 'pipe bigCanPipe ladder'], outMod: ['外板板宽', 'outer'], inMod: ['内板板宽', 'inner'] }, lack = {};
   for (const [t, keys] of [['采光板尺寸和块数', 'skylight skyTrim'], ['排烟天窗尺寸和个数', 'smoke'], ['屋面雨水管根数', 'pipe sump'], ['卸货雨棚雨水管根数', 'bigCanPipe bigCanSump'], ['防火隔墙起算高度', 'fire']]) if (missing.includes(t)) for (const key of keys.split(' ')) (lack[key] ||= []).push(t);
@@ -366,11 +360,24 @@ if (q.box[1] < v.zero + 300) { // 泄爆墙从地面起，砖墙高度以下这�
   if (missing.includes('卸货雨棚檐口标高')) lack.bigCanPipe = [...(lack.bigCanPipe || []), '卸货雨棚檐口标高'];
   for (let i = rows.length - 1; i >= 0; i--) if (lack[rows[i].key]) rows.splice(i, 1);
   for (let i = conf.length - 1; i >= 0; i--) if (/NaN|Infinity|null/.test(Object.values(conf[i]).join())) conf.splice(i, 1);
+  // ---- 建筑图和结构图核对 ----
+  const A = { xl, yl, ax: G.ax, ay: G.ay, purlin: given('purlin') ? +opt.purlin : null, eave: P.eave, ...cross, ...deckN }, struct = ST0.length ? crossStruct(A, ST0) : { rows: [], same: false, none: true };
+  // ---- 包钢梁的防火板：详图画了才有这一项，勾选才计入 ----
+  const options = []; if (cross.wrap && cross.ceil.length) {
+    const more = F.phr.map(t => t.s.replace(/\s+/g, '').match(/梁高h\+(\d+)/)).find(Boolean), add = more ? +more[1] / 1000 : null, on = !!opt.beamWrap, R = [], bad = [];
+    if (add == null) bad.push('详图没写梁高加多少'); if (struct.none) bad.push('结构图（要用梁高）'); else if (!struct.wraps?.length) bad.push('防火墙旁边的屋面梁（结构图上没找到）');
+    if (!bad.length) for (const w of struct.wraps) { if (!w.seg?.length) { bad.push(`${w.ax}轴 ${w.nm} 的梁高（结构图上没读出来）`); continue; } for (const s of w.seg) R.push([`沿${w.ax}轴防火墙，${w.nm}，${s.s}`, s.L, +(s.h + add).toFixed(4), 1, `结构图刚架立面分段和梁高（变高的取平均）；详图包到梁高+${add * 1000}mm`]); }
+    const v = R.reduce((t, r) => t + r[1] * r[2], 0); if (bad.length) lack.beamWrap = bad; else if (on) for (const r of R) row('beamWrap', ...r);
+    options.push({ key: 'beamWrap', name: '包钢梁的防火板', unit: '㎡', on, v: bad.length ? null : v, rows: bad.length ? [] : R, bad, why: '图上画了包钢梁，包不包请按项目勾选。只算梁侧面那块板，梁底已经在防火吊顶的宽度里。横穿防火墙的梁，详图没画怎么包，没算' });
+    remark.beamWrap = bad.length ? '' : on ? '已勾选，计入' : `没勾选，不计入。图上量 ${v.toFixed(2)}㎡`; mat.beamWrap = '详图：包覆钢梁的防火吊顶'; }
   const loss = {}, sum = {}; for (const [k, , , , l] of ITEMS) { loss[k] = opt.loss?.[k] ?? l; sum[k] = 0; } for (const r of rows) sum[r.key] += r.v;
   const byLoss = new Map(); for (const [k, , name] of ITEMS) if (loss[k] !== 1) byLoss.set(loss[k], [...(byLoss.get(loss[k]) || []), name]);
   rules.push(`含损耗量 = 净量 × 损耗系数：${[...byLoss].map(([k, a]) => `${a.join('、')} ${k}`).join('；')}；其他分项不加损耗。系数是默认值，不是图上写的。`);
   const infer = [{ what: '窗扣外板的“八成”门槛', v: `${panels.all} 樘窗扣 ${panels.hit} 块板`, why: '图上没写，是从手算结果倒推的；等正式扣减原则核对。已按它计入外墙板' }].filter(() => panels.all);
   infer.push(...extra);
   if (guess.n) infer.push({ what: '窗扣外板：图上没有排板线', v: lay ? `${guess.n} 樘窗扣 ${guess.laid} 块板` : `${guess.n} 樘窗扣 ${guess.whole} 块板`, why: `现在${lay ? '假设外板从每面墙左端起排，窗盖住八成以上的板才扣' : '按每樘窗能放下的整块板宽扣'}。换另一种算法是 ${lay ? guess.whole : guess.laid} 块，外墙板净量${(lay ? guess.area < 0 : guess.area > 0) ? '多' : '少'} ${Math.abs(guess.area).toFixed(2)}㎡` });
-  return { name: set.name, rows, sum, loss, conf, notes, check, missing: [...new Set(missing)], lack, asks, remark, canLay: guess.n > 0, rules, mat, P, infer, panels, items: ITEMS };
+  if (struct.none) { infer.unshift({ what: '没放结构图', v: '只按建筑图算', why: '轴网、墙檩高度、檐口标高、楼板边线、屋面檩条和梁都没有核对，数量可能有偏差' }); for (const k of ['deck', 'deckEdge', 'fireCeil']) if (rows.some(r => r.key === k && r.n)) remark[k] = ['没有结构图，可能偏小', remark[k]].filter(Boolean).join('；'); }
+  else for (const r of struct.rows) if (r.res === '不一致' && r.what !== '楼承板') conflict(`建筑图和结构图：${r.what}`, r.a, r.b, '建筑图', r.why);
+  if (struct.wall?.length && !given('purlin')) ask('purlin', '墙檩高度 m（不填按图上外墙线）', struct.wall[0], '结构图构件表里墙面檩条的高度；填了，墙长和屋面按“轴线长 + 两边墙檩高度”算');
+  return { struct, options, name: set.name, rows, sum, loss, conf, notes, check, missing: [...new Set(missing)], lack, asks, remark, canLay: guess.n > 0, rules, mat, P, infer, panels, items: ITEMS.filter(i => !i[5] || rows.some(r => r.key === i[0]) || options.some(o => o.key === i[0])) };
 }
