@@ -2,13 +2,14 @@ import {collectEvidence,sharedAxes} from './evidence.js';
 import {checkLengths,coverageByClass,installCrane,expandAxes,addMeasuredOptions,applyReview,autoInclude,reviewGroups,ruleOptions,approvable} from './review.js';
 import { reconcile, moveColumn } from './node-ledger.js';
 import { measureCraneBeams } from './crane-beam.js';
-const RULES_VERSION = 'v77（2026-12-23）';
+const RULES_VERSION = 'v78（2026-12-23）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.6, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v78','2026-12-23','雨篷柱不再乱补：立面里只画了梁的雨篷刚架，先看它靠着的柱子端头有没有折断线（折断线表示那是主体柱的一截），有就是从主体柱上挑出来的，不另补柱，只提示；真漏了柱的，按同一栋里同类刚架的柱梁重量比例补，没有同类刚架就只提示、不补。柱：没写轴号的刚架立面，拿主刚架单独再定一次轴线；夹层平面轴号少的也参与核对，夹层以下那截柱不再和刚架柱各算一遍。檩条：同一根线上编号隔几跨重复写的，编号只管写着的那一跨，别的跨按本跨的“未注明的檩条均为××”。板件：门式支撑梁（MC、ZB）的连接板、端板、加劲板由 3% 改为 12%，图上量到的先扣掉（对过的手算稿都在 7%～20%）；其余比例不变，可在“计算口径”里改。'],
   ['v77','2026-12-23','补漏读，也去重复。柱：两行截面带“+”的十字柱，另一半 H 型钢按柱下段计入；“刚架柱+T…”“H+T…”加的那段量到柱顶；柱脚低于±0.000 的把低下去那截补上；“夹层钢柱/平台柱”认得出来，和刚架柱、平面柱不重复。梁：雨篷刚架（YPGJ）读得出来；图名下写“未注明钢梁均为××”的，没写编号的次梁按说明计；门式支撑梁平面、立面各画一次的只计一次。檩条：每跨写“未注明的檩条均为××”的按跨分；高频焊 H 型檩条（HT/LH/HF 开头）认得出来；一根引线打几道斜杠的，管打了斜杠的每一排；编号写在两排线中间的，按上下顺序一一对应，不再错排；同一位置重叠画两遍的线只算一遍；节点大样里的线、斜着画的线不再按“未注明”计入，只提示。材质：系杆、撑杆、隅撑构件表和详图写得不一样时先按构件表，并提示核对。明显写漏一个 0 的翼缘宽（如 H400X25X6X12）按同图别处改正并提示。'],
   ['v76','2026-12-23','两处小修正。雨篷檩条按“一跨一句说明”切跨时，一跨被附加轴线切成一窄一宽两段、说明写在窄的那段，也认作一跨，不再多算一跨。檩条分区表表头里的编号不会再拉引线，旁边经过的剖切线、长斜线不再当成它的引线去改别的檩条的编号。没编号的檩间撑杆在备注里按长度列出根数。'],
   ['v75','2026-12-23','对着淮安 15、17 号的手算稿查出来的问题，改成适用任何图纸的规则。补漏：屋面檩条图上没编号的雨篷檩条按“未注明雨蓬檩条均为…”算；几部楼梯共用一个剖面时每一部都算梯段、平台梁和梯柱，房中房的楼梯乘房中房座数；柱旁写的“+T…”算成焊在柱上的 T 型截面；柱脚图上有、刚架立面上没有的柱单独点名；吊车梁和柱之间的连接板、角钢撑、填板按节点详图逐块算；女儿墙柱的截面、根数、长度先找图上写的和画的；雨篷梁都配上斜拉杆；门柱、梯柱、梯段落地的预埋件按详图算。去重：立面和平面上画的同一根雨篷梁只算一次；方管柱、箱型柱的柱脚板不再算两遍；没画走道板的边柱不再猜一条；车挡有详图就按详图量。连接板：刚架梁节点图里叠在一起的端板、同翼缘加劲肋、斜加劲肋都量出来，檩托板、隅撑小板、悬挑雨篷的耳板和拉杆端头按详图逐块算，并从原来按比例估的量里扣掉，不重复加。吊车梁节点图标题写了“3t”“10t”的只用在对应吨位的吊车梁上，只写编号 01、02 的节点管其余吨位，没有对应节点的列出来不计。檩条分区表的搭接长度改为每跨两头分别加（“450 | 800”是左边一跨伸 450、右边一跨伸 800），端跨只加一头；分区表里的编号是表头，不再当成檩条。同一个编号图上写了两种截面时，把两种截面、各写在哪、各多少吨并排列在总重下面给您选，没选之前总重旁边写明会差多少。核对里新增几条成对检查：楼梯、加焊 T 型、雨篷梁和拉杆、雨篷檩条、吊车梁和连接板；哪张节点详图没读到会直接写出来。立面没画、按柱脚推算补的柱，核对里单独写明，不再算作“对上了”。'],
@@ -1749,7 +1750,7 @@ function markDuplicates() {
 const tplOf = () => ($('tpl')?.value || 'fine'); // 汇总分项口径：fine 细分（广州2手算）/ std 按截面（合肥手算）
 function rules() {
   const [bd, bl, bn] = $('bolt').value.split('/').map(Number); const [bpe, bpt] = $('bp').value.split('/').map(Number);
-  return { sdS: +$('sdS').value || 200, sdR: +$('sdR').value || 0, conn: $('conn').value === '1', base: $('base').value === '1', bd: bd || 24, bl: bl || 830, bn: bn || 4, bpe: bpe ?? 120, bpt: bpt || 20, pa: ($('pa')?.value || '20/15/15/3/15/40').split('/').map(Number), gut: ($('gut')?.value || '4/600').split('/').map(Number), da: ($('da')?.value || '8/2/200/16/100').split('/').map(Number), thk: $('thk') ? +$('thk').value || 0 : 14, tpl: tplOf(), incQ: false };
+  return { sdS: +$('sdS').value || 200, sdR: +$('sdR').value || 0, conn: $('conn').value === '1', base: $('base').value === '1', bd: bd || 24, bl: bl || 830, bn: bn || 4, bpe: bpe ?? 120, bpt: bpt || 20, pa: ($('pa')?.value || '20/15/15/3/15/40/4/12').split('/').map(Number), gut: ($('gut')?.value || '4/600').split('/').map(Number), da: ($('da')?.value || '8/2/200/16/100').split('/').map(Number), thk: $('thk') ? +$('thk').value || 0 : 14, tpl: tplOf(), incQ: false };
 }
 const plate = (name, cat, L, W, t, q) => ({ name, cat, L, W, t, q, kg: t * W * L * RHO / 1e9, m2: 2 * W * L / 1e6 });
 // 图上识别出了撑杆（套管）行：拉条附件比例按 1/10 计（结果按 S.rows 缓存）
@@ -1816,8 +1817,13 @@ function rawPartsFor(r, P = rules()) {
       if (ftOn) for (const x of [b, j]) x.rule = `柱脚详图只量了 ${ftN}/${cbN} 个柱脚，其余按固定尺寸估（推算）`;
       out.push(b, j); }
   }
+  // 门式支撑梁（柱间门式支撑的横梁，MC1、ZB1 这类）：两头都有端板、加劲板，柱边还常带角撑节点，板件比楼层次梁多得多。
+  //   8 栋手算稿算下来占主材 7%~20%（中位约 12%），以前按“其他 H 梁”3% 估，每一栋都偏少。图上已经量到的板先扣掉
+  const isGate = /门式支撑梁/.test(r.cat || '') && r.st !== 'info' && r.len && /^H2?$/.test(r.spec.kind), pGate = isFinite(P.pa[7]) && P.pa.length > 7 ? P.pa[7] : 12;
+  if (isGate && pGate > 0) { const have = out.reduce((a, p) => a + (p.stud || p.bolt ? 0 : p.kg * (p.q || 1)), 0), kg = calc(r).W * pGate / 100 - have;
+    if (kg > 1e-7) out.push({ name: '连接板/加劲肋', cat: '梁节点板', L: null, W: null, t: null, q: 1, kg, m2: kg / 94.2 * 2, ratio: pGate, rule: `门式支撑梁重量×${pGate}%${have > 0.05 ? `，已量到的板 ${have.toFixed(1)} kg 先扣掉` : ''}` }); }
   // 没有逐个节点规则的主构件：按深化清单经验比例估连接板、加劲肋、端板
-  if (!r.colBase && !r.brk && !r.latMeasured && r.st !== 'info' && r.len && /^(H|H2|CH|I|BOX|T)$/.test(r.spec.kind) && !out.some(p => !p.stud && !p.bolt)) {
+  if (!isGate && !r.colBase && !r.brk && !r.latMeasured && r.st !== 'info' && r.len && /^(H|H2|CH|I|BOX|T)$/.test(r.spec.kind) && !out.some(p => !p.stud && !p.bolt)) {
     const isCol = isColId(r.id) || /柱/.test(r.cat || '');
     const isRafter = !isCol && (r.frame || /钢架|刚架/.test(r.grp + '|' + (r.cat || '') + '|' + (r.tb?.name || '')) || !!d.hs); // 刚架立面里的梁（图名只写 GJ12 这种编号、等截面的）也是刚架梁
     const isBox = r.spec.kind === 'BOX';
@@ -2182,7 +2188,7 @@ function selfCheck() {
   { const L = ledger(); S.ledger = L; const c = s => L.idRows.filter(e => e.st.startsWith(s)).length;
     if (L.tplBad.length) out.push(['bad', `构件类型检查：图上提到但没有算到的有 ${L.tplBad.map(t => t.name).join('、')}，请核对。`]);
     out.push([L.bad.length ? 'bad' : 'ok', `完整性核对：构件表/图上共 ${L.idRows.length} 个编号，已计入 ${c('✓')} 个，推算待确认或只在重复/引用中出现 ${c('!')} 个，没算到 ${c('✗')} 个${L.bad.length ? '：' + L.bad.map(e => e.id + '（' + e.st.slice(2) + '）').join('、') : ''}。`]); }
-  for (const w of (S.xwarn || []).concat(R.warnings || []).filter(w => /不一致|冲突|对不上|没有计入|没找到|没采用|未识别|无法解析|按图签/.test(w))) out.push(['mid', w]);
+  for (const w of (S.xwarn || []).concat(R.warnings || []).filter(w => /不一致|冲突|对不上|没有计入|没找到|没采用|未识别|无法解析|按图签|没有另外补柱/.test(w))) out.push(['mid', w]);
   // 上层平面里的柱，下层平面同一位置没找到柱、也没有梁：支承关系没有依据，按落地计入了，出结果前提醒
   { const fr = S.rows.filter(r => r.colFree && r.inc && r.st !== 'dup');
     if (fr.length) out.push(['bad', `上层平面里有 ${fr.reduce((a, r) => a + r.n, 0)} 根柱在下层平面同一位置没找到柱、也没有梁穿过（${fr.slice(0, 6).map(r => `${r.grp} ${r.id}×${r.n}`).join('；')}），暂按落地（从柱底算起）计入，共 ${fmt(fr.reduce((a, r) => { const c = calc(r); return a + (isNaN(c.W) ? 0 : c.W); }, 0) / 1000, 2)} t（不含节点件），请核对是不是落在别的构件上`]); }
@@ -2499,7 +2505,7 @@ function renderSide(fillPass = false) {
   const bad = S.checks.filter(([lv]) => lv === 'bad');
   const pendHtml = (top.length || Wr) ? `<p class="mid"><b>按规则推算的量（已计入上面的总重）共 ${fmt((Wq + Wr) / 1000, 2)} t，按重量从大到小：</b></p>` +
     top.slice(0, 40).map(([r, w]) => `<p class="mid">! ${esc(r.grp)} · ${esc(r.id)} ${esc(r.specText)} × ${r.n}${r.len ? '，长 ' + r.len + 'mm' : ''}：${fmt(w / 1000, 2)} t。依据：${esc(r.remark || '按规则推算')}</p>`).join('') +
-    (Wr ? `<p class="mid">! 连接板/加劲肋（图上没有画，按主构件重量比例估）：${fmt(Wr / 1000, 2)} t。比例 ${P.pa.join('/')} %（门式刚架柱/箱形或框架柱/刚架梁/其他H梁/其他H柱/吊车柱/牛腿已按图量的吊车柱）。</p>` : '') +
+    (Wr ? `<p class="mid">! 连接板/加劲肋（图上没有画，按主构件重量比例估）：${fmt(Wr / 1000, 2)} t。比例 ${P.pa.join('/')} %（门式刚架柱/箱形或框架柱/刚架梁/其他H梁/其他H柱/吊车柱/牛腿已按图量的吊车柱/门式支撑梁）。</p>` : '') +
     (top.length > 40 ? `<p class="note">…另有 ${top.length - 40} 项，见清单中标“推算”的行，或 Excel“提醒”页。</p>` : '') : '<p class="ok">✓ 没有推算项，总重全部来自图上直接对应的构件。</p>';
   const missHtml = (S.ledger?.tplBad || []).map(t => `<p class="bad">✗ 构件类型「${esc(t.name)}」：图上提到 ${t.seen} 处（如“${esc(t.sample)}”），但清单里没有算到。</p>`).join('') +
     (S.ledger?.bad || []).map(e => `<p class="bad">✗ 编号 ${esc(e.id)}（${esc(e.spec)}${e.name ? ' ' + esc(e.name) : ''}）：${esc(e.st.slice(2))}，图上标注 ${e.n} 次。</p>`).join('') +
