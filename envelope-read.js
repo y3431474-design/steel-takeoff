@@ -38,8 +38,9 @@ export function flattenArch(db) {
             else { const P = []; for (const g of bp.edges || []) if (g.start && g.end) { P.push(at(M, g.start.x, g.start.y)); } if (P.length > 2) loops.push(P); } }
           if (!loops.length) break;
           const d = e.definitionLines?.length === 1 ? e.definitionLines[0] : null; let step = 0, org = null;
+          const mod = d && !(d.numberOfDashLengths > 0) ? Math.hypot(d.offset.x, d.offset.y) * Math.hypot(M[0], M[1]) : 0; // 排板线间距，横着竖着都算
           if (d && Math.abs(Math.cos(d.angle)) < 1e-3 && !(d.numberOfDashLengths > 0)) { step = Math.abs(d.offset.x) * Math.hypot(M[0], M[1]); org = at(M, d.base.x, d.base.y)[0]; }
-          const box = boxOf(loops.flat()); H.push({ ly, pat: String(e.patternName || '').replace(/,.*$/, ''), step, org, loops, box, area: areaOf(loops[0]) }); break; }
+          const box = boxOf(loops.flat()); H.push({ ly, mod, pat: String(e.patternName || '').replace(/,.*$/, ''), step, org, loops, box, area: areaOf(loops[0]) }); break; }
         case 'INSERT': {
           const b = B.get(e.name); if (!b) { skipped++; break; }
           const c = Math.cos(e.rotation || 0), s = Math.sin(e.rotation || 0), sx = e.xScale ?? 1, sy = e.yScale ?? 1;
@@ -82,7 +83,9 @@ export function readSheets(F) {
     for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const c of cell.get(key(t.x + i * 3000, t.y + j * 3000)) || []) { const d = Math.hypot(c.x - t.x, c.y - t.y); if (d < c.r * 1.3 && (!best || d < best.d)) best = { c, d }; }
     if (best) lab.set(Math.round(best.c.x / 20) + ',' + Math.round(best.c.y / 20), { s: t.s, x: best.c.x, y: best.c.y, r: best.c.r }); }
   const line = (ax, o) => { const G = [...lab.values()].sort((a, b) => a[o] - b[o] || a[ax] - b[ax]), rows = [];
-    for (const p of G) { let r = rows.find(r => Math.abs(r.at - p[o]) < 50 && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < 20000); if (!r) rows.push(r = { at: p[o], pts: [] }); r.pts.push(p); }
+    // 同一排轴号的坐标常差零点几毫米，先后次序会乱；一个轴号能把两截接上时要并成一排，不能各算各的
+    for (const p of G) { const hit = rows.filter(r => Math.abs(r.at - p[o]) < 50 && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < 20000), r = { at: hit[0]?.at ?? p[o], pts: [...hit.flatMap(r => r.pts), p] };
+      for (const h of hit) rows.splice(rows.indexOf(h), 1); rows.push(r); }
     return rows.filter(r => r.pts.length >= 3).map(r => { r.pts.sort((a, b) => a[ax] - b[ax]); r.lo = r.pts[0][ax]; r.hi = r.pts[r.pts.length - 1][ax]; return r; }); };
   const rows = line('x', 'y'), cols = line('y', 'x');
   const P = phrases(T); F.phr = P;

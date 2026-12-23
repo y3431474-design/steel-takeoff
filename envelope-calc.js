@@ -53,7 +53,7 @@ export function calcEnvelope(F, set, opt = {}) {
   m = find(/外贴\s*(\d{3,4})\s*高?.{0,3}色带/); P.band = m ? +m[1] / 1000 : 0; if (!m && given('band')) P.band = +opt.band || 0; notes.push({ name: '外贴色带高度', v: P.band, unit: 'm', src: m?.input || (given('band') ? '手工填写' : '图上没写色带，不算') }); if (!m) ask('band', '外贴色带高度 m（没有就空着）', null, '图上没写色带');
   m = find(/防火隔墙.{0,4}自\s*([\d.]+)\s*米/); const fireWall = find(/防火隔墙.{0,4}到(?:屋)?顶/), fireNote = m?.input || fireWall?.input; let fire0 = m ? +m[1] : null;
   if (fire0 == null && fireWall) { if (given('fire0')) { fire0 = +opt.fire0; notes.push({ name: '防火隔墙起算高度', v: fire0, unit: 'm', src: '手工填写' }); } else missing.push('防火隔墙起算高度'); ask('fire0', '防火隔墙从多高算起 m', null, '图上写了“防火隔墙到顶”，没写轻质隔墙从多高开始。整面都是的填 0'); }
-  const mat = { roof: line(/^(?!.*雨[篷棚蓬]).*屋面.{0,12}板布置|屋面板[:：]/), roofWool: line(/屋面保温/), outer: line(/^\d*\.?\s*外板板型/), band: line(/色带/), wool: line(/墙面.{0,4}保温/), inner: line(/^\d*\.?\s*内板/), back: line(/女儿墙背板/), gutter: line(/外?天沟[:：]/), doorCanTop: line(/门上.{0,4}雨[篷棚蓬]/), bigCan: line(/雨[篷棚蓬]屋面/), deck: line(/楼板\s*\.?$|组合楼板|楼承板/), pipe: line(/屋面檐口雨水管|雨水管[:：]/), fire: fireNote || '' };
+  const mat = { roof: line(/^(?!.*雨[篷棚蓬]).*屋面.{0,12}板布置|屋面板[:：]/), roofWool: line(/屋面保温/), outer: line(/^\d*\.?\s*外板板型/), band: line(/外贴.*色带/) || line(/色带/), wool: line(/墙面.{0,4}保温/), inner: line(/^\d*\.?\s*内板/), back: line(/女儿墙背板/), gutter: line(/外?天沟[:：]/), doorCanTop: line(/门上.{0,4}雨[篷棚蓬]/), bigCan: line(/雨[篷棚蓬]屋面/), deck: line(/楼板\s*\.?$|组合楼板|楼承板/), pipe: line(/屋面檐口雨水管|雨水管[:：]/), fire: fireNote || '' };
   mat.doorCanBot = mat.doorCanTop; for (const k in mat) mat[k] = mat[k].replace(/^\d+[.、]?\s*/, '');
 
   // ---- 平面：轴线和外墙线 ----
@@ -87,6 +87,10 @@ export function calcEnvelope(F, set, opt = {}) {
   const maxOf = k => { const a = LV.filter(l => l.k === k).map(l => l.val); return a.length ? Math.max(...a) : null; };
   par('eave', '檐口标高', maxOf('eave'), '立面图标高（檐口）'); par('ridge', '屋脊标高', maxOf('ridge'), '立面图标高（屋脊）');
   const neg = LV.map(l => l.val).filter(x => x < 0); par('ground', '室外地坪标高', neg.length ? Math.min(...neg) : null, '立面图标高');
+  // 室外地坪：各面墙看自己立面上的标高。k 墙、[a, b] 是立面上的左右范围；范围里标了就用，没标用这面墙上最高的那个负标高
+  const groundOf = (k, a, b) => { if (given('ground')) return P.ground; const v = walls[k].v, L = LV.filter(l => l.v === v && l.val < 0), q = a == null ? [] : L.filter(l => l.x > a && l.x < b); return q.length ? Math.min(...q.map(l => l.val)) : L.length ? Math.max(...L.map(l => l.val)) : P.ground; };
+  if (!given('ground') && new Set(LV.filter(l => l.val < 0).map(l => l.val)).size > 1) { const g = notes.find(n => n.k === 'ground'); g.name = '室外地坪标高（全图最低处）'; for (const k of ['b', 'r', 't', 'l']) if (walls[k].v) { const q = [...new Set(LV.filter(l => l.v === walls[k].v && l.val < 0).map(l => l.val))].sort((a, b) => b - a); if (q.length) notes.push({ name: `室外地坪标高，${walls[k].on}这一面`, v: q.join('；局部 '), unit: 'm', src: '立面图标高，雨水管和爬梯按所在位置的地坪算' }); } }
+  const extra = []; // 图上看得出、但要用户确认的加量
   const paras = [...new Set(LV.filter(l => l.k === 'para').map(l => l.val))].sort((a, b) => b - a); notes.push({ name: '女儿墙标高', v: paras.join('、'), unit: 'm', src: '立面图标高（女儿墙）' });
   { // 说明里没写坡度时，量立面图上从檐口斜到屋脊的屋面线
     const S = []; if (!slopeText && P.eave != null && P.ridge != null) for (const v of elev) { if (v.zero == null) continue; const lo = v.zero + 1000 * P.eave - 800, hi = v.zero + 1000 * P.ridge + 300;
@@ -135,14 +139,14 @@ export function calcEnvelope(F, set, opt = {}) {
   const eaveK = spanY ? ['b', 't'] : ['l', 'r'], pipes = (v, side, len) => { const w = plan(v), b = side === 'b' ? [w.l - 600, w.b - 1500, w.r + 600, w.b + 300] : side === 't' ? [w.l - 600, w.t - 300, w.r + 600, w.t + 1500] : side === 'l' ? [w.l - 1500, w.b - 600, w.l + 300, w.t + 600] : [w.r - 300, w.b - 600, w.r + 1500, w.t + 600]; return count(b); };
   const count = b => { const o = []; for (const c of F.C) if (inB(b, c.x, c.y) && c.r > 40 && c.r < 200 && /水|漏|沟|DRAIN|PIPE/i.test(c.ly) && !o.some(q => Math.hypot(q.x - c.x, q.y - c.y) < 60)) o.push(c); return o.length; };
   const ruleN = (s, n) => { if (!/双排/.test(s) || !/端跨.{0,8}单排/.test(s)) return null; const k = /隔一跨/.test(s) ? Math.floor((n - 1) / 2) + 1 : n; return (k - 2) * 2 + 2; };
-  const wr = line(/^(?!.*雨[篷棚蓬]).*雨水管.*双排/), cr = line(/雨[篷棚蓬]雨水管.*双排/), hPipe = P.eave - P.ground + .5;
+  const wr = line(/^(?!.*雨[篷棚蓬]).*雨水管.*双排/), cr = line(/雨[篷棚蓬]雨水管.*双排/), hPipeOf = k => P.eave - groundOf(k) + .5;
   const pipeAsk = roofV && !wr && eaveK.every(k => !pipes(roofV, k)); if (pipeAsk) { ask('pipeN', '屋面每侧檐口雨水管根数', null, '图上没画雨水管，也没写布置说明'); if (!given('pipeN')) missing.push('屋面雨水管根数'); }
-  if (roofV) for (const k of eaveK) { const n = (spanY ? R.ax : R.ay).length, r = pipeAsk && given('pipeN') ? +opt.pipeN : ruleN(wr, n), d = pipes(roofV, k); let u = r ?? d; if (r != null && d && r !== d) conflict(`雨水管（${walls[k].on}）`, `说明应为 ${r} 根`, `平面图画 ${d} 根`, r, '图上有布置说明，按说明', ((r - d) * hPipe).toFixed(2) + 'm'); if (pipeAsk) check.push({ what: `雨水管（${walls[k].on}）`, a: given('pipeN') ? `手工填 ${r}` : '没写布置说明', b: '平面没画', ok: given('pipeN') }); else check.push({ what: `雨水管（${walls[k].on}）`, a: r == null ? '没写布置说明' : `说明 ${r}`, b: `平面 ${d}`, ok: r === d });
-    row('gutter', walls[k].on, run, null, 1, lenSrc); row('pipe', walls[k].on, hPipe, null, u, '檐口到室外地坪再加 0.5m；' + rs); row('sump', walls[k].on, null, null, u, '每根 1 个'); }
+  if (roofV) for (const k of eaveK) { const n = (spanY ? R.ax : R.ay).length, r = pipeAsk && given('pipeN') ? +opt.pipeN : ruleN(wr, n), d = pipes(roofV, k); let u = r ?? d; if (r != null && d && r !== d) conflict(`雨水管（${walls[k].on}）`, `说明应为 ${r} 根`, `平面图画 ${d} 根`, r, '图上有布置说明，按说明', ((r - d) * hPipeOf(k)).toFixed(2) + 'm'); if (pipeAsk) check.push({ what: `雨水管（${walls[k].on}）`, a: given('pipeN') ? `手工填 ${r}` : '没写布置说明', b: '平面没画', ok: given('pipeN') }); else check.push({ what: `雨水管（${walls[k].on}）`, a: r == null ? '没写布置说明' : `说明 ${r}`, b: `平面 ${d}`, ok: r === d });
+    row('gutter', walls[k].on, run, null, 1, lenSrc); row('pipe', walls[k].on, hPipeOf(k), null, u, '檐口到室外地坪再加 0.5m；' + rs); row('sump', walls[k].on, null, null, u, '每根 1 个'); }
 
   // ---- 雨篷 ----
   const U = upper[0]; if (U) { const w = plan(U), b = [w.l - 40000, w.b - 40000, w.r + 40000, w.t + 40000], us = U.title;
-    const all = uniq([...segs(b, s => /雨[篷棚蓬]|CANOPY/i.test(s.ly) && (s.closed || s.P.length >= 4)).map(s => s.box), ...F.H.filter(h => h.step && near(h.step, 1000 * (P.outMod || 0), 2) && inB(b, h.box[0], h.box[1])).map(h => h.box)]).filter(x => x[2] - x[0] > 800 && x[3] - x[1] > 800);
+    const all = uniq([...segs(b, s => /雨[篷棚蓬]|CANOPY/i.test(s.ly) && (s.closed || s.P.length >= 4)).map(s => s.box), ...F.H.filter(h => h.mod && near(h.mod, 1000 * (P.outMod || 0), 2) && inB(b, h.box[0], h.box[1])).map(h => h.box)]).filter(x => x[2] - x[0] > 800 && x[3] - x[1] > 800);
     const can = all.map(x => { for (const [k, d, l, dist] of [['b', x[3] - x[1], x[2] - x[0], x[3] - w.b], ['t', x[3] - x[1], x[2] - x[0], x[1] - w.t], ['l', x[2] - x[0], x[3] - x[1], x[2] - w.l], ['r', x[2] - x[0], x[3] - x[1], x[0] - w.r]]) if (near(dist, 0, 300)) return { k, d, l, x }; return null; }).filter(Boolean);
     const grp = new Map(); for (const c of can.filter(c => c.d < 4000)) { // 立面上同一处雨篷画多宽
       const v = walls[c.k].v; if (v) { const rev = c.k === 't' || c.k === 'l', o = c.k === 'b' || c.k === 't' ? [c.x[0] - w.A[0], c.x[2] - w.A[0]] : [c.x[1] - w.A[1], c.x[3] - w.A[1]]; const e0 = rev ? v.x1 - o[1] : v.x0 + o[0], e1 = rev ? v.x1 - o[0] : v.x0 + o[1];
@@ -151,13 +155,30 @@ export function calcEnvelope(F, set, opt = {}) {
       const k = Math.round(c.l / 10) + 'x' + Math.round(c.d / 10); const q = grp.get(k) || { l: Math.round(c.l / 10) / 100, d: Math.round(c.d / 10) / 100, n: 0, at: new Set() }; q.n++; q.at.add(walls[c.k].on); grp.set(k, q); }
     for (const q of [...grp.values()].sort((a, b) => a.l - b.l)) { const at = [...q.at].join('、') + '外墙门上'; row('doorCanTop', at, q.l, q.d, q.n, us); row('doorCanBot', at, q.l, q.d, q.n, us); row('canTrim', at + '，周长', 2 * (q.l + q.d), null, q.n, us); row('canCeilTrim', at, q.l, null, q.n, us); }
     P.nCan = can.filter(c => c.d < 4000).length;
-    for (const c of can.filter(c => c.d >= 4000)) { const full = near(c.l, (c.k === 'l' || c.k === 'r' ? w.t - w.b : w.r - w.l), 500), l = full ? walls[c.k].L : m3(c.l), d = m3(c.d); // 雨篷自己的檐口标高
-      const e = [...new Set(LV.filter(q => q.k === 'eave' && q.val < P.eave - .3).map(q => q.val))], he = e.length ? Math.max(...e) : null; if (he == null) missing.push('卸货雨棚檐口标高');
-      row('bigCan', walls[c.k].on + '外', l, d, 1, us); row('canTrim', walls[c.k].on + '外卸货雨棚，周长', 2 * (l + d), null, 1, us); row('bigCanGutter', walls[c.k].on + '外', l, null, 1, us);
-      const x = c.x, bb = c.k === 'l' ? [x[0] - 1500, x[1] - 600, x[0] + 600, x[3] + 600] : c.k === 'r' ? [x[2] - 600, x[1] - 600, x[2] + 1500, x[3] + 600] : c.k === 'b' ? [x[0] - 600, x[1] - 1500, x[2] + 600, x[1] + 600] : [x[0] - 600, x[3] - 600, x[2] + 600, x[3] + 1500];
-      const nd = count(bb), noPipe = !cr && !nd; if (noPipe) { ask('canPipeN', '卸货雨棚雨水管根数', null, '图上没画，也没写布置说明'); if (!given('canPipeN')) missing.push('卸货雨棚雨水管根数'); }
-      const r = noPipe && given('canPipeN') ? +opt.canPipeN : ruleN(cr, (c.k === 'l' || c.k === 'r' ? w.ay : w.ax).length), u = r ?? nd; check.push({ what: '卸货雨棚雨水管', a: r == null ? '没写布置说明' : noPipe ? `手工填 ${r}` : `说明 ${r}`, b: noPipe ? '平面没画' : `平面 ${nd}`, ok: r === nd || (noPipe && r != null) }); if (r != null && nd && r !== nd) conflict('卸货雨棚雨水管', `说明应为 ${r}`, `平面画 ${nd}`, r, '图上有布置说明，按说明');
-      row('bigCanSump', walls[c.k].on + '外', null, null, u, us); if (he != null) row('bigCanPipe', walls[c.k].on + '外', he - P.ground + .5, null, u, '雨棚檐口到室外地坪再加 0.5m；' + us); }
+    for (const c of can.filter(c => c.d >= 4000)) { const hz = c.k === 'b' || c.k === 't', full = near(c.l, hz ? w.r - w.l : w.t - w.b, 500), ex = full ? walls[c.k].L - m3(c.l) : 0;
+      // 雨棚不一定是整块矩形：沿墙切成几段，每段量自己的进深
+      const poly = F.L.filter(s => s.closed && s.P.length > 4 && /雨[篷棚蓬]|CANOPY/i.test(s.ly) && s.box.every((q, i) => near(q, c.x[i], 60)))[0], o = hz ? 0 : 1, Q = poly ? poly.P : [[c.x[0], c.x[1]], [c.x[2], c.x[1]], [c.x[2], c.x[3]], [c.x[0], c.x[3]]];
+      const cut = [...new Set(Q.map(p => Math.round(p[o])))].sort((p, q) => p - q), S = [];
+      for (let i = 1; i < cut.length; i++) { const p = cut[i - 1], q = cut[i]; if (q - p < 50) continue; let t = 0; for (let j = 0; j < Q.length; j++) { const e = Q[j], f = Q[(j + 1) % Q.length]; if (Math.min(e[o], f[o]) < (p + q) / 2 && Math.max(e[o], f[o]) > (p + q) / 2) t = Math.max(t, ...[e, f].map(z => c.k === 'l' ? c.x[2] - z[0] : c.k === 'r' ? z[0] - c.x[0] : c.k === 'b' ? c.x[3] - z[1] : z[1] - c.x[1])); } if (t > 50) S.push({ p, q, d: t }); }
+      const v = walls[c.k].v, rev = c.k === 't' || c.k === 'l', A0 = w.A[o], use = [], tag = S.length > 1;
+      const nd = S.map(s => { const y = c.k === 'l' ? c.x[2] - s.d : c.k === 'r' ? c.x[0] + s.d : c.k === 'b' ? c.x[3] - s.d : c.x[1] + s.d; s.y = y; s.box = hz ? [s.p - 600, y - 600, s.q + 600, y + 600] : [y - 600, s.p - 600, y + 600, s.q + 600]; return s.n = count(s.box); }), n0 = nd.reduce((t, x) => t + x, 0);
+      const single = !cr && line(/雨[篷棚蓬]雨水管.*每跨单排/), noPipe = !cr && !single && !n0; if (noPipe) { ask('canPipeN', '卸货雨棚雨水管根数', null, '图上没画，也没写布置说明'); if (!given('canPipeN')) missing.push('卸货雨棚雨水管根数'); }
+      const ax = hz ? w.ax : w.ay; for (const s of S) s.r = single ? ax.filter(t => t > s.p - 300 && t < s.q + 300).length : null;
+      const r = noPipe && given('canPipeN') ? +opt.canPipeN : single ? S.reduce((t, s) => t + s.r, 0) : ruleN(cr, ax.length), u = r ?? n0;
+      check.push({ what: '卸货雨棚雨水管', a: r == null ? '没写布置说明' : noPipe ? `手工填 ${r}` : `说明 ${r}`, b: noPipe ? '平面没画' : `平面 ${n0}`, ok: r === n0 || (noPipe && r != null) }); if (r != null && n0 && r !== n0) conflict('卸货雨棚雨水管', `说明应为 ${r}`, `平面画 ${n0}`, r, '图上有布置说明，按说明');
+      if (S.length > 1 && noPipe && r != null) { // 人填的总根数：按每段占几根轴线分
+        const A = S.map(s => ax.filter(t => t > s.p - 300 && t < s.q + 300).length), T = A.reduce((t, x) => t + x, 0); let left = r; S.forEach((s, i) => { s.k = i === S.length - 1 ? left : Math.round(r * A[i] / T); left -= s.k; }); }
+      const eav = LV.filter(q => q.k === 'eave' && q.val < P.eave - .3).map(q => q.val), def = eav.length ? Math.max(...eav) : null; let per = 0; // 墙檩让墙面两头各外移一半，所以加长归第一段和最后一段
+      // 雨水管立在哪里：看旁边那面墙的立面图。只在墙根画了立管、雨棚外沿没画的，管子要沿雨棚底横着走回墙边，加一段进深
+      const sides = Object.entries(walls).filter(([k, q]) => q.v && q.v.zero != null && (k === 'b' || k === 't') !== hz).map(([k, q]) => { const r2 = k === 't' || k === 'l', first = c.k === 'l' || c.k === 'b', left = first !== r2, x0 = left ? q.v.wl : q.v.wr, z = q.v.zero, D = [];
+        for (const g of F.L) if (/水|漏|沟|管/.test(g.ly)) for (let i = 1; i < g.P.length; i++) { const [e, f] = [g.P[i - 1], g.P[i]]; if (Math.abs(e[0] - f[0]) < 2 && Math.abs(e[1] - f[1]) > 3000 && Math.min(e[1], f[1]) > z - 2500 && Math.max(e[1], f[1]) < z + 1000 * P.eave) { const t = left ? x0 - e[0] : e[0] - x0; if (t > 5 && t < 30000) D.push(t); } } return D; });
+      const back = d => sides.some(D => D.some(t => t < 600) && !D.some(t => Math.abs(t - d) < 700));
+      S.forEach((s, i) => { const l = m3(s.q - s.p) + ((i === 0) + (i === S.length - 1)) * ex / 2, d = m3(s.d), nm = walls[c.k].on + '外' + (tag ? `，第 ${i + 1} 段（进深 ${d}m）` : '');
+        const near1 = PH.filter(t => /檐口/.test(t.s) && num(t.s) != null && inB(hz ? [s.p, s.y - 4000, s.q, s.y + 4000] : [s.y - 4000, s.p, s.y + 4000, s.q], t.x, t.y)).map(t => num(t.s))[0], he = near1 ?? def; if (he == null) missing.push('卸货雨棚檐口标高');
+        const e0 = v ? (rev ? v.x1 - (s.q - A0) : v.x0 + (s.p - A0)) : null, e1 = v ? (rev ? v.x1 - (s.p - A0) : v.x0 + (s.q - A0)) : null, gr = v ? (tag ? groundOf(c.k, e0, e1) : groundOf(c.k)) : P.ground, k = S.length === 1 ? u : s.k ?? s.r ?? s.n;
+        row('bigCan', nm, l, d, 1, us); row('bigCanGutter', nm, l, null, 1, us); row('bigCanSump', nm, null, null, k, us); const run = tag && back(s.d) ? d : 0; if (run && k && he != null) extra.push({ what: '卸货雨棚雨水管的横管', v: `${k} 根各加 ${run}m，共 ${m3(1000 * run * k)}m，已计入`, why: `${nm}：旁边那面墙的立面图上，立管贴着墙，雨棚外沿没有立管，所以按从天沟横走回墙边算；横的那段图上没画出来，不对的话请减掉` }); if (he != null) row('bigCanPipe', nm, he - gr + .5 + run, null, k, `雨棚檐口 ${he} 到室外地坪 ${gr} 再加 0.5m${run ? `，再加横着走回墙边 ${run}m（侧面的立面图上立管贴着墙）` : ''}；` + us); per += 2 * l; });
+      const dd = S.map(s => m3(s.d)), gap = ex * (Math.max(...dd) - Math.min(...dd)); if (tag && gap > .005) conflict('卸货雨棚屋面板的墙檩加长', `两头各 ${m3(500 * ex)}m`, '各段进深不一样，图上没写加长归哪段', '按两头各一半', '墙檩让两头的墙面外移', `归别的段最多少 ${gap.toFixed(2)}㎡`);
+      per += m3(S[0].d + S[S.length - 1].d + S.slice(1).reduce((t, s, i) => t + Math.abs(s.d - S[i].d), 0)); row('canTrim', walls[c.k].on + '外卸货雨棚，周长', per, null, 1, us); }
     // ---- 楼承板：写了“组合楼板”的填充区 ----
     const wb = [w.l, w.b, w.r, w.t], fl = F.H.filter(h => h.area > 4e6 && h.area < .5 * (w.r - w.l) * (w.t - w.b) && h.box[0] >= wb[0] - 50 && h.box[2] <= wb[2] + 50 && h.box[1] >= wb[1] - 50 && h.box[3] <= wb[3] + 50);
     const T = F.phr.filter(t => inB(wb, t.x, t.y)); let i = 0; const slabs = [];
@@ -219,7 +240,7 @@ export function calcEnvelope(F, set, opt = {}) {
       const cd = box.filter(b => near(b[2] - b[0], W, 30)), cols = []; for (const b of cd) { const o = cols.find(o => near(o.x, b[0], 200)); if (o) { o.lo = Math.min(o.lo, b[1]); o.hi = Math.max(o.hi, b[3]); } else cols.push({ x: b[0], lo: b[1], hi: b[3] }); }
       let el = cols.filter(o => near(o.hi - o.lo, Hh, 60));
       // 双开门常按两扇分开画，找左右两根最外的竖线
-      if (!el.length) { const vs = upr.filter(l => near(l.hi - l.lo, Hh, 60)), pr = []; for (const p of vs) for (const q of vs) if (near(q.x - p.x, W, 60) && near(p.lo, q.lo, 30) && !pr.some(o => near(o.x, p.x, 200))) pr.push({ x: p.x, lo: p.lo, hi: p.hi }); el = pr; }
+      if (!el.length) { const vs = upr.filter(l => near(l.hi - l.lo, Hh, 60)), pr = []; for (const p of vs) for (const q of vs) if (near(q.x - p.x, W, 60) && near(p.lo, q.lo, 30) && !pr.some(o => near(o.x, p.x, 200))) pr.push({ x: p.x, lo: p.lo, hi: p.hi }); pr.sort((a, b) => a.x - b.x); for (const o of pr) if (!el.length || o.x > el[el.length - 1].x + W + 50) el.push(o); } // 挨着的两樘门，前一樘的右边线会和后一樘的边线凑成假的一对，不能重叠着数
       const sameSize = [...gp].filter(([d]) => size(d)[0] === W && size(d)[1] === Hh).reduce((s, [, x]) => s + x.length, 0);
       check.push({ what: `${c} ${w.name}`, a: `平面 ${n}${sameSize !== n ? `，同尺寸共 ${sameSize}` : ''}`, b: `立面 ${el.length}`, ok: el.length === sameSize }); if (el.length !== sameSize) conflict(`${c} 数量 ${w.name}`, `平面 ${n}`, `立面同尺寸 ${el.length}`, n, '按平面图');
       const sill = el.length ? (median(el.map(o => o.lo)) - v.zero) / 1000 : isWin(c) ? P.brick : 0, z0 = Math.round(sill * 100) / 100, h9 = Math.max(0, +(z0 + hm - Math.max(z0, P.brick)).toFixed(3)), ar = wm * h9, src = `一层平面图编号，${S}核对${!isWin(c) && z0 > .01 ? `；门底图上在 ${z0.toFixed(2)}m` : ''}`;
@@ -232,12 +253,12 @@ export function calcEnvelope(F, set, opt = {}) {
       else if (om) { row('outer', `扣 ${c} ${w.name}，${om} 块板宽`, +(om * P.outMod).toFixed(3), h9, -n, src); if (isWin(c)) conflict(`${c} 外板扣减 ${w.name}`, '立面图没有可用的排板线', '', `每樘扣 ${om} 块板宽`, '读不到排板线，按能放下的整块板宽扣'); } } }
   const dimSum = new Map(), dimTab = new Map(); for (const [c, t] of tot) { const k = (isWin(c) ? '窗' : c.replace(/[a-zA-Z]$/, '')) + ` ${t.wm}x${t.hm}`; dimSum.set(k, (dimSum.get(k) || 0) + t.n); }
   for (const [c, t] of tab) { const k = (isWin(c) ? '窗' : c.replace(/[a-zA-Z]$/, '')) + ` ${t.w / 1000}x${t.h / 1000}`; dimTab.set(k, (dimTab.get(k) || 0) + t.n); }
-  for (const [k, n] of dimSum) { const t = dimTab.get(k); check.push({ what: '外墙 ' + k, a: `平面 ${n}`, b: t == null ? '门窗表没有' : `门窗表 ${t}`, ok: t === n }); if (t != null && t !== n) conflict(k + ' 数量', `外墙平面 ${n}`, `门窗表 ${t}`, n, '门窗表可能含内墙门窗，按平面图'); }
+  for (const [k, n] of dimSum) { const t = dimTab.get(k); check.push({ what: '外墙 ' + k, a: `平面 ${n}`, b: t == null ? '门窗表没有' : `门窗表 ${t}`, ok: t === n }); if (t == null && dimTab.size) conflict(k + ' 数量', `外墙平面 ${n}`, '门窗表没有这个编号', n, '按平面图；看门窗表里有没有同尺寸、换了编号的门窗'); if (t != null && t !== n) conflict(k + ' 数量', `外墙平面 ${n}`, `门窗表 ${t}`, n, '门窗表可能含内墙门窗，按平面图'); }
 
   // ---- 爬梯：山墙立面上一格格的踏棍 ----
   for (const k of gab) { const v = walls[k].v, c = new Map(); for (const s of segs([v.wl, v.zero - 600, v.wr, v.y1])) { const l = s.box[2] - s.box[0]; if (l < 350 || l > 900 || s.box[3] - s.box[1] > 60) continue; const q = Math.round((s.box[0] + s.box[2]) / 100); (c.get(q) || c.set(q, new Set()).get(q)).add(Math.round(s.box[1] / 60)); }
     const b = [...c].sort((a, b) => b[1].size - a[1].size)[0]; if (!b || b[1].size < 12) continue; const x = b[0] * 50, d = Math.min(x - v.wl, v.wr - x) / 1000; const pv = paras.length ? (() => { let q = Math.min(...paras); for (const p of paras) if (F.L.some(s => s.P.some((e, i) => i && near(e[1], v.zero + 1000 * p, 15) && near(s.P[i - 1][1], v.zero + 1000 * p, 15) && Math.min(e[0], s.P[i - 1][0]) < x && Math.max(e[0], s.P[i - 1][0]) > x))) { q = p; break; } return q; })() : roofAt(d);
-    row('ladder', `${walls[k].on}，离檐口 ${d.toFixed(2)}m`, +(pv - P.ground + 2 + pv - roofAt(d)).toFixed(3), null, 1, '立面图；女儿墙顶到地坪，加顶上 1m、翻过去 1m 和女儿墙顶到屋面'); }
+    row('ladder', `${walls[k].on}，离檐口 ${d.toFixed(2)}m`, +(pv - groundOf(k) + 2 + pv - roofAt(d)).toFixed(3), null, 1, '立面图；女儿墙顶到地坪，加顶上 1m、翻过去 1m 和女儿墙顶到屋面'); }
   rows.push({ key: 'glassCan', where: '图上没有玻璃雨棚', a: null, b: null, n: 0, v: 0, src: '' });
 
   const rules = ['屋面板、屋面棉按水平投影算；屋面板扣气楼洞口和采光板，不扣排烟天窗（屋面做完再开洞）；屋面棉只扣气楼洞口。', '气楼只列洞口面积，气楼本体、气楼和天窗的泛水没有列。', '外墙板、墙面棉算到女儿墙顶，内板只算到屋面线，女儿墙内侧另算背板。',
@@ -253,6 +274,7 @@ export function calcEnvelope(F, set, opt = {}) {
   const byLoss = new Map(); for (const [k, , name] of ITEMS) if (loss[k] !== 1) byLoss.set(loss[k], [...(byLoss.get(loss[k]) || []), name]);
   rules.push(`含损耗量 = 净量 × 损耗系数：${[...byLoss].map(([k, a]) => `${a.join('、')} ${k}`).join('；')}；其他分项不加损耗。系数是默认值，不是图上写的。`);
   const infer = [{ what: '窗扣外板的“八成”门槛', v: `${panels.all} 樘窗扣 ${panels.hit} 块板`, why: '图上没写，是从手算结果倒推的；等正式扣减原则核对。已按它计入外墙板' }].filter(() => panels.all);
+  infer.push(...extra);
   if (guess.n) infer.push({ what: '窗扣外板：图上没有排板线', v: lay ? `${guess.n} 樘窗扣 ${guess.laid} 块板` : `${guess.n} 樘窗扣 ${guess.whole} 块板`, why: `现在${lay ? '假设外板从每面墙左端起排，窗盖住八成以上的板才扣' : '按每樘窗能放下的整块板宽扣'}。换另一种算法是 ${lay ? guess.whole : guess.laid} 块，外墙板净量${(lay ? guess.area < 0 : guess.area > 0) ? '多' : '少'} ${Math.abs(guess.area).toFixed(2)}㎡` });
   return { name: set.name, rows, sum, loss, conf, notes, check, missing: [...new Set(missing)], lack, asks, remark, canLay: guess.n > 0, rules, mat, P, infer, panels, items: ITEMS };
 }
