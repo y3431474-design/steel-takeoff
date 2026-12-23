@@ -589,8 +589,8 @@ function frameMembersOf(segs, labels, k = 1) {
       let lev = 0, weak = false;
       if (okR(hmin, hmax, 0.88, 1.12) || alts.some(a => okR(a, a, 0.9, 1.1))) lev = 2;
       else if (j === i + 2 && bW && okR(bW, bW, 0.88, 1.12)) { lev = 2; weak = true; }
-      else if (j === i + 1 && d >= 0.6 * hmin && d <= 1.5 * hmax) lev = 1;
-      else if (j === i + 2 && bW && d >= 0.6 * bW && d <= 1.5 * bW) { lev = 1; weak = true; } // 侧面画法、画的宽度和标注翼缘宽不一致（图面没跟着改）
+      else if (j === i + 1 && d >= 0.6 * hmin - 5 && d <= 1.5 * hmax + 5) lev = 1; // ±5：正好卡在 1.5 倍（200 宽画成 300）时，坐标零头会让同样的柱有的认、有的不认
+      else if (j === i + 2 && bW && d >= 0.6 * bW - 5 && d <= 1.5 * bW + 5) { lev = 1; weak = true; } // 侧面画法、画的宽度和标注翼缘宽不一致（图面没跟着改）
       if (!lev) continue;
       if (lb.vert && dist > nearV) { if (lev !== 2 || weak) continue; const wc = (g1.w0 + g2.w1) / 2, qq = g1.hs[0].q, y0 = Math.min(qq.a[1], qq.b[1]), y1 = Math.max(qq.a[1], qq.b[1]);
         if (labels.some(o => { if (o === lb || !o.vert || o.c[1] < y0 || o.c[1] > y1 || Math.abs(o.c[0] - wc) >= Math.abs(w0 - wc)) return false;
