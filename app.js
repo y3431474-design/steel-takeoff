@@ -2,13 +2,14 @@ import {collectEvidence,sharedAxes} from './evidence.js';
 import {checkLengths,coverageByClass,installCrane,expandAxes,addMeasuredOptions,applyReview,autoInclude,reviewGroups,ruleOptions,approvable} from './review.js';
 import { reconcile, moveColumn } from './node-ledger.js';
 import { measureCraneBeams } from './crane-beam.js';
-const RULES_VERSION = 'v76（2026-12-23）';
+const RULES_VERSION = 'v77（2026-12-23）';
 // 吊车附属件推算参数（图上没画时用；可按项目改）
 const CRANE_ACC = { walkKgM2: 33, wSingle: 0.6, wDouble: 0.9, railKgM: 10, stopKg: 120, };
 // 隅撑两端螺栓孔中心到角钢端头的余量（mm）：45° 估算的是两孔中心距，角钢下料还要加两头（GB 50017 端距 ≥2d0，M12~M16 孔取约 40）
 const YC_END = 40;
 const WALK_BEAM = '吊车走道梁（边梁、收边角钢）';
 const CHANGELOG = [
+  ['v77','2026-12-23','补漏读，也去重复。柱：两行截面带“+”的十字柱，另一半 H 型钢按柱下段计入；“刚架柱+T…”“H+T…”加的那段量到柱顶；柱脚低于±0.000 的把低下去那截补上；“夹层钢柱/平台柱”认得出来，和刚架柱、平面柱不重复。梁：雨篷刚架（YPGJ）读得出来；图名下写“未注明钢梁均为××”的，没写编号的次梁按说明计；门式支撑梁平面、立面各画一次的只计一次。檩条：每跨写“未注明的檩条均为××”的按跨分；高频焊 H 型檩条（HT/LH/HF 开头）认得出来；一根引线打几道斜杠的，管打了斜杠的每一排；编号写在两排线中间的，按上下顺序一一对应，不再错排；同一位置重叠画两遍的线只算一遍；节点大样里的线、斜着画的线不再按“未注明”计入，只提示。材质：系杆、撑杆、隅撑构件表和详图写得不一样时先按构件表，并提示核对。明显写漏一个 0 的翼缘宽（如 H400X25X6X12）按同图别处改正并提示。'],
   ['v76','2026-12-23','两处小修正。雨篷檩条按“一跨一句说明”切跨时，一跨被附加轴线切成一窄一宽两段、说明写在窄的那段，也认作一跨，不再多算一跨。檩条分区表表头里的编号不会再拉引线，旁边经过的剖切线、长斜线不再当成它的引线去改别的檩条的编号。没编号的檩间撑杆在备注里按长度列出根数。'],
   ['v75','2026-12-23','对着淮安 15、17 号的手算稿查出来的问题，改成适用任何图纸的规则。补漏：屋面檩条图上没编号的雨篷檩条按“未注明雨蓬檩条均为…”算；几部楼梯共用一个剖面时每一部都算梯段、平台梁和梯柱，房中房的楼梯乘房中房座数；柱旁写的“+T…”算成焊在柱上的 T 型截面；柱脚图上有、刚架立面上没有的柱单独点名；吊车梁和柱之间的连接板、角钢撑、填板按节点详图逐块算；女儿墙柱的截面、根数、长度先找图上写的和画的；雨篷梁都配上斜拉杆；门柱、梯柱、梯段落地的预埋件按详图算。去重：立面和平面上画的同一根雨篷梁只算一次；方管柱、箱型柱的柱脚板不再算两遍；没画走道板的边柱不再猜一条；车挡有详图就按详图量。连接板：刚架梁节点图里叠在一起的端板、同翼缘加劲肋、斜加劲肋都量出来，檩托板、隅撑小板、悬挑雨篷的耳板和拉杆端头按详图逐块算，并从原来按比例估的量里扣掉，不重复加。吊车梁节点图标题写了“3t”“10t”的只用在对应吨位的吊车梁上，只写编号 01、02 的节点管其余吨位，没有对应节点的列出来不计。檩条分区表的搭接长度改为每跨两头分别加（“450 | 800”是左边一跨伸 450、右边一跨伸 800），端跨只加一头；分区表里的编号是表头，不再当成檩条。同一个编号图上写了两种截面时，把两种截面、各写在哪、各多少吨并排列在总重下面给您选，没选之前总重旁边写明会差多少。核对里新增几条成对检查：楼梯、加焊 T 型、雨篷梁和拉杆、雨篷檩条、吊车梁和连接板；哪张节点详图没读到会直接写出来。立面没画、按柱脚推算补的柱，核对里单独写明，不再算作“对上了”。'],
   ['v74','2026-12-22','钢柱细分：三块板焊的叫 H型钢柱，热轧型钢叫热轧H型钢柱，T型柱、十字柱、格构柱各一类，方的柱子长边 400 以上、或壁厚 16 及以上算箱型柱，其余算方管柱；梁不按这个分，箱形截面的梁单列“箱型梁”。每行按图上写的定 Q235B/Q355B，图上没写的标“材质未注明”，不猜。一个文件里有几栋时自动分开算、分开出清单，最后相加；同一栋有重复或新旧两份图时会提示并请您选。新增“核对”页：把图纸重新数一遍和清单对，点一行就能看到图上位置；没写编号的构件可以点“补上”按旁边同类推算，不点不计。补漏规则：方管抗风柱、“仅适用于某轴”的刚架柱、写了“未注明钢柱均为”的柱、墙架柱布置图、按柱脚排列认座数、断开画成几块的檩条分区表、檩条按正下方自己的分区表定规格；刚架立面上用小三角标的屋面隅撑按标志数计、2# 和 3# 这种编号不同的楼梯各算各的；同一位置写了两遍的字只算一次；吊车梁在平面图里算过的，节点图和示意图里不再重复计；图上没画也没写的吊车走道板改回只列出、不默认计入。Excel 新增“汇总”（类别×材质）和“核对”两页，每块板写材质和依据，几栋合成一个文件。'],
@@ -77,7 +78,7 @@ const CHANGELOG = [
   ['v10', '2026-12-08', '推算出来的量单列“推算待确认”，默认不计入，勾选后才计入'],
 ];
 import { Dwg_File_Type, LibreDwg } from './lib/dist/libredwg-web.js';
-import { analyze, flatten, parseSpec, isIdText, canopyOutlines, KIND_NAME, RHO, PI } from './takeoff-core.js';
+import { analyze, flatten, parseSpec, sameSec, isIdText, canopyOutlines, KIND_NAME, RHO, PI } from './takeoff-core.js';
 import { flagEstimates, rowChecks, standardRows, standardCategory, compositionAlerts } from './takeoff-audit.js';
 import { fillFormulaValues } from './xlsx-values.js';
 import { drawingCoverage } from './coverage.js';
@@ -239,7 +240,7 @@ function runOne(db, quiet) {
   S.over.clear(); S.secPick = null;
   if (!S.layers) S.layers = S.R.memberLayers.slice();
   const L = S.R.levels;
-  if ($('lvBase').value === '') $('lvBase').value = L['基础顶'] ?? L['柱底'] ?? L['1F'] ?? 0;
+  if ($('lvBase').value === '') $('lvBase').value = L['基础顶'] ?? L['柱底'] ?? S.R.frameBase?.v ?? L['1F'] ?? 0;
   if ($('lvRoof').value === '' && (L['屋面'] ?? L['柱顶']) !== undefined) $('lvRoof').value = L['屋面'] ?? L['柱顶'];
   renderLayers(); build(); if (!quiet) { $('rerun').disabled = false; $('xlsx').disabled = false; }
 }
@@ -282,6 +283,11 @@ function perM(sp) {
   if ($('areaMode').value === 'theory' && sp.kind === 'H') { const d = sp.dims; s = (2 * d.h + 4 * d.b - 2 * d.tw) / 1000; }
   return { w: sp.wPerM, s };
 }
+// 两张平面图标的轴号范围完全错开（数字轴或字母轴任一个方向都没有重叠）
+function axesApart(a, b) { const V = S.R.viewAxes || {}, A = V[a], B = V[b]; if (!A || !B || a === b) return false;
+  const rng = (l, re, f) => { const v = l.map(x => String(x).trim()).filter(x => re.test(x)).map(f); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
+  const num = x => +x, let_ = x => [...x].reduce((s0, c) => s0 * 27 + c.charCodeAt(0) - 64, 0);
+  return [[/^\d{1,3}$/, num], [/^[A-Z]{1,2}$/, let_]].some(([re, f]) => { const p = rng(A, re, f), q = rng(B, re, f); return p && q && (p[1] < q[0] || q[1] < p[0]); }); }
 // 图名标高区间 → 柱长（mm）
 function levelSpan(T, id, pt, nm = '') {
   const g = T?.text, B = T?.bldg || '';
@@ -319,7 +325,8 @@ function levelSpan(T, id, pt, nm = '') {
     const spT = S.R.specFor(id, null)?.spec?.text;
     const top = nTop ? nTop.v : topOf(g); // 同一张视图里的同编号柱不算“下层”（几张同名“夹层钢梁布置图”各自是一块夹层时，图名查到的标高可能是别的视图的）
     const sameView = l => T && T.p && l.title.p && l.title.p[0] === T.p[0] && l.title.p[1] === T.p[1];
-    const lows = (S.R.pointLabels || []).filter(l => l.id === id && l.title && !sameView(l) && sameB(l) && VL[l.title.text] !== undefined && VL[l.title.text] < top).map(l => VL[l.title.text]);
+    // 下层平面要真的在这根柱下面：两张平面轴号范围不重叠（“夹层1”在 1~2 轴、“夹层3”在 10~12 轴）是两块不挨着的夹层；标高差不到 2 m 的是错层，不是上下两层——都不算下层
+    const lows = (S.R.pointLabels || []).filter(l => l.id === id && l.title && !sameView(l) && sameB(l) && VL[l.title.text] !== undefined && VL[l.title.text] < top - 2 && !axesApart(g, l.title.text)).map(l => VL[l.title.text]);
     // 同编号柱在柱平面图里（从柱底起）：本段从中间楼层开始（拼接处），下段在柱平面图里计
     const inColPlan = (S.R.pointLabels || []).some(l => l.id === id && sameB(l) && /柱/.test(l.title?.text || '') && /平面|布置/.test(l.title?.text || ''));
     const fl = floorLv.filter(v => v < top - 2);
@@ -335,7 +342,7 @@ function levelSpan(T, id, pt, nm = '') {
     if (of) { const t1 = nTop ? nTop.v : topOf(g), b1 = baseB ?? parseFloat($('lvBase').value); if (t1 !== undefined && (t1 - (isNaN(b1) ? 0 : b1)) * 1000 > (of.frameLenMax || of.frameLen) + 1000) of = null; }
     if (of) { const fsp = parseSpec(of.frameSpec), msp = S.R.specFor(id, null)?.spec;
       // 刚架详图这一轴的柱分上下段（下段方管/厚板 H、上段 H 型钢）：平面柱截面和其中一段相同 → 就是刚架柱的那一段，已在刚架里算过
-      const seg = msp && (of.allSpecs || []).find(t => { const q = parseSpec(t); return q && (q.text === msp.text || (Math.abs(q.wPerM - msp.wPerM) < 0.01 * msp.wPerM && q.kind === msp.kind)); });
+      const seg = msp && (of.allSpecs || []).find(t => { const q = parseSpec(t); return q && (q.text === msp.text || sameSec(q, msp)); });
       if (seg) return { len: of.frameLen, guess: true, sup: 'FD', onFrame: Object.assign({}, of, { seg }), frameDup: true, txt: `与刚架柱同一位置（${of.axis} 轴），刚架详图这根柱有一段就是 ${seg}` };
       const heavier = msp && fsp && msp.wPerM > fsp.wPerM;
       // 夹层平面写了这根柱到夹层梁顶的截面（和刚架详图这一轴柱的截面不同）：按图分段——柱底到本图梁顶按本图截面，以上按刚架详图的截面（刚架那根相应截短）
@@ -642,7 +649,7 @@ function build() {
     if (f.sameAs) { const u = R.frameDupIds?.[f.sameAs]; remark += `；平面图里标的 ${f.sameAs}（构件表：${u?.name || ''} ${u?.spec || ''}，${u?.n || ''} 处）就是这批外挑梁，按刚架立面计（立面写得更细：变截面段、个别榀改过的截面），平面图的 ${f.sameAs} 不重复计`; }
     remark += f.wallCol ? `；墙架柱布置图，图名写了 ${f.wallCol.join('、')} 轴，每根轴一套，共 ${f.n} 套` : f.n ? `；榀数取平面图中 ${f.frame} 出现 ${f.n} 次` : '；平面图里没找到榀数，按 1 榀，请核对';
     if (!f.brace && f.lev !== 2) remark += `；图上画的构件高约 ${f.depth}，和截面文字（高 ${H0}）对不上，请核对`;
-    const r = add(`F|${grp}|${f.frame}|${f.spec.text}|${f.len}|${f.vert ? 'v' : 'b'}${f.how === '十字柱' ? '|x' : ''}${f.crane ? '|c' : ''}${(R.corbUse && f.corCol) || f.onLat ? '|m' : ''}${f.outside ? '|o' + cat : ''}`, { grp, id: f.frame, tb: null, spec: f.spec, specText: f.spec.text, mat: '', len: f.len, st: sure && f.how !== '十字柱' ? 'ok' : 'q', inc: true, frame: true, craneCol: f.crane || undefined, corCol: (R.corbUse && f.corCol) || f.onLat || undefined, catFix: cat, remark, tbd: f.how === '十字柱' || undefined, tbdOff: f.how === '十字柱' ? '' : undefined });
+    const r = add(`F|${grp}|${f.frame}|${f.spec.text}|${f.len}|${f.vert ? 'v' : 'b'}${f.how === '十字柱' ? '|x' : f.cross ? '|xh' : ''}${f.crane ? '|c' : ''}${(R.corbUse && f.corCol) || f.onLat ? '|m' : ''}${f.outside ? '|o' + cat : ''}`, { grp, id: f.frame, tb: null, spec: f.spec, specText: f.spec.text, mat: '', len: f.len, st: sure && f.how !== '十字柱' ? 'ok' : 'q', inc: true, frame: true, craneCol: f.crane || undefined, corCol: (R.corbUse && f.corCol) || f.onLat || undefined, catFix: cat, tcol: f.cross ? 'X' : undefined, remark, tbd: f.how === '十字柱' || undefined, tbdOff: f.how === '十字柱' ? '' : undefined });
     if (f.sharedBearing || f.bearing) r.remark+='。'+(f.sharedBearing||f.bearing);
     (r.frameMembers??=[]).push(f);
     r.n += nF; if (f.lat) latRows(f, nF, r, grp); }
@@ -674,13 +681,13 @@ function build() {
     r.n += q.n || 1; }
   // 柱上另加的截面（柱旁竖写的“+T400x250x6x10”、十字柱的“+H500x250x8x14”）：加的这段单列，长度从柱底量到上方第一根横向构件的上皮（推算）；
   //   对上了刚架柱的，整根柱跟着归“T型柱 / 十字柱”（深化清单按整根柱分类）；十字柱写的主截面和刚架立面不一样时，下段按十字柱主截面计、上段按刚架立面
-  for (const a of (R.addOns || [])) {
+  for (const a of (R.addOns || []).flatMap(a0 => [a0, ...(a0.more || []).map(h => Object.assign({}, a0, { host: h, moreOf: true }))])) { // moreOf：图名并列几根轴线时其余轴线上的主柱，只改归类，不再加一份 T/H（件数由图名处数相乘）
     const grp = gname(a.title), cat = a.kind === 'T' ? 'T型柱' : '十字柱', nA = a.n || 1;
     const r = add(`ADD|${grp}|${a.text}|${a.len}`, { grp, id: a.kind === 'T' ? '柱上加T' : '十字柱加H', tb: null, spec: a.spec, specText: a.spec.text, mat: '', len: a.len, st: 'q', inc: true, catFix: '附加柱', tcol: a.kind,
       remark: `柱旁竖写“+${a.text}”：这段${a.how}，按图量 ${a.len}（推算）；${a.host ? `整根柱归“${cat}”` : '刚架立面里没对上这根柱'}` });
-    r.n += nA; r.pts.push(a.p);
+    if (!a.moreOf) { r.n += nA; r.pts.push(a.p); }
     if (a.host) {
-      const hk = `F|${gname(a.host.title)}|${a.host.frame}|${a.host.text}|${a.host.len}|v${a.host.how==='十字柱'?'|x':''}${a.host.crane?'|c':''}${a.host.onLat||(R.corbUse&&a.host.corCol)?'|m':''}`, hr = map.get(hk);
+      const hk = `F|${gname(a.host.title)}|${a.host.frame}|${a.host.text}|${a.host.len}|v${a.host.how==='十字柱'?'|x':a.host.cross?'|xh':''}${a.host.crane?'|c':''}${a.host.onLat||(R.corbUse&&a.host.corCol)?'|m':''}`, hr = map.get(hk);
       if (!hr || hr.n < nA) { r.remark += `；${a.host.frame} 刚架 ${a.host.grid} 轴的柱没找到可改归的数量，柱身仍在“钢柱”里`; continue; }
       // 同一根主柱改类时同时迁移其几何、轴位和份数，附加的 T/H 不再产生一套柱底。
       const transfer=target=>{
@@ -1159,6 +1166,10 @@ function build() {
         const hOf = r => { const d = r.spec.dims || {}; return d.h || d.H || (d.hs ? Math.max(...d.hs) : 0); }, colLike = r => /柱/.test(r.cat || defaultCat(r.id, r.tb, r.spec) || '') || /柱/.test(r.evalItem?.what || '');
         const cov = S.rows.find(r => r.inc && !r.frame && r.spec && r.len > 0 && colLike(r) && hOf(r) && Math.abs(hOf(r) - c.w) <= 0.06 * c.w + 10 && Math.abs(r.len - c.len) <= Math.max(300, 0.05 * c.len));
         if (cov) { c.cov = cov.id; continue; }
+        // 立面里用引线写着“夹层钢柱”的：夹层平面图里另有编号、已经算了
+        if (c.mezz && S.rows.some(r => r.inc && !r.frame && r.spec && r.len > 0 && colLike(r) && /夹层|平台/.test(r.grp || ''))) { c.cov = '夹层柱'; c.covWhy = '立面里写着“夹层钢柱”，夹层平面图里按编号已算，不重复算'; continue; }
+        // 雨篷刚架（YGJ）靠着主体搭：立面里没写截面、又比雨篷自己写了截面的柱高的那根，是主体刚架的柱，在主体刚架立面里算
+        if (/^YP?GJ/.test(nidK(fm.frame))) { const own = fps.filter(f => f.frame === fm.frame); if (own.length && c.len > Math.max(...own.map(f => f.len)) + 500) { c.cov = '主体刚架柱'; c.covWhy = '雨篷刚架立面里带出来的主体柱，在主体刚架立面里算，不重复算'; continue; } }
         // 平面图上只标了编号、量不出柱高、已列进“需要你评估”的柱，截面高和这里画的宽度一样：多半就是它，图形路量到的柱高写进那一项给你参考，不另列
         const ev = S.rows.find(r => r.evalItem && !r.inc && r.spec && colLike(r) && hOf(r) && Math.abs(hOf(r) - c.w) <= 0.06 * c.w + 10);
         if (ev) { c.cov = ev.id; c.covEval = true; const note = `；刚架立面「${fm.title}」里画了宽 ${c.w}、高 ${c.len} 的柱（× ${nF} 榀）、没写截面，多半就是它，柱高可参考`;
@@ -1343,13 +1354,18 @@ function build() {
       const pp = R.parapet || {}, F0 = R.evidenceInput?.F || []; let ps = []; try { ps = parapetSpec(F0.filter(f => f.kind === 'text' && f.text && f.p)); } catch (e) { ps = []; }
       let spec = ps[0]?.s || pp.spec || ''; const full = [...R.specMap.values()].map(v => v[0].spec?.text || '').find(t => spec && t.replace(/\s/g, '').toUpperCase().startsWith(spec.replace(/\s/g, '').toUpperCase()));
       if (full) spec = full; const sp0 = parseSpec(spec), dif = ps.length > 1 ? `；图上几处写得不一样：${ps.map(o => `${o.s} ${o.n} 处`).join('、')}，按写得${ps[0].n > ps[1].n ? '多' : '全'}的 ${ps[0].s} 算，请确认` : '', how = ps.length ? `截面是图上“女儿墙柱”旁写的 ${ps[0].s}${dif}` : pp.spec ? `截面取自“女儿墙柱（${pp.spec}）”` : '截面图上没写，暂按 HW200X200X8X12';
-      let posts = []; if (sp0?.dims?.b) try { posts = parapetPosts({ F: F0, dims: sp0.dims, frames: (R.frameParts || []).filter(f => f.vert && !f.brace && f.gx != null && f.geom?.length).map(f => ({ frame: f.frame, title: f.title, gx: f.gx, k: f.scale || 1, n: f.nAll || f.n || 0, y0: Math.min(...f.geom.flatMap(g => [g[1], g[3]])), y1: Math.max(...f.geom.flatMap(g => [g[1], g[3]])) })) }); } catch (e) { posts = []; }
+      // 山墙刚架立面里女儿墙柱自己写了截面、已经一根根按刚架立面量了的（截面相同、柱脚远高于刚架柱脚）：就是它们，只改类别，不再给建议值
+      const feetOf = new Map(); for (const f of R.frameParts || []) if (f.vert && !f.brace && f.geom?.length) { const y0 = Math.min(...f.geom.flatMap(g => [g[1], g[3]])), y1 = Math.max(...f.geom.flatMap(g => [g[1], g[3]])), o = feetOf.get(f.frame) || feetOf.set(f.frame, { y0, y1 }).get(f.frame); o.y0 = Math.min(o.y0, y0); o.y1 = Math.max(o.y1, y1); }
+      const isPost = f => { const o = feetOf.get(f.frame); return f.vert && f.geom?.length && o && Math.min(...f.geom.flatMap(g => [g[1], g[3]])) > o.y0 + 0.4 * (o.y1 - o.y0); };
+      const drawn = sp0?.wPerM ? S.rows.filter(r => r.frame && r.inc && r.frameMembers?.length && sameSec(r.spec, sp0) && r.frameMembers.every(isPost)) : [];
+      for (const r of drawn) { r.catFix = '女儿墙柱'; r.sumFix = '女儿墙柱'; r.remark = '女儿墙柱（柱脚在刚架柱顶附近，截面和图上“女儿墙柱”旁写的一样）：' + r.remark; }
+      let posts = []; if (drawn.length) posts = []; else if (sp0?.dims?.b) try { posts = parapetPosts({ F: F0, dims: sp0.dims, frames: (R.frameParts || []).filter(f => f.vert && !f.brace && f.gx != null && f.geom?.length).map(f => ({ frame: f.frame, title: f.title, gx: f.gx, k: f.scale || 1, n: f.nAll || f.n || 0, y0: Math.min(...f.geom.flatMap(g => [g[1], g[3]])), y1: Math.max(...f.geom.flatMap(g => [g[1], g[3]])) })) }); } catch (e) { posts = []; }
       posts = posts.filter(o => o.n > 0);
       // 山墙刚架立面里一截一截画出来的：根数、长度都按图
       if (posts.length) for (const o of posts) { const n = o.posts.length * o.n, L = Math.round(o.posts.reduce((a, p) => a + p.len, 0) / o.posts.length), ls = o.posts.map(p => p.len);
         S.rows.push({ key: `PARA|${o.title.text}|${o.frame}`, grp: gname(o.title), id: '女儿墙柱', tb: null, spec: sp0, specText: sp0.text, mat: '', len: L, n, pieces: [], pts: o.posts.map(p => [p.x, (p.y0 + p.y1) / 2]), colEnds: 0, beamEnds: 0, st: ps.length > 1 ? 'q' : 'ok', inc: true, cat: '女儿墙柱', catFix: '女儿墙柱', sumFix: '女儿墙柱',
           remark: `${o.frame} 立面里柱顶上面画着 ${o.posts.length} 截女儿墙柱${o.n > 1 ? `，这种刚架 ${o.n} 榀，共 ${n} 根` : ''}；长 ${Math.min(...ls)}~${Math.max(...ls)} mm 按图量，平均 ${L}；${how}` }); }
-      else { const top = pp.top, ct = R.levels['柱顶'] ?? R.levels['屋面']; const H = top && ct && top > ct ? Math.round((top - ct) * 1000) : 1500; const n = pp.perim || 0;
+      else if (!drawn.length) { const top = pp.top, ct = R.levels['柱顶'] ?? R.levels['屋面']; const H = top && ct && top > ct ? Math.round((top - ct) * 1000) : 1500; const n = pp.perim || 0;
         mk('M|女儿墙柱', '图中提到的构件（建议值，可改）', '女儿墙柱', spec || 'HW200X200X8X12', n, H, '女儿墙柱',
           `建议值：${how}；高度${top && ct ? `= 女儿墙顶标高 ${top} − 柱顶 ${ct}` : '图上没找到女儿墙顶标高，暂按 1500mm'}；根数按柱平面图周边一圈的柱数 ${n} 根（若只有部分外墙有女儿墙，请改根数）`); } }
     // 楼梯构件表里写“梯段”的编号（梯段 = 两侧各一根梯斜梁 + 踏步）：剖面上一个梯段只画了一侧的梯斜梁，按 2 根计，列为推算待确认
@@ -1715,6 +1731,16 @@ function markDuplicates() {
     if (u + (r.n || 0) > 1.2 * pn + 2) { const c = calc(r), o = over.get(r.grp) || over.set(r.grp, { n: 0, kg: 0, ids: new Set() }).get(r.grp); o.n += r.n; o.kg += isNaN(c.W) ? 0 : c.W; o.ids.add(`${r.id}（平面 ${pn} 根）`); r.remark = (r.remark ? r.remark + '；' : '') + `平面图同编号同规格只有 ${pn} 根，这张立面里的超出部分保留计入，请核对是否重复`; continue; }
     used.set(uk, u + (r.n || 0));
     r.inc = false; r.st = 'dup'; r.remark = '立面图/钢架详图中的同编号同规格构件，已在平面图中计入，不重复计'; S.elevDup += r.n; }
+  // 门式支撑的横梁（MC1 这类 H 型钢）：屋面结构平面图里画一次，柱间支撑布置图（图名没写“立面”，其实是立面）里又画一次，是同一根梁。
+  //   根数按平面图；平面图按轴线画、立面画到柱边时，长度取立面的净长。立面比平面多出来的不删，留着提示
+  { const brElev = g => /柱间支撑|柱间撑|柱撑/.test(g) && !/平面/.test(g), isH = r => /^(H|H2|BU)$/.test(r.spec?.kind || ''), kOf = r => r.id + '|' + (r.spec?.text || '');
+    const el = S.rows.filter(r => r.inc && !r.frame && !r._craneKeep && r.id !== '未注明' && !/（/.test(r.id) && isH(r) && brElev(r.grp) && r.len > 0 && !(r.elevLow && !floorIds.has(r.id)) && !/柱$/.test(r.cat || ''));
+    for (const k of new Set(el.map(kOf))) { const E = el.filter(r => kOf(r) === k), P = S.rows.filter(q => q.inc && !q.frame && q.len > 0 && kOf(q) === k && /平面|屋面/.test(q.grp) && isPlan(q.grp) && !brElev(q.grp)); if (!P.length) continue;
+      const sum = (a, f) => a.reduce((x, r) => x + f(r), 0), nE = sum(E, r => r.n), nP = sum(P, r => r.n), LE = sum(E, r => r.n * r.len) / nE, LP = sum(P, r => r.n * r.len) / nP;
+      if (nE > nP || Math.abs(LE - LP) > Math.max(1200, 0.1 * LP)) { if (nE > nP) (S.autoGuard ??= []).push(`${E[0].id}：柱间支撑图里 ${nE} 根、平面图里 ${nP} 根，对不上，两边都先计入，请核对有没有重复`); continue; }
+      const gE = [...new Set(E.map(r => r.grp))].join('、'), gP = [...new Set(P.map(r => r.grp))].join('、');
+      for (const r of E) { r.inc = false; r.st = 'dup'; r.remark = `和「${gP}」里的 ${r.id} 是同一根梁（平面、立面各画一次），根数按平面图计，这里不重复计`; S.elevDup += r.n; }
+      if (LE < LP - 50) for (const r of P) { r.remark = (r.remark ? r.remark + '；' : '') + `「${gE}」里也画了这根梁：平面按轴线量 ${r.len}，立面画到柱边、平均净长 ${Math.round(LE)}，长度按立面`; r.len = Math.round(r.len * LE / LP / 5) * 5; } } }
   for (const [g, o] of over) if (o.kg >= 1000) (S.autoGuard ??= []).push(`「${g}」里 ${[...o.ids].slice(0, 4).join('、')} 等 ${o.n} 根（${(o.kg / 1000).toFixed(1)} t）比平面图里同编号同规格的根数多出一截，平面图抵不了这么多，多出的部分保留计入（可能是平面漏标，也可能重复，请核对）`);
   for (const [g, o] of saved) if (o.kg >= 1000) (S.autoGuard ??= []).push(`「${g}」里 ${[...o.ids].slice(0, 4).join('、')} 等 ${o.n} 根（${(o.kg / 1000).toFixed(1)} t）按“平面图已算”的规则本该删掉，但平面图里找不到另一份同编号同规格的构件，删了就一根不剩，所以保留计入`);
 }
@@ -1961,7 +1987,7 @@ function sumCat0(r) {
   if (/花纹钢板|格栅板/.test(nm)) return (isStair(r) ? (stairOut(r) ? '室外钢梯' : '室内钢梯') + '-' : '') + '花纹钢板';
   if (isStair(r)) return stairOut(r) ? '室外钢梯' : '室内钢梯';
   const cc = (r.cat || '') + (r.catFix || ''), col = (isColId(id) || /柱/.test(cc)) && !/支撑|拉条|系杆|撑杆|隅撑/.test(cc); // “柱间支撑”不是柱
-  if (/女儿墙/.test(nm + g) && col) return '女儿墙柱';
+  if (/女儿墙/.test(nm + (/节点|连接|大样/.test(g) ? '' : g)) && col) return '女儿墙柱'; // 图名是“女儿墙柱与刚架柱连接节点”这类节点图的，旁边量到的刚架柱不算女儿墙柱
   if (/雨棚|雨蓬|雨篷/.test(g + nm)) { if (k === 'ROD' || k === 'PIPE' || /拉杆|系杆|撑杆|拉条/.test(nm)) return '雨棚拉杆、系杆'; if (/檩/.test(nm)) return '雨棚檩条'; return col ? '雨棚柱' : '雨棚梁'; }
   if (r.tcol === 'T') return 'T型柱'; if (r.tcol === 'X' || k === 'CROSS') return '十字柱';
   if (k === 'BOX') { if ((d.t || 0) >= 8 || /箱型|箱形/.test(nm + (r.specText || ''))) return col ? '箱型柱' : '钢梁'; return (q || 'Q355B') + (fine && col ? '方管柱' : '方管'); } // 焊接箱形 / 冷弯方矩管（门框、墙架等）
@@ -1996,8 +2022,13 @@ function sumCat0(r) {
 function assignMaterials() {
   const M = S.matInfo = buildMaterials({ R: S.R }), bySpec = new Map(); S.matOdd = new Map();
   for (const t of S.R.matTexts || []) { if (!t.sp) continue; const g = gradesIn(t.s)[0]; if (g) (bySpec.get(t.sp) || bySpec.set(t.sp, new Set()).get(t.sp)).add(M.full(g)); }
+  // 没写编号的拉条、撑杆、隅撑、系杆：规格是从构件表同类那一行取的（“檩间拉条 WLT L35x35x1.5 Q355B”），材质也按那一行；和详图旁边写的不一样时按构件表，并提醒
+  const famOf = s0 => /隅撑/.test(s0) ? 'yc' : /拉条|撑杆|套管/.test(s0) ? 'rod' : /系杆/.test(s0) ? 'xg' : /檩/.test(s0) ? 'lt' : '', nsp = s0 => String(s0 || '').replace(/\s/g, '').toUpperCase().replace(/[×*]/g, 'X').replace(/圆钢|MM/g, ''), tbSpec = new Map(); S.matClash = new Map();
+  for (const v of S.R.specMap?.values() || []) for (const x of v) { const g = gradesIn(x.mat)[0], f = famOf(x.name || ''); if (!g || !f || !x.spec) continue; const k = f + '|' + nsp(x.spec.text); (tbSpec.get(k) || tbSpec.set(k, new Set()).get(k)).add(M.full(g)); }
   for (const r of S.rows) { const std = standardCategory(sumCat(r)), gs = /^(?:CRANE|PLATR?|AW|STR)\|/.test(r.key || ''), own = gs ? null : gradesIn(r.anchorMat || r.mat)[0], tb = gradesIn(r.tb?.mat)[0], sp = gradesIn((r.specText || '') + ' ' + (r.frameMembers?.[0]?.text || ''))[0], bs = bySpec.get(r.spec?.text);
-    let g = '', src = ''; if (own) { g = own; src = r.anchorMat ? '锚栓说明里写的' : r.tb?.matCell ? '构件表同一行的材质栏' : '构件表或编号旁写的'; } else if (tb) { g = tb; src = r.tb.matCell ? '构件表同一行的材质栏' : '构件表写的'; } else if (sp) { g = sp; src = '截面文字后面写的'; } else if (bs?.size === 1) { g = [...bs][0]; src = '图上同一截面旁边写的'; }
+    let g = '', src = ''; if (own) { g = own; src = r.anchorMat ? '锚栓说明里写的' : r.tb?.matCell ? '构件表同一行的材质栏' : '构件表或编号旁写的'; } else if (tb) { g = tb; src = r.tb.matCell ? '构件表同一行的材质栏' : '构件表写的'; } else if (r.spec && tbSpec.get((famOf(r.id || '') || famOf(std)) + '|' + nsp(r.spec.text))?.size === 1) { g = [...tbSpec.get((famOf(r.id || '') || famOf(std)) + '|' + nsp(r.spec.text))][0]; src = '构件表里同类、同规格那一行的材质栏';
+      const kq = nsp(r.spec.text), o = [...(bs || []), ...(sp ? [M.full(sp)] : []), ...(S.R.matTexts || []).filter(t => { const q = nsp(t.s); return q.startsWith(kq) && !/^[\d.X]/.test(q.slice(kq.length)); }).flatMap(t => gradesIn(t.s).slice(0, 1).map(x => M.full(x)))].filter(x => x.slice(0, 4) !== g.slice(0, 4)); if (o.length) { src += `；详图旁边写的是 ${o[0]}，两处不一样，按构件表，请核对`; if (r.inc) S.matClash.set(`${(r.id || '').replace(/（无编号）/, '')} ${r.spec.text}`, [g, o[0]]); } }
+    else if (sp) { g = sp; src = '截面文字后面写的'; } else if (bs?.size === 1) { g = [...bs][0]; src = '图上同一截面旁边写的'; }
     else if (!/^建议值：规格图上没写/.test(r.remark || '')) { const n = M.byNote(std, r.grp); if (n) { g = n.g; src = n.src; } } // 连规格都是建议的，说明里的材质套不到它头上
     if (g) { const G = M.full(g), odd = !/^Q(?:195|215|235|275|345|355|390|420|460|500|550|690)/.test(G); r.matO = { g: G, src: src + (odd ? `；没有 ${G} 这个牌号，多半是写错了（如 Q355B 写成 Q335B），请核对` : '') }; if (odd) S.matOdd.set(G, (S.matOdd.get(G) || 0) + (r.inc ? 1 : 0)); } else { const u = usualGrade(std); r.matO = { g: NOMAT, src: (gs ? '这一行是推算的，图上没写材质' : '图上没写') + (u ? `；手算稿里这一类都用 ${u}，仅供参考` : '') }; } }
   // 同一个编号、同一个截面，在别的图上定得出材质：是同一种构件（如楼梯平面上的框架梁 GKL5020 和夹层平面上的那根）
@@ -2453,7 +2484,7 @@ function renderSide(fillPass = false) {
     if (add) { assignMaterials(); S._vfOn = true; try { renderTable(); return renderSide(true); } finally { S._vfOn = false; } } }
   renderVerify({ verify: S.verify, err: S.verifyErr, F: S.R.evidenceInput?.F, label: S.multi ? S.multi.list[S.multi.cur].label : '', notes: [], weight: r => { const w = calc(r).W; return isNaN(w) ? 0 : w; },
     onFill: (k, on) => { S.vfill ??= new Set(); if (on) S.vfill.add(k); else { S.vfill.delete(k); S.rows = S.rows.filter(r => r.vfill !== k); } renderTable(); renderSide(); draw(); } });
-  S.checks = selfCheck().concat(compositionAlerts(buckets), [...(S.matOdd || [])].filter(x => x[1]).map(([g, n]) => ['mid', `图上有 ${n} 行构件的材质写的是 ${g}，没有这个牌号，多半是写错了（如 Q355B 写成 Q335B），汇总里先照图上写的列，请核对`]));
+  S.checks = selfCheck().concat(compositionAlerts(buckets), [...(S.matOdd || [])].filter(x => x[1]).map(([g, n]) => ['mid', `图上有 ${n} 行构件的材质写的是 ${g}，没有这个牌号，多半是写错了（如 Q355B 写成 Q335B），汇总里先照图上写的列，请核对`]), [...(S.matClash || [])].map(([k, [a, b]]) => ['mid', `${k}：构件表写 ${a}，详图旁边写 ${b}，两处材质不一样，现按构件表 ${a}，请核对`]));
   const diffN=S.evidence.checks.filter(r=>!/^(数量相符|位置已配|跨数相符|已核下段高度)$/.test(r.state)).length;
   S.regression70={version:RULES_VERSION,kg:W,drawn:Wok,estimated:Wq+Wr,rules:ruleKg,pending:{...S.pending},classes:Object.fromEntries(buckets),byClass:S.classReview,alerts:diffN,studs,bolts};
   for(const [id,q] of S.evidence.conflicts)S.checks.unshift(['bad',id+' '+q+'。依据在导出的 Excel“尺寸依据”页。']);
@@ -2777,7 +2808,7 @@ function buildBook(X) {
     const fcm = (S.R.frameColMiss || []).flatMap(f => f.cols.map(c => ({ f, c, n: fc[nidK(f.frame)] || 0 }))).filter(o => o.n);
     s9.push([]); s9.push([`图形路数到、立面旁边没写截面的柱 ${fcm.length} 处（${fcm.reduce((a, o) => a + o.n, 0)} 根），其中别处没算到的（疑似漏柱）${fcm.filter(o => !o.c.cov).length} 处`]);
     s9.push(['刚架', '画的宽度(mm)', '柱高(mm)', '榀数', '推算截面', '处理']);
-    for (const o of fcm) s9.push([o.f.title, o.c.w, o.c.len, o.n, o.c.cov ? '' : o.c.ref || '', o.c.covEval ? `截面高和“需要你评估”里的 ${o.c.cov}（平面图只标编号、量不出柱高）一样，多半是它，柱高已写进那一项供参考` : o.c.cov ? `别的图里按编号 ${o.c.cov} 已算了同样尺寸的柱，应是同一根，不重复算` : o.c.ref ? '已列进“需要你评估”，确认后勾选计入' : '推不出截面，请看图补上']);
+    for (const o of fcm) s9.push([o.f.title, o.c.w, o.c.len, o.n, o.c.cov ? '' : o.c.ref || '', o.c.covWhy ? o.c.covWhy : o.c.covEval ? `截面高和“需要你评估”里的 ${o.c.cov}（平面图只标编号、量不出柱高）一样，多半是它，柱高已写进那一项供参考` : o.c.cov ? `别的图里按编号 ${o.c.cov} 已算了同样尺寸的柱，应是同一根，不重复算` : o.c.ref ? '已列进“需要你评估”，确认后勾选计入' : '推不出截面，请看图补上']);
     const ws9 = X.utils.aoa_to_sheet(s9); ws9['!cols'] = [24, 14, 14, 14, 10, 10, 40, 40].map(w => ({ wch: w })); X.utils.book_append_sheet(wb, ws9, '刚架截面复核'); }
   reviewSheets(X,wb);
   { const s6 = [['计算规则版本', RULES_VERSION], ['图纸文件', S.file || ''], ['说明', '同一张图纸、同一个规则版本、同样的参数，每次算出来结果完全一样。结果变了，一定是规则版本或参数变了，见下面的更新记录。'], [], ['本次参数'], ['长度口径', $('lenMode').selectedOptions[0].text], ['面积口径', $('areaMode').selectedOptions[0].text], ['推算项', '仅计已确认项，详见“需要你评估”'], [], ['版本', '日期', '更新内容（会影响结果）']];
