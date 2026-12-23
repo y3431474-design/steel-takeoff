@@ -2188,7 +2188,7 @@ function selfCheck() {
   { const L = ledger(); S.ledger = L; const c = s => L.idRows.filter(e => e.st.startsWith(s)).length;
     if (L.tplBad.length) out.push(['bad', `构件类型检查：图上提到但没有算到的有 ${L.tplBad.map(t => t.name).join('、')}，请核对。`]);
     out.push([L.bad.length ? 'bad' : 'ok', `完整性核对：构件表/图上共 ${L.idRows.length} 个编号，已计入 ${c('✓')} 个，推算待确认或只在重复/引用中出现 ${c('!')} 个，没算到 ${c('✗')} 个${L.bad.length ? '：' + L.bad.map(e => e.id + '（' + e.st.slice(2) + '）').join('、') : ''}。`]); }
-  for (const w of (S.xwarn || []).concat(R.warnings || []).filter(w => /不一致|冲突|对不上|没有计入|没找到|没采用|未识别|无法解析|按图签/.test(w))) out.push(['mid', w]);
+  for (const w of (S.xwarn || []).concat(R.warnings || []).filter(w => /不一致|冲突|对不上|没有计入|没找到|没采用|未识别|无法解析|按图签|没有另外补柱/.test(w))) out.push(['mid', w]);
   // 上层平面里的柱，下层平面同一位置没找到柱、也没有梁：支承关系没有依据，按落地计入了，出结果前提醒
   { const fr = S.rows.filter(r => r.colFree && r.inc && r.st !== 'dup');
     if (fr.length) out.push(['bad', `上层平面里有 ${fr.reduce((a, r) => a + r.n, 0)} 根柱在下层平面同一位置没找到柱、也没有梁穿过（${fr.slice(0, 6).map(r => `${r.grp} ${r.id}×${r.n}`).join('；')}），暂按落地（从柱底算起）计入，共 ${fmt(fr.reduce((a, r) => { const c = calc(r); return a + (isNaN(c.W) ? 0 : c.W); }, 0) / 1000, 2)} t（不含节点件），请核对是不是落在别的构件上`]); }
