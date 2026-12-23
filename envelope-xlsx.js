@@ -22,15 +22,15 @@ export function envelopeBook(X, R) {
   w2['!autofilter'] = { ref: `A1:J${last}` };
 
   // 第 1 页：汇总
-  const sum = [[`${R.name} 围护工程量汇总`], ['序号', '版块', '分项', '单位', '净量', '损耗系数', '含损耗量', '材质做法（图上说明）', '备注']];
+  const sum = [[`${R.name} 围护工程量汇总`], ['序号', '版块', '分项', '单位', '净量', '含损耗量', '材质做法（图上说明）', '备注']];
   R.items.forEach(([key, sec, name, unit], i) => {
     const n = i + 3, net = R.sum[key], k = R.loss[key], has = R.rows.some(r => r.key === key && r.n);
     const note = R.lack[key] ? '缺参数没算：' + R.lack[key].join('、') : has ? '' : '图上没找到，数量为 0';
-    sum.push([i + 1, sec, name, unit, formula(`SUMIF('${DETAIL}'!$C$2:$C$${last},C${n},'${DETAIL}'!$H$2:$H$${last})`, net), value(k, '0.000'), formula(`E${n}*F${n}`, net * k), R.mat[key] || '', note]);
+    sum.push([i + 1, sec, name, unit, formula(`SUMIF('${DETAIL}'!$C$2:$C$${last},C${n},'${DETAIL}'!$H$2:$H$${last})`, net), formula(k === 1 ? `E${n}` : `E${n}*${k}`, net * k), R.mat[key] || '', note]);
   });
   const w1 = X.utils.aoa_to_sheet(sum);
-  w1['!cols'] = widths([6, 18, 30, 6, 12, 10, 12, 80, 30]);
-  w1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }];
+  w1['!cols'] = widths([6, 18, 30, 6, 12, 12, 80, 30]);
+  w1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }];
 
   // 第 3 页：推算和冲突
   const none = [['没有']], q = [];

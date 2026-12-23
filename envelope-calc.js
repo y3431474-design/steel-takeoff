@@ -19,6 +19,18 @@ const num = s => { const m = String(s).match(/[±+\-]?\d+\.\d{3}/); return m ? p
 const union = (S, lo, hi) => { const a = S.map(([p, q]) => [Math.max(p, lo), Math.min(q, hi)]).filter(([p, q]) => q - p > 1).sort((x, y) => x[0] - y[0]), o = []; for (const s of a) { const l = o[o.length - 1]; if (l && s[0] <= l[1] + 5) l[1] = Math.max(l[1], s[1]); else o.push([...s]); } return o; };
 const minus = (S, D) => { let o = S.map(s => [...s]); for (const [a, b] of D) o = o.flatMap(([p, q]) => b <= p || a >= q ? [[p, q]] : [[p, Math.max(p, a)], [Math.min(q, b), q]].filter(([x, y]) => y - x > 1)); return o; };
 
+// 结构图“楼板布置图”里的混凝土板边线：楼承板以它为准（板要铺过钢梁，建筑图的填充只画到墙边）
+export function slabsOf(db) {
+  const F = flattenArch(db); readSheets(F);
+  const heads = F.phr.filter(t => /楼(承)?板布置图/.test(t.s) && t.s.length < 30), out = [];
+  for (const s of F.L) { if (!/板边/.test(s.ly) || !s.closed || s.P.length < 4) continue; const Q = s.P.slice(), z = Q[Q.length - 1]; if (Math.hypot(z[0] - Q[0][0], z[1] - Q[0][1]) < 1) Q.pop();
+    if (areaOf(Q) < 4e6) continue; const w = s.box[2] - s.box[0], cx = (s.box[0] + s.box[2]) / 2;
+    const t = heads.filter(t => t.y < s.box[1] && s.box[1] - t.y < w + 8000 && Math.abs(t.x - cx) < w / 2 + 6000).sort((a, b) => Math.hypot(a.x - cx, a.y - s.box[1]) - Math.hypot(b.x - cx, b.y - s.box[1]))[0]; if (!t) continue;
+    const lv = F.phr.filter(q => /板顶面?标高/.test(q.s) && num(q.s) != null && q.y < t.y && t.y - q.y < 3000 && Math.abs(q.x - t.x) < 6000).sort((a, b) => b.y - a.y)[0];
+    if (!out.some(o => o.name === t.s && Math.abs(areaOf(o.Q) - areaOf(Q)) < 1e4 && Math.abs(o.x - s.box[0]) < 10)) out.push({ Q, box: s.box, x: s.box[0], name: t.s.replace(/楼(承)?板布置图.*/, '').trim() || '楼板', lv: lv ? num(lv.s) : null, title: t.s }); }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+}
+
 export function sheetsOf(db) { const F = flattenArch(db); return { F, sets: readSheets(F) }; }
 
 export function calcEnvelope(F, set, opt = {}) {
@@ -131,9 +143,18 @@ export function calcEnvelope(F, set, opt = {}) {
     const T = F.phr.filter(t => inB(wb, t.x, t.y)); let i = 0; const slabs = [];
     for (const h of fl) { const s = T.filter(t => inside(h.loops[0], t.x + t.h, t.y + t.h / 2)).map(t => t.s); if (!s.some(x => /组合楼板|楼承板/.test(x))) continue; const lv = s.map(num).find(x => x != null); slabs.push({ h, lv }); }
     slabs.sort((a, b) => (a.lv ?? 0) - (b.lv ?? 0) || a.h.box[0] - b.h.box[0]);
-    for (const { h, lv } of slabs) { i++; const bx = h.box, a = m3(bx[2] - bx[0]), c = m3(bx[3] - bx[1]), nm = `夹层${i}${lv != null ? '，标高 ' + lv.toFixed(3) : ''}`; row('deck', nm, a, c, 1, us); row('deckEdge', nm + '，周长', 2 * (a + c), null, 1, us);
-      const cut = a * c - h.area / 1e6; if (cut > .05) { const Q = h.loops[0], xs = [...new Set(Q.map(p => Math.round(p[0])))].filter(x => x > bx[0] + 20 && x < bx[2] - 20), ys = [...new Set(Q.map(p => Math.round(p[1])))].filter(y => y > bx[1] + 20 && y < bx[3] - 20); let ok = false;
-        if (xs.length === 1 && ys.length === 1) for (const p of [xs[0] - bx[0], bx[2] - xs[0]]) for (const q of [ys[0] - bx[1], bx[3] - ys[0]]) if (!ok && near(p * q / 1e6, cut, .02)) { row('deck', nm + '，扣没有楼板的一角', m3(p), m3(q), -1, us); ok = true; } if (!ok) row('deck', nm + '，扣没有楼板的部分（按填充面积）', cut, null, -1, us); }
+    // 一块板：外接矩形，再扣没有板的角
+    const plate = (Q, nm, src) => { const bx = boxOf(Q), a = m3(bx[2] - bx[0]), c = m3(bx[3] - bx[1]); row('deck', nm, a, c, 1, src); row('deckEdge', nm + '，周长', 2 * (a + c), null, 1, src);
+      const cut = a * c - areaOf(Q) / 1e6; if (cut <= .05) return; const xs = [...new Set(Q.map(p => Math.round(p[0])))].filter(x => x > bx[0] + 20 && x < bx[2] - 20), ys = [...new Set(Q.map(p => Math.round(p[1])))].filter(y => y > bx[1] + 20 && y < bx[3] - 20);
+      if (xs.length === 1 && ys.length === 1) for (const p of [xs[0] - bx[0], bx[2] - xs[0]]) for (const q of [ys[0] - bx[1], bx[3] - ys[0]]) if (near(p * q / 1e6, cut, .02)) { row('deck', nm + '，扣没有楼板的一角', m3(p), m3(q), -1, src); return; }
+      row('deck', nm + '，扣没有楼板的部分（按板边线围的面积）', cut, null, -1, src); };
+    const ST = opt.slabs || [], fillA = slabs.reduce((t, o) => t + o.h.area / 1e6, 0);
+    if (ST.length) { for (const o of ST) plate(o.Q, `${o.name}${o.lv != null ? '，板顶标高 ' + o.lv.toFixed(3) : ''}`, `结构图 ${o.title}，板边线`); const A = ST.reduce((t, o) => t + areaOf(o.Q) / 1e6, 0);
+      check.push({ what: '楼承板块数', a: `建筑图填充 ${slabs.length}`, b: `结构图板边线 ${ST.length}`, ok: slabs.length === ST.length });
+      if (Math.abs(A - fillA) > .5) conflict('楼承板范围', `建筑图填充 ${fillA.toFixed(2)}㎡`, `结构图板边线 ${A.toFixed(2)}㎡`, A.toFixed(2) + '㎡', '有结构图时按楼板布置图的板边线：板铺过钢梁，建筑图填充只画到墙边', (A - fillA).toFixed(2) + '㎡'); }
+    else if (slabs.length) notes.push({ name: '楼承板范围', v: '按建筑图填充', unit: '', src: '没有放结构图。填充一般只画到墙边，板实际要铺过钢梁，放进结构图后会按楼板布置图的板边线算' });
+    for (const { h, lv } of slabs) { i++; const same = [...ST].sort((p, q) => Math.abs(areaOf(p.Q) - h.area) - Math.abs(areaOf(q.Q) - h.area))[0]; // 板名跟着结构图走，免得两边编号对不上
+      const nm = same ? same.name : `夹层${i}${lv != null ? '，标高 ' + lv.toFixed(3) : ''}`; if (!ST.length) plate(h.loops[0], nm, us);
       for (const k of ['b', 'r', 't', 'l']) { const E = []; const Q = h.loops[0]; for (let j = 0; j < Q.length; j++) { const p = Q[j], q = Q[(j + 1) % Q.length], hz = Math.abs(p[1] - q[1]) < 2, vt = Math.abs(p[0] - q[0]) < 2; if ((k === 'b' || k === 't') && hz && near(p[1], w[k], 700)) E.push([Math.min(p[0], q[0]), Math.max(p[0], q[0])]); if ((k === 'l' || k === 'r') && vt && near(p[0], w[k], 700)) E.push([Math.min(p[1], q[1]), Math.max(p[1], q[1])]); }
         const l = m3(union(E, -Infinity, Infinity).reduce((s, [p, q]) => s + q - p, 0)); if (l > .1) (walls[k].slab ||= []).push([nm, l]); } }
     if (!slabs.length) notes.push({ name: '楼承板', v: '没有', unit: '', src: us + ' 没找到写“组合楼板”的区域' });
@@ -197,7 +218,7 @@ export function calcEnvelope(F, set, opt = {}) {
   rows.push({ key: 'glassCan', where: '图上没有玻璃雨棚', a: null, b: null, n: 0, v: 0, src: '' });
 
   const rules = ['屋面板、屋面棉按水平投影算；屋面板扣气楼洞口和采光板，不扣排烟天窗（屋面做完再开洞）；屋面棉只扣气楼洞口。', '气楼只列洞口面积，气楼本体、气楼和天窗的泛水没有列。', '外墙板、墙面棉算到女儿墙顶，内板只算到屋面线，女儿墙内侧另算背板。',
-    '门窗只扣砖墙顶以上的部分。门在砖墙顶以上不到 2.5㎡ 的不扣；其他门外板、内板按放得下的整块板宽扣，棉按洞口扣。', '窗：棉按洞口扣，内板按整块板宽扣，外板只扣图上排板线里被窗盖住八成以上的板。', '墙面收边按通长算，遇门窗洞不断开；门窗收边：窗算四边，门算两侧加顶边，门侧边从门底算起。', '雨棚收边按四边周长算。防火内隔墙按单面面积算。', '损耗系数是可以改的默认值，不是图上写的。'];
+    '门窗只扣砖墙顶以上的部分。门在砖墙顶以上不到 2.5㎡ 的不扣；其他门外板、内板按放得下的整块板宽扣，棉按洞口扣。', '窗：棉按洞口扣，内板按整块板宽扣，外板只扣图上排板线里被窗盖住八成以上的板。', '墙面收边按通长算，遇门窗洞不断开；门窗收边：窗算四边，门算两侧加顶边，门侧边从门底算起。', '雨棚收边按四边周长算。防火内隔墙按单面面积算。'];
   // 缺参数的分项不出数，不拿别的图的数顶替
   const NEED = { brick: ['砖墙高度', 'outer wool inner tCorner'], eave: ['檐口标高', 'pipe outer wool inner back fire ladder pEnd tCorner'], slope: ['屋面坡度', 'gutter pipe sump ridgeCap outer wool inner back band fire ladder pCap pBase pEnd tTop tCorner'], ground: ['室外地坪标高', 'pipe bigCanPipe ladder'], outMod: ['外板板宽', 'outer'], inMod: ['内板板宽', 'inner'] }, lack = {};
   for (const k in NEED) if (P[k] == null) for (const key of NEED[k][1].split(' ')) (lack[key] ||= []).push(NEED[k][0]);
@@ -205,6 +226,8 @@ export function calcEnvelope(F, set, opt = {}) {
   for (let i = rows.length - 1; i >= 0; i--) if (lack[rows[i].key]) rows.splice(i, 1);
   for (let i = conf.length - 1; i >= 0; i--) if (/NaN|Infinity|null/.test(Object.values(conf[i]).join())) conf.splice(i, 1);
   const loss = {}, sum = {}; for (const [k, , , , l] of ITEMS) { loss[k] = opt.loss?.[k] ?? l; sum[k] = 0; } for (const r of rows) sum[r.key] += r.v;
+  const byLoss = new Map(); for (const [k, , name] of ITEMS) if (loss[k] !== 1) byLoss.set(loss[k], [...(byLoss.get(loss[k]) || []), name]);
+  rules.push(`含损耗量 = 净量 × 损耗系数：${[...byLoss].map(([k, a]) => `${a.join('、')} ${k}`).join('；')}；其他分项不加损耗。系数是默认值，不是图上写的。`);
   const infer = [{ what: '窗扣外板的“八成”门槛', v: `${panels.all} 樘窗扣 ${panels.hit} 块板`, why: '图上没写，是从手算结果倒推的；等正式扣减原则核对。已按它计入外墙板' }].filter(() => panels.all);
   return { name: set.name, rows, sum, loss, conf, notes, check, missing: [...new Set(missing)], lack, rules, mat, P, infer, panels, items: ITEMS };
 }
