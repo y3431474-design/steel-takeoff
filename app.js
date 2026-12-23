@@ -649,7 +649,7 @@ function build() {
     if (f.sameAs) { const u = R.frameDupIds?.[f.sameAs]; remark += `；平面图里标的 ${f.sameAs}（构件表：${u?.name || ''} ${u?.spec || ''}，${u?.n || ''} 处）就是这批外挑梁，按刚架立面计（立面写得更细：变截面段、个别榀改过的截面），平面图的 ${f.sameAs} 不重复计`; }
     remark += f.wallCol ? `；墙架柱布置图，图名写了 ${f.wallCol.join('、')} 轴，每根轴一套，共 ${f.n} 套` : f.n ? `；榀数取平面图中 ${f.frame} 出现 ${f.n} 次` : '；平面图里没找到榀数，按 1 榀，请核对';
     if (!f.brace && f.lev !== 2) remark += `；图上画的构件高约 ${f.depth}，和截面文字（高 ${H0}）对不上，请核对`;
-    const r = add(`F|${grp}|${f.frame}|${f.spec.text}|${f.len}|${f.vert ? 'v' : 'b'}${f.how === '十字柱' ? '|x' : ''}${f.crane ? '|c' : ''}${(R.corbUse && f.corCol) || f.onLat ? '|m' : ''}${f.outside ? '|o' + cat : ''}`, { grp, id: f.frame, tb: null, spec: f.spec, specText: f.spec.text, mat: '', len: f.len, st: sure && f.how !== '十字柱' ? 'ok' : 'q', inc: true, frame: true, craneCol: f.crane || undefined, corCol: (R.corbUse && f.corCol) || f.onLat || undefined, catFix: cat, remark, tbd: f.how === '十字柱' || undefined, tbdOff: f.how === '十字柱' ? '' : undefined });
+    const r = add(`F|${grp}|${f.frame}|${f.spec.text}|${f.len}|${f.vert ? 'v' : 'b'}${f.how === '十字柱' ? '|x' : f.cross ? '|xh' : ''}${f.crane ? '|c' : ''}${(R.corbUse && f.corCol) || f.onLat ? '|m' : ''}${f.outside ? '|o' + cat : ''}`, { grp, id: f.frame, tb: null, spec: f.spec, specText: f.spec.text, mat: '', len: f.len, st: sure && f.how !== '十字柱' ? 'ok' : 'q', inc: true, frame: true, craneCol: f.crane || undefined, corCol: (R.corbUse && f.corCol) || f.onLat || undefined, catFix: cat, tcol: f.cross ? 'X' : undefined, remark, tbd: f.how === '十字柱' || undefined, tbdOff: f.how === '十字柱' ? '' : undefined });
     if (f.sharedBearing || f.bearing) r.remark+='。'+(f.sharedBearing||f.bearing);
     (r.frameMembers??=[]).push(f);
     r.n += nF; if (f.lat) latRows(f, nF, r, grp); }
@@ -687,7 +687,7 @@ function build() {
       remark: `柱旁竖写“+${a.text}”：这段${a.how}，按图量 ${a.len}（推算）；${a.host ? `整根柱归“${cat}”` : '刚架立面里没对上这根柱'}` });
     if (!a.moreOf) { r.n += nA; r.pts.push(a.p); }
     if (a.host) {
-      const hk = `F|${gname(a.host.title)}|${a.host.frame}|${a.host.text}|${a.host.len}|v${a.host.how==='十字柱'?'|x':''}${a.host.crane?'|c':''}${a.host.onLat||(R.corbUse&&a.host.corCol)?'|m':''}`, hr = map.get(hk);
+      const hk = `F|${gname(a.host.title)}|${a.host.frame}|${a.host.text}|${a.host.len}|v${a.host.how==='十字柱'?'|x':a.host.cross?'|xh':''}${a.host.crane?'|c':''}${a.host.onLat||(R.corbUse&&a.host.corCol)?'|m':''}`, hr = map.get(hk);
       if (!hr || hr.n < nA) { r.remark += `；${a.host.frame} 刚架 ${a.host.grid} 轴的柱没找到可改归的数量，柱身仍在“钢柱”里`; continue; }
       // 同一根主柱改类时同时迁移其几何、轴位和份数，附加的 T/H 不再产生一套柱底。
       const transfer=target=>{
@@ -1987,7 +1987,7 @@ function sumCat0(r) {
   if (/花纹钢板|格栅板/.test(nm)) return (isStair(r) ? (stairOut(r) ? '室外钢梯' : '室内钢梯') + '-' : '') + '花纹钢板';
   if (isStair(r)) return stairOut(r) ? '室外钢梯' : '室内钢梯';
   const cc = (r.cat || '') + (r.catFix || ''), col = (isColId(id) || /柱/.test(cc)) && !/支撑|拉条|系杆|撑杆|隅撑/.test(cc); // “柱间支撑”不是柱
-  if (/女儿墙/.test(nm + g) && col) return '女儿墙柱';
+  if (/女儿墙/.test(nm + (/节点|连接|大样/.test(g) ? '' : g)) && col) return '女儿墙柱'; // 图名是“女儿墙柱与刚架柱连接节点”这类节点图的，旁边量到的刚架柱不算女儿墙柱
   if (/雨棚|雨蓬|雨篷/.test(g + nm)) { if (k === 'ROD' || k === 'PIPE' || /拉杆|系杆|撑杆|拉条/.test(nm)) return '雨棚拉杆、系杆'; if (/檩/.test(nm)) return '雨棚檩条'; return col ? '雨棚柱' : '雨棚梁'; }
   if (r.tcol === 'T') return 'T型柱'; if (r.tcol === 'X' || k === 'CROSS') return '十字柱';
   if (k === 'BOX') { if ((d.t || 0) >= 8 || /箱型|箱形/.test(nm + (r.specText || ''))) return col ? '箱型柱' : '钢梁'; return (q || 'Q355B') + (fine && col ? '方管柱' : '方管'); } // 焊接箱形 / 冷弯方矩管（门框、墙架等）

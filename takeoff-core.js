@@ -3196,7 +3196,7 @@ export function analyze(db, opt = {}) {
         if (!plus) continue; const sp2 = parseSpec(plus.text.replace(/^\s*\+\s*/, '')); if (!sp2 || !sp2.wPerM) continue;
         // 旁边另有一段截面配在同一根柱上（上下分段）的，不知道“+”管哪一段，留给下面的规则和提醒
         const fp = frameParts.find(f => f.p === qt.p && f.vert && f.frame === (fid || ft.text)); if (!fp || fp.brace) continue;
-        crossDone.add(plus); frameParts.push({ frame: fid || ft.text, vert: true, title, sheet: shF, spec: sp2, len: fp.len, scale: k, text: plus.text.replace(/^\s*\+\s*/, ''), lev: 2, depth: 0, p: plus.p, gx: fp.gx, grid: fp.grid, how: '十字柱' });
+        crossDone.add(plus); fp.cross = true; /* 整根都是十字柱：两个 H 都归“十字柱” */ frameParts.push({ frame: fid || ft.text, vert: true, title, sheet: shF, spec: sp2, len: fp.len, scale: k, text: plus.text.replace(/^\s*\+\s*/, ''), lev: 2, depth: 0, p: plus.p, gx: fp.gx, grid: fp.grid, how: '十字柱', cross: true });
         warnings.push(`${fid || ft.text}：柱是十字形组合柱（${qt.text.trim()} ${plus.text.trim()}），“+”的那个 H 和这根柱同长 ${fp.len} mm，补计一份`); }
       for (const u of res.unmatched) warnings.push(`${fid || ft.text}：截面“${u.text}”在图上没找到对应的双线构件（文字附近没有间距相符的两条轮廓线），没有计入，请核对`);
       // 单线画的支撑、系杆、托架腹杆（Φ圆钢、圆管、角钢）
