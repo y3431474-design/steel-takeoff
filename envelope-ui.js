@@ -10,9 +10,16 @@ const HASH = '#weihu';
 
 const css = document.createElement('style');
 css.textContent = `
-.mode { display:inline-flex; padding:3px; gap:2px; border-radius:8px; background:var(--subtle); border:1px solid var(--edge); margin-left:6px }
-.mode button { padding:0 13px; height:28px; border-radius:6px; color:var(--muted) }
-.mode button[aria-pressed=true] { background:var(--paper); color:var(--main); box-shadow:var(--shadow) }
+.mode { display:inline-flex; padding:4px; gap:4px; border-radius:10px; background:var(--group); border:1px solid var(--control); margin-left:10px }
+.mode button { padding:0 20px; height:36px; border-radius:7px; color:var(--group-ink); font-size:15px }
+.mode button[aria-pressed=true] { background:var(--main); color:var(--on-main); box-shadow:var(--shadow) }
+.ev-hint { flex:none; display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border:1px solid var(--main); border-radius:var(--radius); background:var(--wash); font-size:14px }
+.ev-hint p { flex:1; min-width:220px } .ev-hint .btn { white-space:normal; padding:7px 14px }
+.ev-ask { border:1px solid var(--yellow); background:var(--yellow-bg); border-radius:7px; padding:10px 12px; display:grid; gap:9px }
+.ev-ask > b { color:var(--yellow) }
+.ev-ask small { color:var(--muted); font-size:12px }
+.ev-ask .btn { min-height:28px; padding:2px 10px; font-size:12px; justify-self:start; white-space:normal; text-align:left }
+.ev-steps { display:inline-block; text-align:left; margin:12px 0 0; padding-left:20px; line-height:2 }
 body.env > main:not(#envMain), body:not(.env) > #envMain, body.env #vlog, body.env #rerun, body.env #xlsx, body:not(.env) #envXlsx { display:none !important }
 .ev-top { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:var(--gap); flex:none }
 .ev-box { padding:14px 16px; display:flex; flex-direction:column; gap:10px }
@@ -57,12 +64,14 @@ body.env > main:not(#envMain), body:not(.env) > #envMain, body.env #vlog, body.e
 @media(max-width:640px) { .mode { order:3; margin:0; width:100% } .mode button { flex:1 } .ev-body .opt { display:none } .ev-body td, .ev-body th { padding:6px } .ev-drop { flex-wrap:wrap } }`;
 document.head.appendChild(css);
 
+const blank = () => `<div class="ev-empty"><b>${E.files.length ? '还缺建筑图，所以清单是空的' : '还没有图纸，所以清单是空的'}</b><br><ol class="ev-steps"><li>点左上的“选择图纸”，或把图拖进去：建筑方案图、建筑提资图都可以</li><li>有结构图就一起放，楼承板会按板边线算</li><li>右边黄框里列出图上没写的数，填好或点一下确认</li><li>看清单，点右上角导出</li></ol></div>`;
 const html = s => { const t = document.createElement('template'); t.innerHTML = s.trim(); return t.content.firstElementChild; };
 const mode = html(`<div class="mode" role="group" aria-label="算量内容"><button type="button" data-m="">结构算量</button><button type="button" data-m="env">围护算量</button></div>`);
 document.querySelector('.appbar h1').after(mode);
 const out = html(`<button class="btn primary" type="button" id="envXlsx" disabled>${icon('i-down')} 导出围护清单</button>`);
 document.getElementById('xlsx').after(out);
 const main = html(`<main id="envMain">
+  <div class="ev-hint" id="evHint" role="status" hidden></div>
   <div class="ev-top">
     <section class="ev-box card" aria-label="围护图纸">
       <label class="ev-drop" id="evDrop"><input id="evFile" class="visually-hidden" type="file" accept=".dwg,.dxf" multiple aria-label="选择建筑图和结构图，可多选">
@@ -70,12 +79,12 @@ const main = html(`<main id="envMain">
       <ul class="ev-files" id="evFiles"></ul>
       <p class="note">建筑图用来算全部围护分项。结构图只用来读楼板布置图，楼承板按板边线算；没有结构图时按建筑图填充算，可能偏小。</p>
     </section>
-    <section class="ev-box card" aria-label="围护参数"><h2 class="rowtitle">${icon('i-sliders')} 围护参数</h2><div class="ev-form" id="evForm"><p class="note">放入图纸后，这里列出从图上读到的参数，可以改。</p></div>
+    <section class="ev-box card" aria-label="围护参数"><h2 class="rowtitle">${icon('i-sliders')} 围护参数</h2><div class="ev-ask" id="evAsk" hidden></div><div class="ev-form" id="evForm"><p class="note">放入图纸后，这里列出从图上读到的参数，可以改。</p></div>
       <details id="evLossBox" hidden><summary>损耗系数</summary><div class="ev-form" id="evLoss" style="margin-top:10px"></div></details></section>
   </div>
   <section class="ev-out card" aria-label="围护算量结果">
     <div class="ev-tabs" id="evTabs"><button type="button" data-t="sum" aria-pressed="true">围护汇总</button><button type="button" data-t="det" aria-pressed="false">围护明细</button><button type="button" data-t="chk" aria-pressed="false">推算和冲突 <i id="evFlag" hidden></i></button></div>
-    <div class="ev-body" id="evBody" tabindex="0" role="region" aria-label="围护清单"><div class="ev-empty">放入建筑图后，这里显示围护清单。和结构算量互不影响。</div></div>
+    <div class="ev-body" id="evBody" tabindex="0" role="region" aria-label="围护清单"></div>
   </section></main>`);
 document.querySelector('main').after(main);
 const $ = id => document.getElementById(id);
@@ -103,7 +112,7 @@ const rest = () => new Promise(r => setTimeout(r, 30));
 
 async function add(list) {
   if (E.busy || !list.length) return;
-  E.busy = true; const failed = [];
+  E.busy = true; const failed = []; let fresh = false;
   try {
     say('正在加载解析引擎…'); const lib = await engine();
     for (const f of list) {
@@ -113,10 +122,10 @@ async function add(list) {
         if (!dwg) throw new Error('文件打不开，可能加密、损坏或版本不支持');
         const db = lib.convert(dwg); try { lib.dwg_free(dwg); } catch (e) { /* 忽略 */ }
         const slabs = slabsOf(db), { F, sets } = sheetsOf(db), arch = sets.length > 0 && !slabs.length;
-        E.files = E.files.filter(o => o.name !== f.name); E.files.push({ name: f.name, slabs, F: arch ? F : null, sets: arch ? sets : [] });
+        E.files = E.files.filter(o => o.name !== f.name); fresh ||= arch; E.files.push({ name: f.name, file: f, slabs, F: arch ? F : null, sets: arch ? sets : [] });
       } catch (e) { console.error(e); failed.push(`${f.name}：${e.message}`); }
     }
-    E.pick = 0; E.opt = E.opt.purlin ? { purlin: E.opt.purlin } : {}; calc();
+    if (fresh) { E.pick = 0; E.opt = E.opt.purlin ? { purlin: E.opt.purlin } : {}; } calc();
     if (failed.length) say('读取失败：' + failed.join('；'), true);
   } catch (e) { console.error(e); say('解析引擎加载失败：' + e.message, true); }
   E.busy = false;
@@ -132,8 +141,9 @@ const choices = () => E.files.flatMap(f => f.sets.map(set => ({ f, set }))).sort
 function calc() {
   const all = choices(), slabs = E.files.flatMap(f => f.slabs), c = all[E.pick] || all[0]; E.R = null;
   if (c) try { E.R = calcEnvelope(c.f.F, c.set, { ...E.opt, loss: E.loss, slabs }); } catch (e) { console.error(e); say('计算出错：' + e.message, true); }
-  if (E.R) say(`算好了：${E.R.rows.length} 行明细。` + (E.R.missing.length ? `有 ${E.R.missing.length} 个参数图上没读到，请在右边填写。` : ''));
-  else if (E.files.length && !c) say('没找到一套完整的建筑图（要有一层平面图和立面图）。请放入建筑图。', true);
+  if (E.R) say(`算好了：${E.R.rows.length} 行明细。` + (E.R.missing.length ? `还有 ${E.R.missing.length} 样图上没写，请在右边黄框里填或确认。` : ''));
+  else if (E.files.length && !c) say('没找到建筑图（要有一层平面图和立面图），请再放入建筑图。', true);
+  onlyStruct(!!E.files.length && !c);
   out.disabled = !E.R; E.only = null; form(all); files(); show();
 }
 function files() {
@@ -142,15 +152,22 @@ function files() {
 $('evFiles').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.files.splice(+b.dataset.i, 1); E.pick = 0; if (!E.files.length) say('自动分辨哪张是建筑图、哪张是结构图。'); calc(); };
 
 const PARAM = { brick: '砖墙高度 m', eave: '檐口标高 m', ridge: '屋脊标高 m', ground: '室外地坪标高 m', slope: '屋面坡度（5% 填 0.05）', outMod: '外板板宽 m', inMod: '内板板宽 m' };
+function askBox(R) {
+  const box = $('evAsk'), L = R?.asks || []; box.hidden = !L.length; if (!L.length) return;
+  box.innerHTML = `<b>${R.missing.length ? `图上没写，请填或确认（还差 ${R.missing.length} 样）` : '图上没写，已按您填的算'}</b><div class="ev-form">` + L.map(a => { const v = E.opt[a.k] ?? '';
+    return `<label>${esc(a.label)}<input ${a.text ? 'type="text" placeholder="例如 6×0.5×100"' : 'type="number" step="any" min="0"'} data-k="${a.k}" value="${esc(v)}"><small>${esc(a.why)}</small>${a.hint != null && String(v) !== String(a.hint) ? `<button type="button" class="btn" data-use="${a.k}">图上量到 ${esc(a.hint)}，用它</button>` : ''}</label>`; }).join('')
+    + (R.canLay ? `<label>窗扣外板（图上没画排板线）<select data-k="lay"><option value="">从墙左端起排，盖住八成才扣</option><option value="whole"${E.opt.lay === 'whole' ? ' selected' : ''}>每樘按能放下的整块板扣</option></select><small>两种算法差多少，看“推算和冲突”</small></label>` : '') + '</div>';
+}
 function form(all) {
-  const R = E.R; $('evLossBox').hidden = !R; if (!R) { $('evForm').innerHTML = '<p class="note">放入图纸后，这里列出从图上读到的参数，可以改。</p>'; return; }
+  const R = E.R; askBox(R); $('evLossBox').hidden = !R; if (!R) { $('evForm').innerHTML = '<p class="note">放入图纸后，这里列出从图上读到的参数，可以改。</p>'; return; }
   const name = (c, i) => `${c.set.name}（第 ${i + 1} 套，${c.set.views.length} 张图）` + (new Set(all.map(a => a.f)).size > 1 ? ' · ' + c.f.name : '');
   $('evForm').innerHTML = (all.length > 1 ? `<label class="wide">图里有 ${all.length} 套建筑图，算哪一套<select data-k="set">${all.map((c, i) => `<option value="${i}"${i === E.pick ? ' selected' : ''}>${esc(name(c, i))}</option>`).join('')}</select></label>` : '')
     + `<label title="填了，墙长和屋面按“轴线长 + 两边墙檩高度”算；不填，按图上外墙线">墙檩高度 m（不填按外墙线）<input type="number" step="0.01" min="0" max="1" data-k="purlin" value="${esc(E.opt.purlin ?? '')}" placeholder="例如 0.25"></label>`
-    + Object.entries(PARAM).map(([k, t]) => { const v = R.P[k], src = R.notes.find(n => n.k === k)?.src || ''; return `<label class="${v == null ? 'need' : ''}" title="${esc(src)}">${t}${v == null ? '：图上没读到' : ''}<input type="number" step="any" data-k="${k}" value="${v ?? ''}"></label>`; }).join('');
+    + Object.entries(PARAM).filter(([k]) => !R.asks.some(a => a.k === k)).map(([k, t]) => { const v = R.P[k], src = R.notes.find(n => n.k === k)?.src || ''; return `<label class="${v == null ? 'need' : ''}" title="${esc(src)}">${t}${v == null ? '：图上没读到' : ''}<input type="number" step="any" data-k="${k}" value="${v ?? ''}"></label>`; }).join('');
   $('evLoss').innerHTML = ITEMS.filter(i => i[4] !== 1 || E.loss[i[0]] != null).map(([k, , n]) => `<label>${esc(n)}<input type="number" step="0.005" min="1" max="2" data-l="${k}" value="${R.loss[k]}"></label>`).join('');
 }
-$('evForm').onchange = e => { const k = e.target.dataset.k; if (!k) return; if (k === 'set') { E.pick = +e.target.value; E.opt = E.opt.purlin ? { purlin: E.opt.purlin } : {}; } else if (e.target.value === '') delete E.opt[k]; else E.opt[k] = e.target.value; calc(); };
+$('evAsk').onclick = e => { const b = e.target.closest('[data-use]'); if (!b) return; e.preventDefault(); const a = E.R.asks.find(a => a.k === b.dataset.use); E.opt[a.k] = String(a.hint); calc(); };
+$('evAsk').onchange = $('evForm').onchange = e => { const k = e.target.dataset.k; if (!k) return; if (k === 'set') { E.pick = +e.target.value; E.opt = E.opt.purlin ? { purlin: E.opt.purlin } : {}; } else if (e.target.value === '') delete E.opt[k]; else E.opt[k] = e.target.value; calc(); };
 $('evLoss').onchange = e => { const k = e.target.dataset.l, v = +e.target.value; if (!k) return; if (v >= 1) E.loss[k] = v; else delete E.loss[k]; calc(); };
 
 // ---------- 显示 ----------
@@ -160,7 +177,7 @@ function sumView(R) {
   for (const [k, s, name, unit] of R.items) {
     if (s !== sec) rows.push(`<tr class="sec"><td colspan="6">${esc(sec = s)}</td></tr>`);
     const has = R.rows.some(r => r.key === k && r.n), lack = R.lack[k];
-    rows.push(`<tr class="${lack ? 'miss' : has ? 'go' : 'zero'}" data-k="${has ? k : ''}"><td>${has ? `<button type="button" title="看明细">${esc(name)}</button>` : esc(name)}</td><td>${unit}</td><td class="n">${lack ? '没算' : fmt(R.sum[k])}</td><td class="n">${lack ? '' : fmt(R.sum[k] * R.loss[k])}</td><td class="opt">${esc(R.mat[k])}</td><td class="opt">${lack ? '缺参数：' + esc(lack.join('、')) : has ? '' : '图上没找到'}</td></tr>`);
+    rows.push(`<tr class="${lack ? 'miss' : has ? 'go' : 'zero'}" data-k="${has ? k : ''}"><td>${has ? `<button type="button" title="看明细">${esc(name)}</button>` : esc(name)}</td><td>${unit}</td><td class="n">${lack ? '待填' : fmt(R.sum[k])}</td><td class="n">${lack ? '' : fmt(R.sum[k] * R.loss[k])}</td><td class="opt">${esc(R.mat[k])}</td><td class="opt">${lack ? '要填或确认：' + esc(lack.join('、')) : has ? esc(R.remark[k]) : '图上没找到'}</td></tr>`);
   }
   return table([['分项'], ['单位'], ['净量', 'n'], ['含损耗量', 'n'], ['材质做法（图上说明）', 'opt'], ['备注', 'opt']], rows);
 }
@@ -182,7 +199,7 @@ function chkView(R) {
 function show() {
   const R = E.R, n = R ? R.infer.length + R.conf.length : 0; $('evFlag').hidden = !n; $('evFlag').textContent = n;
   for (const b of $('evTabs').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.t === E.tab));
-  $('evBody').innerHTML = !R ? '<div class="ev-empty">放入建筑图后，这里显示围护清单。和结构算量互不影响。</div>' : E.tab === 'sum' ? sumView(R) : E.tab === 'det' ? detView(R) : chkView(R);
+  $('evBody').innerHTML = !R ? blank() : E.tab === 'sum' ? sumView(R) : E.tab === 'det' ? detView(R) : chkView(R);
   $('evBody').scrollTop = 0;
 }
 $('evTabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.tab = b.dataset.t; E.only = null; show(); };
@@ -200,3 +217,26 @@ out.onclick = async () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 };
+
+// ---------- 放错页时提示，点一下带着图切过去 ----------
+const go = env => mode.querySelector(`[data-m="${env ? 'env' : ''}"]`).click();
+const onStruct = html('<div class="ev-hint" id="evTip" role="status" hidden></div>');
+document.querySelector('main:not(#envMain)').prepend(onStruct);
+let dropped = [], checked = null;
+const keep = l => { if (l?.length) { dropped = [...l]; checked = null; onStruct.hidden = true; } };
+$('file').addEventListener('change', e => keep(e.target.files));
+$('drop').addEventListener('drop', e => keep(e.dataTransfer.files));
+// 只读结构页已经读进来的图，看它是不是建筑图；不改结构算量的任何数据
+function look() {
+  const S = window.__S; if (!S?.db || !dropped.length || checked === S.db || /正在|读取/.test($('status').textContent)) return; checked = S.db;
+  const none = !S.rows?.length; let arch = false; if (none) try { arch = sheetsOf(S.db).sets.length > 0; } catch (e) { console.warn(e); }
+  if (none && arch) tip(onStruct, '<b>这是建筑图，不是结构图。</b>建筑图算围护量，请切到“围护算量”。', '切到围护算量，直接算这张图', () => { go(true); add(dropped); });
+  else if (!none && dropped.length > 1) tip(onStruct, '这次放了几张图。里面有建筑图的话，还可以算围护量。', '带着这些图去围护算量', () => { go(true); add(dropped); });
+}
+function tip(box, text, label, act) { box.innerHTML = `<p>${text}</p><button type="button" class="btn primary">${label}</button>`; box.hidden = false; box.querySelector('button').onclick = () => { box.hidden = true; act(); }; }
+new MutationObserver(() => setTimeout(look, 300)).observe($('status'), { childList: true, characterData: true, subtree: true });
+function onlyStruct(yes) {
+  const box = $('evHint'), S = E.files.filter(f => f.slabs.length || !f.sets.length); box.hidden = true; if (!yes || !S.length) return;
+  tip(box, '<b>这里只有结构图，没有建筑图。</b>算围护量要再放一张建筑图；要算钢构件重量，请切到“结构算量”。', '切到结构算量，直接算这张图', () => { const d = new DataTransfer(); for (const f of S) d.items.add(f.file); go(false); $('file').files = d.files; $('file').dispatchEvent(new Event('change', { bubbles: true })); });
+}
+show();

@@ -25,7 +25,7 @@ export function envelopeBook(X, R) {
   const sum = [[`${R.name} 围护工程量汇总`], ['序号', '版块', '分项', '单位', '净量', '含损耗量', '材质做法（图上说明）', '备注']];
   R.items.forEach(([key, sec, name, unit], i) => {
     const n = i + 3, net = R.sum[key], k = R.loss[key], has = R.rows.some(r => r.key === key && r.n);
-    const note = R.lack[key] ? '缺参数没算：' + R.lack[key].join('、') : has ? '' : '图上没找到，数量为 0';
+    const note = R.lack[key] ? '要填或确认后才算：' + R.lack[key].join('、') : has ? R.remark[key] || '' : '图上没找到，数量为 0';
     sum.push([i + 1, sec, name, unit, formula(`SUMIF('${DETAIL}'!$C$2:$C$${last},C${n},'${DETAIL}'!$H$2:$H$${last})`, net), formula(k === 1 ? `E${n}` : `E${n}*${k}`, net * k), R.mat[key] || '', note]);
   });
   const w1 = X.utils.aoa_to_sheet(sum);
