@@ -25,7 +25,7 @@ export function envelopeBook(X, R) {
   const sum = [[`${R.name} 围护工程量汇总`], ['序号', '版块', '分项', '单位', '净量', '含损耗量', '材质做法（图上说明）', '备注']];
   R.items.forEach(([key, sec, name, unit], i) => {
     const n = i + 3, net = R.sum[key], k = R.loss[key], has = R.rows.some(r => r.key === key && r.n);
-    const note = R.lack[key] ? '要填或确认后才算：' + R.lack[key].join('、') : has ? R.remark[key] || '' : '图上没找到，数量为 0';
+    const note = R.lack[key] ? '要填或确认后才算：' + R.lack[key].join('、') : R.remark[key] || (has ? '' : '图上没找到，数量为 0');
     sum.push([i + 1, sec, name, unit, formula(`SUMIF('${DETAIL}'!$C$2:$C$${last},C${n},'${DETAIL}'!$H$2:$H$${last})`, net), formula(k === 1 ? `E${n}` : `E${n}*${k}`, net * k), R.mat[key] || '', note]);
   });
   const w1 = X.utils.aoa_to_sheet(sum);
@@ -37,9 +37,10 @@ export function envelopeBook(X, R) {
   const part = (title, head, body) => { if (q.length) q.push([]); q.push([title]); if (body.length) q.push(head, ...body); else q.push(...none); };
   part('一、推算项（图上没有直接依据，请确认）', ['项目', '数量', '说明'], R.infer.map(c => [c.what, c.v, c.why]));
   part('二、图纸互相对不上的地方', ['项目', '一处', '另一处', '本清单用的', '为什么', '差多少'], R.conf.map(c => [c.what, c.x, c.y, c.used, c.why, c.diff]));
+  if (R.skipped?.length) part('没算的东西（图上有，不在本清单里）', ['项目', '图上情况', '说明'], R.skipped);
   part('三、图上没读到、需要填写的参数', ['参数'], R.missing.map(m => [m]));
   part('四、用到的参数', ['参数', '数值', '单位', '出处'], R.notes.map(n => [n.name, n.v, n.unit, n.src]));
-  part('五、文字和图形两路核对', ['项目', '第一路', '第二路', '结果'], R.check.map(c => [c.what, c.a, c.b, c.ok ? '一致' : '不一致']));
+  part('五、文字和图形两路核对', ['项目', '第一路', '第二路', '结果'], R.check.map(c => [c.what, c.a, c.b, c.ok ? '一致' : c.one ? '只有一处依据' : '不一致']));
   part('六、算法口径（报价前请看）', ['口径'], R.rules.map(t => [t]));
   const w3 = X.utils.aoa_to_sheet(q);
   w3['!cols'] = widths([38, 30, 30, 24, 40, 14]);
