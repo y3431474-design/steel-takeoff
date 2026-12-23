@@ -122,7 +122,7 @@ async function add(list) {
         if (!dwg) throw new Error('文件打不开，可能加密、损坏或版本不支持');
         const db = lib.convert(dwg); try { lib.dwg_free(dwg); } catch (e) { /* 忽略 */ }
         const slabs = slabsOf(db), { F, sets } = sheetsOf(db), arch = sets.length > 0 && !slabs.length;
-        E.files = E.files.filter(o => o.name !== f.name); fresh ||= arch; E.files.push({ name: f.name, file: f, slabs, F: arch ? F : null, sets: arch ? sets : [] });
+        E.files = E.files.filter(o => o.name !== f.name); fresh ||= arch; E.files.push({ name: f.name, file: f, slabs, purl: slabs.purl || [], F: arch ? F : null, sets: arch ? sets : [] });
       } catch (e) { console.error(e); failed.push(`${f.name}：${e.message}`); }
     }
     if (fresh) { E.pick = 0; E.opt = E.opt.purlin ? { purlin: E.opt.purlin } : {}; } calc();
@@ -140,14 +140,14 @@ $('evFile').addEventListener('change', e => { const l = [...e.target.files]; e.t
 const choices = () => E.files.flatMap(f => f.sets.map(set => ({ f, set }))).sort((a, b) => b.set.score - a.set.score);
 function calc() {
   const all = choices(), slabs = E.files.flatMap(f => f.slabs), c = all[E.pick] || all[0]; E.R = null;
-  if (c) try { E.R = calcEnvelope(c.f.F, c.set, { ...E.opt, loss: E.loss, slabs }); } catch (e) { console.error(e); say('计算出错：' + e.message, true); }
+  if (c) try { E.R = calcEnvelope(c.f.F, c.set, { ...E.opt, loss: E.loss, slabs, purlins: E.files.flatMap(f => f.purl) }); } catch (e) { console.error(e); say('计算出错：' + e.message, true); }
   if (E.R) say(`算好了：${E.R.rows.length} 行明细。` + (E.R.missing.length ? `还有 ${E.R.missing.length} 样图上没写，请在右边黄框里填或确认。` : ''));
   else if (E.files.length && !c) say('没找到建筑图（要有一层平面图和立面图），请再放入建筑图。', true);
   onlyStruct(!!E.files.length && !c);
   out.disabled = !E.R; E.only = null; form(all); files(); show();
 }
 function files() {
-  $('evFiles').innerHTML = E.files.map((f, i) => `<li><span>${esc(f.name)}</span><em>${f.sets.length ? `建筑图，${f.sets.length} 套` : f.slabs.length ? `结构图，读到 ${f.slabs.length} 块楼板` : '没读到能用的内容'}</em><button type="button" data-i="${i}" aria-label="移除 ${esc(f.name)}">移除</button></li>`).join('');
+  $('evFiles').innerHTML = E.files.map((f, i) => `<li><span>${esc(f.name)}</span><em>${f.sets.length ? `建筑图，${f.sets.length} 套` : f.slabs.length ? `结构图，读到 ${f.slabs.length} 块楼板` : f.purl.length ? '结构图，读到屋面檩条' : '没读到能用的内容'}</em><button type="button" data-i="${i}" aria-label="移除 ${esc(f.name)}">移除</button></li>`).join('');
 }
 $('evFiles').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.files.splice(+b.dataset.i, 1); E.pick = 0; if (!E.files.length) say('自动分辨哪张是建筑图、哪张是结构图。'); calc(); };
 
