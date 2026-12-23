@@ -1607,6 +1607,18 @@ export function analyze(db, opt = {}) {
       else { cur = { ang: s.ang, rho: s.rho, t0: s.ta, t1: s.tb, segs: [s], layer: s.layer, sty: s.sty }; runs.push(cur); }
     }
   }
+  // 同一位置重叠画了两遍的线，因为有一根画得略斜一点点（几万分之一），或者正好落在分组边界两侧，上面会分到两组、当成两根构件重复算长度：
+  //   同图层、同线型、几乎平行、重叠部分相距不到 15 mm、重叠长度超过短的那根一半的，并到长的那根里
+  { const by = new Map(), kA = r => Math.round(r.ang / 0.002), kR = r => Math.round(r.rho / 40), kk = (r, i, j) => (kA(r) + i) + '|' + (kR(r) + j) + '|' + r.layer + '|' + (r.sty || '');
+    for (const r of runs) (by.get(kk(r, 0, 0)) || by.set(kk(r, 0, 0), []).get(kk(r, 0, 0))).push(r);
+    const gone = new Set();
+    for (const r of [...runs].sort((x, y) => (y.t1 - y.t0) - (x.t1 - x.t0))) { if (gone.has(r)) continue; const ux = Math.cos(r.ang), uy = Math.sin(r.ang);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { if (!i && !j) continue;
+        for (const q of by.get(kk(r, i, j)) || []) { if (q === r || gone.has(q) || q.t1 - q.t0 > r.t1 - r.t0) continue;
+          const vx = Math.cos(q.ang), vy = Math.sin(q.ang), at = t => [t * vx - q.rho * vy, t * vy + q.rho * vx], T = c => c[0] * ux + c[1] * uy, N = c => -c[0] * uy + c[1] * ux - r.rho, a = at(q.t0), b = at(q.t1);
+          if (Math.abs(N(a)) > 15 || Math.abs(N(b)) > 15) continue; const u = Math.min(T(a), T(b)), v = Math.max(T(a), T(b)); if (Math.min(v, r.t1) - Math.max(u, r.t0) < 0.5 * (v - u)) continue;
+          for (const s of q.segs) { const x = T(s.a), y = T(s.b); s.ta = Math.min(x, y); s.tb = Math.max(x, y); r.segs.push(s); } r.t0 = Math.min(r.t0, u); r.t1 = Math.max(r.t1, v); gone.add(q); } } }
+    if (gone.size) { for (let i = runs.length - 1; i >= 0; i--) if (gone.has(runs[i])) runs.splice(i, 1); } }
   for (const r of runs) {
     // 去重叠后的实际线长（同一位置画了双线/重复线只算一次）
     const iv = r.segs.map(s => [s.ta, s.tb]).sort((a, b) => a[0] - b[0]);
@@ -1780,6 +1792,14 @@ export function analyze(db, opt = {}) {
     return search;
   };
   const nearbyRuns=locationIndex(runs,r=>r.isArc?null:[r.pt(r.t0),r.pt(r.t1)]);
+  const LEADS = segs.filter(q => /LEAD|引线/i.test(q.layer));
+  const tickHold = []; // 引线上打了两道以上斜杠的编号：留到 d2) 再配
+  // 编号的引线（沿首尾相接的引线走）上有几道标注箭头图块画的小斜杠
+  const blockTicks = (lb, own) => { if (!tickSegs.length) return 0; const h = lb.t.h, sd = (pt, q) => { const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1], t = Math.max(0, Math.min(1, ((pt[0] - q.a[0]) * dx + (pt[1] - q.a[1]) * dy) / (dx * dx + dy * dy || 1))); return dist(pt, [q.a[0] + t * dx, q.a[1] + t * dy]); };
+    const seen = new Set(LEADS.filter(q => q.L > 0.8 * h && sd(lb.c, q) <= 1.2 * h && (!own || Math.abs(Math.sin(q.ang - (lb.t.rot || 0))) < 0.05))); let ends = [...seen].flatMap(q => [q.a, q.b]);
+    for (let k = 0; k < 3 && ends.length; k++) { const nx = LEADS.filter(q => !seen.has(q) && ends.some(e => dist(q.a, e) < 50 || dist(q.b, e) < 50)); nx.forEach(q => seen.add(q)); ends = nx.flatMap(q => [q.a, q.b]); }
+    const hit = new Set(); for (const s of seen) for (const q of tickNear(s)) { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; let d = Math.abs(q.ang - s.ang); d = Math.min(d, Math.PI - d); if (sd(m, s) <= Math.max(60, 0.1 * h) && d > 0.43 && d < 1.14) hit.add(Math.round(m[0] / 50) + '|' + Math.round(m[1] / 50)); }
+    return hit.size; };
   let nearbyRaw=null;
   const NOTE_NEAR = /^(余同|其余同|其他同|余均同|同上)$|^\d{1,2}\s*[-~～]\s*\d{1,2}\s*(轴)?/;
   for (const lb of labels) {
@@ -1814,6 +1834,8 @@ export function analyze(db, opt = {}) {
     if (braceLike(lb)) { const tr0 = ((lb.t.rot % Math.PI) + Math.PI) % Math.PI;
       const para = xSegs.some(q => { let d = Math.abs(q.ang - tr0); d = Math.min(d, Math.PI - d); if (d > 0.15) return false; const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1]; const t = Math.max(0, Math.min(1, ((lb.c[0] - q.a[0]) * dx + (lb.c[1] - q.a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.a[0] + t * dx - lb.c[0], q.a[1] + t * dy - lb.c[1]) <= 1.5 * lb.t.h; });
       if (!para) { const bx0 = xCross(lb, xSegs); if (bx0) { lb._xdd = bx0.dd; xFirst.push(lb); continue; } } }
+    // 编号下面有下划线、连着的引线上打了两道以上斜杠：一个编号管好几排，由后面 d2) 按斜杠找，不配旁边最近的线（编号写在图下方时，最近的常是地面线）
+    if (blockTicks(lb, true) >= 2) { tickHold.push(lb); continue; }
     let best = null, bd = Infinity; const lim = o.perpFactor * lb.t.h;
     let tr = ((lb.t.rot % Math.PI) + Math.PI) % Math.PI;
     for (const r of nearbyRuns(lb.c,Math.abs(lim)+lb.t.h+1)) {
@@ -1839,6 +1861,26 @@ export function analyze(db, opt = {}) {
     }
     if (best) best.labels.push(lb); else unmatched.push(lb);
   }
+
+  const rowShift = [];
+  // 5.05) 檩条一排挨一排、编号写在两排中间（有的写在自己那根线的上方，有的写在下方）：排距和字高差不多时，“取最近的线”会让一根线分到上下两个编号、
+  //   隔壁那根一个也没有。同一竖列里编号和线按上下顺序一一对应重新配：每个编号只能配紧挨着它的上一根或下一根，只有原来出现“一根两个、旁边空着”且能配得开时才改
+  { const pr = runs.filter(r => !r.isArc && PUR_LY.test(r.layer) && !rodLayer(r.layer) && r.t1 - r.t0 >= 1000), byG = new Map();
+    for (const r of pr) { const k = Math.round(r.ang / 0.01) + '|' + r.layer; (byG.get(k) || byG.set(k, []).get(k)).push(r); }
+    const dN = (r, lb) => -lb.c[0] * r.u[1] + lb.c[1] * r.u[0] - r.rho, free = lb => !lb.at && !lb.leadMiss && lb.tt !== undefined, W2 = lb => Math.max(2 * lb.t.h, lb.t.text.length * lb.t.h * 0.6), done = new Set(); let moved = 0;
+    for (const G of byG.values()) { if (G.length < 3) continue; G.sort((a, b) => a.rho - b.rho); const labs = G.flatMap(r => r.labels.filter(free).map(lb => ({ lb, r })));
+      if (labs.length < 3) continue; labs.sort((a, b) => a.lb.tt - b.lb.tt); const near = (tt, w) => { let lo = 0, hi = labs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (labs[m].lb.tt < tt - w) lo = m + 1; else hi = m; } const o = []; for (; lo < labs.length && labs[lo].lb.tt <= tt + w; lo++) o.push(labs[lo]); return o; };
+      for (const r of G) for (const a of r.labels.slice()) { if (!free(a) || done.has(a) || dN(r, a) <= 0) continue; const b = r.labels.find(q => q !== a && free(q) && Math.abs(q.tt - a.tt) < W2(a) && dN(r, q) < 0); if (!b) continue;
+        const w = W2(a), h = a.t.h, zone = 40 * h, n0 = q => -q.c[0] * r.u[1] + q.c[1] * r.u[0], col = near(a.tt, w).filter(q => Math.abs(n0(q.lb) - r.rho) < zone).sort((x, y) => n0(x.lb) - n0(y.lb));
+        const L = G.filter(q => Math.abs(q.rho - r.rho) < zone && q.t0 < a.tt - 0.3 * h && q.t1 > a.tt + 0.3 * h).filter((q, i, A) => !i || q.rho - A[i - 1].rho > 60); if (L.length < 2 || col.length < 2 || col.length > 40) continue;
+        // 只看和这根线连成一片的一段：从 r 往两头，直到碰到“没编号的线”为止
+        const own = new Map(L.map(q => [q, col.filter(c => c.r === q)])), i0 = L.indexOf(r); if (i0 < 0) continue; const lim = 1.3 * o.perpFactor * h; let best = null;
+        for (const dir of [1, -1]) { let j = i0, ok = true, cost = 0; const mv = []; let cur = dir > 0 ? a : b;
+          while (true) { const nx = L[j + dir]; if (!nx || dN(L[j], cur) * dir < -0.35 * h || dN(nx, cur) * dir >= 0 || Math.abs(dN(nx, cur)) > lim || nx.rho * dir - L[j].rho * dir > 2.2 * lim) { ok = false; break; } mv.push([cur, L[j], nx]); cost += Math.abs(dN(nx, cur)) - Math.abs(dN(L[j], cur)); const on = own.get(nx); if (!on.length) break; if (on.length > 1) { ok = false; break; } cur = on[0].lb; j += dir; }
+          if (ok && (!best || cost < best.cost)) best = { cost, mv }; }
+        if (!best || best.cost > 1.2 * h * best.mv.length) continue;
+        for (const [lb, from, to] of best.mv) { from.labels.splice(from.labels.indexOf(lb), 1); to.labels.push(lb); done.add(lb); lb.tt = lb.c[0] * to.u[0] + lb.c[1] * to.u[1]; const e = labs.find(q => q.lb === lb); if (e) e.r = to; moved++; } } }
+    if (moved) rowShift.push(moved); }
 
   // 5.1) 一跨写一句的说明：“此跨未注明檩条均为：WLT5”“未注明雨蓬檩条均为：WLT1”，写在成排檩条线的上方或中间，只管它所在的那一跨。
   //   先找它管的那一排排线：和字平行、离字最近的檩条线，加上左右两头和它一样齐、一根挨一根（间距 ≤3 m）的檩条线。
@@ -1989,7 +2031,7 @@ export function analyze(db, opt = {}) {
     for (const [r, ps] of byRun) { if (r.isArc) continue; const p0 = ps[0], ds = defaults.filter(d => d.id && !d.opening && !d.legend && !d.leg && d.sheet === p0.sheet && dfMatch(d, r.layer) && (!d.under || p0.title && d.under.p[0] === p0.title.p?.[0] && d.under.p[1] === p0.title.p?.[1])); if (!ds.length || new Set(ds.map(d => d.id)).size !== 1) continue;
       const A = r.pt(0), B = r.pt(1), ux = B[0] - A[0], uy = B[1] - A[1], T = c => (c[0] - A[0]) * ux + (c[1] - A[1]) * uy, N = c => -(c[0] - A[0]) * uy + (c[1] - A[1]) * ux, xs = [];
       for (const q of AX) { const na = N(q.a), nb = N(q.b); if (na * nb > 0 || Math.abs(na - nb) < 0.9 * q.L) continue; const f = na / (na - nb), t = T(q.a) + f * (T(q.b) - T(q.a)); if (t > r.t0 + 300 && t < r.t1 - 300 && !xs.some(x => Math.abs(x - t) < 300)) xs.push(t); }
-      xs.sort((a, b) => a - b); if (xs.length < 2) continue; const e = [r.t0, ...xs, r.t1], bay = t => { let i = 0; while (i < e.length - 2 && t > e[i + 1]) i++; return i; }, lb = p => p.label.tt ?? T(p.label.at || p.label.c), bs = new Set(ps.map(p => bay(lb(p)))); if (bs.size !== ps.length || bs.size > e.length - 2) continue; // 有两个编号在同一跨，或每跨都写了：不动
+      xs.sort((a, b) => a - b); if (xs.length < 2) continue; if (runs.some(o => o !== r && o.layer === r.layer && o.labels.length && Math.abs(N(o.pt(o.t0))) < 60 && Math.abs(N(o.pt(o.t1))) < 60 && Math.min(r.t1, Math.max(T(o.pt(o.t0)), T(o.pt(o.t1)))) - Math.max(r.t0, Math.min(T(o.pt(o.t0)), T(o.pt(o.t1)))) > 500)) continue; /* 同一位置还重叠画了别的线、编号分在两边：这排不是“空着没写”，不动 */ const e = [r.t0, ...xs, r.t1], bay = t => { let i = 0; while (i < e.length - 2 && t > e[i + 1]) i++; return i; }, lb = p => p.label.tt ?? T(p.label.at || p.label.c), bs = new Set(ps.map(p => bay(lb(p)))); if (bs.size !== ps.length || bs.size > e.length - 2) continue; // 有两个编号在同一跨，或每跨都写了：不动
       const add = (u, v) => { let len = 0; for (const w of r.iv) { const l = Math.min(v, w[1]) - Math.max(u, w[0]); if (l > 0) len += l; } if (len < 300) return; for (let j = 0; j + 1 < e.length; j++) { const x = Math.max(u, e[j]), y = Math.min(v, e[j + 1]); if (y - x < 300) continue; bayBack.push({ len: len * (y - x) / (v - u), layer: r.layer, sheet: p0.sheet, title: p0.title, def: ds[0], inferId: ds[0].id, explicit: true, p0: r.pt(x), p1: r.pt(y) }); } };
       for (const p of ps) { const j = bay(lb(p)), a = Math.max(p.a, e[j]), b = Math.min(p.b, e[j + 1]); if (b - a < 300) continue; if (a - p.a > 300) add(p.a, a); if (p.b - b > 300) add(b, p.b); if (a - p.a <= 300 && p.b - b <= 300) continue;
         let len = 0; for (const w of r.iv) { const l = Math.min(b, w[1]) - Math.max(a, w[0]); if (l > 0) len += l; } p.len = p.axisLen = p.clearLen = len; p.a = a; p.b = b; p.p0 = r.pt(a); p.p1 = r.pt(b); p.bayOnly = true; } } }
@@ -2373,6 +2415,7 @@ export function analyze(db, opt = {}) {
     const b = bandNotes.filter(b => b.multi && b.i === i && b.sheet === sh && dfMatch(b.notes[0], r.layer) && lo >= b.lo && hi <= b.hi).sort((p, q) => Math.abs(p.at - A[1 - i]) - Math.abs(q.at - A[1 - i]))[0]; if (!b) return null;
     const e = [-Infinity, ...b.cut, Infinity], k = r.len / Math.max(1, hi - lo), out = []; for (let j = 0; j < b.notes.length; j++) { const u = Math.max(lo, e[j]), v = Math.min(hi, e[j + 1]); if (v - u < 300) continue; const at = u0 => i ? [A[0] + (B[0] - A[0]) * (u0 - A[1]) / ((B[1] - A[1]) || 1), u0] : [u0, A[1] + (B[1] - A[1]) * (u0 - A[0]) / ((B[0] - A[0]) || 1)]; out.push({ d: b.notes[j], len: (v - u) * k, p0: at(u), p1: at(v) }); }
     return out.length ? out : null; };
+  const noView = new Map(), hvView = new Map();
   const unlabeled = zoneBack.concat(bayBack, runs.filter(r => !r.labels.length && !notMemberLy(r.layer) && tieOk(r) && (r.len >= 1000 || (r.sty && r.len >= 300 && legendSty.has(r.layer + '|' + r.sty))) && !(r.viewTitle || titleOf(r.pt((r.t0 + r.t1) / 2)))?.detail && !dupOfLabeled(r)).flatMap(r => {
     const zs = zoneSplit(r);
     let zExtra = [], zCov = 0, zRem = null;
@@ -2425,6 +2468,12 @@ export function analyze(db, opt = {}) {
     // 图中写明“××，未注明均为WL1”：图层名与说明里的构件类型一致（如屋面檩条层）时，没标编号的线按该编号，属于图上明确的说明，不是推算
     let explicit = false;
     if (df?.id && (df === styDf || dfMatch(df, r.layer))) { inferId = df.id; explicit = true; }
+    // 不在任何一张布置图范围里的线（多是同一张图纸上没有图名的节点大样）：同图层（或同是檩条层）写了编号的构件全都在有图名的布置图里时，“未注明均为××”管不到它，不计，只提示
+    if (explicit && df !== styDf && !tt && !zs && !rz) { const same = pieces.filter(p => p.sheet === sh && (p.layer === r.layer || PUR_LY.test(p.layer || '') && PUR_LY.test(r.layer))); if (same.length >= 3 && same.every(p => p.title)) { const k = sh + '|' + r.layer; const o = noView.get(k) || noView.set(k, { n: 0, len: 0, layer: r.layer, id: df.id }).get(k); o.n++; o.len += remLen; return extra; } }
+    // 这张布置图里写了编号的檩条全是横平竖直的，斜着的线（混在旁边的雨篷、节点大样的斜杆）不按“未注明均为××”计，只提示
+    if (explicit && df !== styDf && tt && !r.isArc && PUR_LY.test(r.layer) && Math.abs(Math.sin(r.ang)) > 0.05 && Math.abs(Math.cos(r.ang)) > 0.05) { let k = hvView.get(tt); if (k === undefined) { const ps = pieces.filter(p => p.title === tt && p.p0 && p.p1 && PUR_LY.test(p.layer || ''));
+        k = ps.length >= 5 && ps.every(p => { const dx = Math.abs(p.p0[0] - p.p1[0]), dy = Math.abs(p.p0[1] - p.p1[1]), L = Math.hypot(dx, dy) || 1; return dx / L < 0.05 || dy / L < 0.05; }); hvView.set(tt, k); }
+      if (k) { const kk = 'o|' + sh + '|' + r.layer + '|' + tt.text, o = noView.get(kk) || noView.set(kk, { n: 0, len: 0, layer: r.layer, id: df.id, view: tt.text }).get(kk); o.n++; o.len += remLen; return extra; } }
     if (explicit && df !== styDf && !zs && !rz) { const bs = bandSplit(r); if (bs) return [...extra, ...bs.map(b => ({ len: b.len, layer: r.layer, sheet: sh, title: tt, def: b.d, inferId: b.d.id, explicit: true, bandNote: true, p0: b.p0, p1: b.p1 }))]; }
     if (tieBundle.has(r)) { if (!canopyBundleId) return extra; return [...extra, { len: remLen, layer: r.layer, sheet: sh, title: tt, def: null, inferId: canopyBundleId, canopyB: true, p0: r.pt(r.t0), p1: r.pt(r.t1) }]; }
     return [...extra, { len: remLen, layer: r.layer, sheet: sh, title: tt, def: df, inferId, explicit, p0: zRem ? zRem[0] : r.pt(r.t0), p1: zRem ? zRem[1] : r.pt(r.t1) }];
@@ -2555,7 +2604,6 @@ export function analyze(db, opt = {}) {
         gutters.push({ id: r.id, name: g0.name, specText: g0.spec, sheet: r.sheet, title: r.title, len: Math.round(L), labels: r.n, full: r.full, layer: r.layer, t: thk, tWhy: thkWhy, p: r.p }); }
     } }
   // 7.5) 引线、“余同”、交叉支撑、立面“3~8轴”范围标注 —— 让只标一处的构件也自动计入
-  const LEADS = segs.filter(q => /LEAD|引线/i.test(q.layer));
   const HARD2 = /(DIM|标注|轴|AXIS|TEXT|文字|表格|TAB|TK|图框|PUB|HATCH|填充|引线|LEAD|符号|DEFPOINTS|^_TCH|修改|修订|云线|REVIS|CLOUD)/i;
   const allSegs = segs.filter(q => !HARD2.test(q.layer) && q.L >= 150);
   const segDist = (pt, q) => { const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1]; const t = Math.max(0, Math.min(1, ((pt[0] - q.a[0]) * dx + (pt[1] - q.a[1]) * dy) / (dx * dx + dy * dy || 1))); return dist(pt, [q.a[0] + t * dx, q.a[1] + t * dy]); };
@@ -2712,11 +2760,7 @@ export function analyze(db, opt = {}) {
       if (!(hi - lo < 15000)) { const dg = pieces.filter(q => q.how === 'x' && q.title === p.title && q.p0 && Math.min(q.p0[0], q.p1[0]) < lx && Math.max(q.p0[0], q.p1[0]) > lx && Math.abs((q.p0[1] + q.p1[1]) / 2 - p.p0[1]) < 20000).sort((q, r) => q.len - r.len)[0]; if (!dg) continue; lo = Math.min(dg.p0[0], dg.p1[0]); hi = Math.max(dg.p0[0], dg.p1[0]); }
       lo = Math.max(lo, x0); hi = Math.min(hi, x1); const L = Math.round((hi - lo) * 1e3) / 1e3; if (!(L > 2500 && L < 15000 && L < 0.8 * p.len)) continue;
       const y = p.p0[1]; p.len = p.axisLen = p.clearLen = L; p.p0 = [lo, y]; p.p1 = [hi, y]; p.how = 'zcbay'; p.segCount = 1; } }
-  // 编号的引线（沿首尾相接的引线走）上有没有标注箭头图块画的小斜杠
-  const blockTicks = lb => { if (!tickSegs.length) return false; const h = lb.t.h, sd = (pt, q) => { const dx = q.b[0] - q.a[0], dy = q.b[1] - q.a[1], t = Math.max(0, Math.min(1, ((pt[0] - q.a[0]) * dx + (pt[1] - q.a[1]) * dy) / (dx * dx + dy * dy || 1))); return dist(pt, [q.a[0] + t * dx, q.a[1] + t * dy]); };
-    const seen = new Set(LEADS.filter(q => q.L > 0.8 * h && sd(lb.c, q) <= 1.2 * h)); let ends = [...seen].flatMap(q => [q.a, q.b]);
-    for (let k = 0; k < 3 && ends.length; k++) { const nx = LEADS.filter(q => !seen.has(q) && ends.some(e => dist(q.a, e) < 50 || dist(q.b, e) < 50)); nx.forEach(q => seen.add(q)); ends = nx.flatMap(q => [q.a, q.b]); }
-    return [...seen].some(s => tickNear(s).some(q => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; let d = Math.abs(q.ang - s.ang); d = Math.min(d, Math.PI - d); return sd(m, s) <= Math.max(60, 0.1 * h) && d > 0.43 && d < 1.14; })); };
+  unmatched.push(...tickHold);
   // d) 立面里没写范围、但有引线指向某一排的编号：引线落点所在那一跨（相邻两轴之间）改为该编号
   for (let i = unmatched.length - 1; i >= 0; i--) {
     const lb = unmatched[i]; if (lb.colPlan) continue;
@@ -3651,6 +3695,7 @@ export function analyze(db, opt = {}) {
       for (const t of texts) { let m = ADD.exec(t.text || ''); if (!m) { const m4 = ADD4.exec(t.text || ''); if (m4 && addHint(t)) m = [m4[0], 'H' + m4[1].replace(/\s/g, '')]; }
         if (!m || Math.abs(Math.sin(t.rot || 0)) < 0.7) continue;
         const sp = parseSpec(m[1].trim()); if (!sp || !/^(T|H|H2)$/.test(sp.kind)) continue;
+        if (secParts.some(q => q.p && q.vert && q.st !== 'dup' && /另加的/.test(q.note || '') && Math.abs(q.p[0] - t.p[0]) < 1 && Math.abs(q.p[1] - t.p[1]) < 1)) continue; // 这处文字旁边单独画了另加那根柱的双线轮廓，前面已经按轮廓量过长度、单列了
         const c = textCenter(t), h = t.h || 300, Lt = t.text.length * h * (t.xs || 0.7) * 0.9;
         const key = `${Math.round(c[0] / 20)}|${Math.round(c[1] / 20)}|${m[1]}`; if (seen.has(key)) continue; seen.add(key);
         // 旁边的柱：盖住文字中心高度、离文字最近的竖向构件线；同一根柱的另一条轮廓线（平行、上下端差不多）
@@ -5654,7 +5699,10 @@ export function analyze(db, opt = {}) {
       const w = x1 - x0, h = y1 - y0; if (w < 100 || h < 100 || w > 1500 || h > 1500 || Math.abs(w - h) > 0.6 * Math.max(w, h)) continue; const c = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(w, h)], tt = titleOf(c); if (tt) (byV.get(tt) || byV.set(tt, []).get(tt)).push(c); }
     siteCopy = siteCopies({ titles, colSyms: byV, axPos, baseFeet, titleOf, levelOf: tt => viewLevels[tt.text] ?? (colNotes.find(n => n.tt === tt) || {}).v });
     for (const c of siteCopy.out) warnings.push(`「${c.titles.map(t => t.text).join('」「')}」：${c.why}，按 ${c.k} 座计（多出来的 ${c.k - 1} 座列为推算，请核对）`); }
-  const result70 = { bandNotes, secTypos, matTexts, noteLayers, frameBase, footOff, siteCopies: siteCopy.out.map(c => ({ ...c, titles: c.titles.map(t => t.text) })), siteCopyDbg: siteCopy.dbg, strutSpecs, braceAsm, braceLace, craneDet, craneNode, embeds, smallPlates, canopyNode, zoneIdAt, latInfo, corbSpec, corbUse, frameColMiss, frameTxt, lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, colAtFrame, colDefDbg, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
+  for (const o of noView.values()) warnings.push(o.view ? `「${o.view}」里有 ${o.n} 根斜着画的线（共 ${(o.len / 1000).toFixed(1)} m，图层 ${o.layer}）没写编号：这张图写了编号的檩条全是横平竖直的，这些多半是旁边大样图里的斜杆，没有按“未注明均为 ${o.id}”计，请核对`
+    : `有 ${o.n} 根没写编号的线（共 ${(o.len / 1000).toFixed(1)} m，图层 ${o.layer}）不在任何一张布置图范围里，多半是节点大样，没有按“未注明均为 ${o.id}”计，请核对`);
+  if (rowShift.length) warnings.push(`檩条编号写在上下两排线中间、靠最近的线会配错排的，有 ${rowShift.reduce((p, q) => p + q, 0)} 处按上下顺序一一对应重新配了`);
+  const result70 = { rowShift, noView: [...noView.values()], bandNotes, secTypos, matTexts, noteLayers, frameBase, footOff, siteCopies: siteCopy.out.map(c => ({ ...c, titles: c.titles.map(t => t.text) })), siteCopyDbg: siteCopy.dbg, strutSpecs, braceAsm, braceLace, craneDet, craneNode, embeds, smallPlates, canopyNode, zoneIdAt, latInfo, corbSpec, corbUse, frameColMiss, frameTxt, lattice, craneGraph, crossTally, supportAxes:axPos, lowerAxes, frameAtAxis, colAtFrame, colDefDbg, walkOutlines, readIssues:audit.issues, frameNodes, frameBrk, stairCols, colNoteTop, craneBracket, noteTies, viewMult, equivNotes, footprint, colOnFrame, colNumAx, colSpanPlan, colSpanDbg, frameAxes: frameAxes ? [...frameAxes] : null, anchorWashers, roofYC, platPlate, craneWalk, craneAux, titleInfo: titles.map(t => ({ text: t.text, sheet: sheetOf(t.p), detail: !!t.detail })), _viewAt: viewAt, _viewMaps: viewMaps, _vmDbg: vmDbg, _titleNear: titleNear, stairFlight, wallPanel, wallViews, canopyTxt, _strips: strips, _axisSegs: axisSegs, viewAxes, framePerT, frameCnt, frameIds, baseAnchors, viewAxesLoose, sheetRank, secParts, addOns, colStack, colFree, slabViews, stud, _colStackDbg: colStackDbg, stairPlates, typCanopy, noSpecIds, noSpecEst: [...estNoSpec].map(([id, v]) => Object.assign({ id }, v)), frameDupIds, canopySec: canopySec.map(c => ({ title: c.title.text, bldg: c.title.bldg || '', located: c.located, k: c.k, kBad: c.kBad || '', n: c.items.length, kg: Math.round(c.items.reduce((a, g) => a + g.len / 1000 * g.spec.wPerM, 0)) })), secParent, struts, flyBr, gutters, rodDouble, roofBuild, colTopTexts, bldgs, roofLv, steelBase, specConflicts, frameDbg, frameParts, _views, _runs: runs, _titles: titles, _sheets: sheets, _texts: texts, elevMax, viewLevels, weakRigid, textList, stairId, parapet, tread, mentions, footEncased, anchors, baseFeet, specFor, levels, labelCount: labels.reduce((m, l) => (m[l.id] = (m[l.id] || 0) + 1, m), {}), pointLabels: pointLabels.map(l => ({ id: l.id, p: l.t.p, sheet: l.sheet, title: titleOf(l.t.p), brk: bracketLen(l), leadMiss: l.leadMiss || null })), rows: [...rows.values()], unmatched: unmatched.map(l => ({ id: l.id, p: l.t.p, c: l.c, rot: l.t.rot, h: l.t.h })), specMap, memberLayers, layerHits: [...layerHits], warnings, defaults, pieces, unlabeled, ambiguous, sheets, titles: titles.map(t => t.text), stats: { texts: texts.length, lines: lines.length, labels: labels.length, unmatched: unmatched.length } };
   Object.defineProperty(result70, 'evidenceInput', {value:{F, titles, titleOf, sheetOf, tableIdKeys, extraTexts:opt.extraTexts||[], lostArcs}});
   return result70;
 }
