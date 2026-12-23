@@ -88,14 +88,19 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
     if (counted(r)) e[part] += w; else if (r.st === 'dup') e[part === 'col' ? 'dupCol' : 'dupBeam'] += w; }
   const fcN = {}; for (const [id, n] of Object.entries(fc)) fcN[nid(id)] = Math.max(fcN[nid(id)] || 0, n);
   const med = a => { a.sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
-  const perC = med([...fr].filter(([id, e]) => fcN[id] > 0 && e.col > 0 && e.beam > 0).map(([id, e]) => e.col / fcN[id]));
-  const perB = med([...fr].filter(([id, e]) => fcN[id] > 0 && e.col > 0 && e.beam > 0).map(([id, e]) => e.beam / fcN[id]));
+  // 缺柱按“这榀已经算到的梁 × 同类刚架的柱梁比”估，缺梁反过来；柱梁都没有的才按同类每榀估。
+  //   雨篷刚架（YGJ/YPGJ）和主体刚架轻重差十几倍，分开取参照：雨篷刚架没有同类可比时只报警、不估数
+  const canF = id => /^YP?GJ/.test(id), fullFr = [...fr].filter(([id, e]) => fcN[id] > 0 && e.col > 0 && e.beam > 0), like = id => fullFr.filter(([o]) => canF(o) === canF(id));
+  const estFr = (id, e, n) => { const L = like(id); if (!L.length) return 0;
+    if (!e.col && !e.beam) return (med(L.map(([o, x]) => x.col / fcN[o])) + med(L.map(([o, x]) => x.beam / fcN[o]))) * n;
+    return e.beam ? e.beam * med(L.map(([, x]) => x.col / x.beam)) : e.col * med(L.map(([, x]) => x.beam / x.col)); };
   if (Object.keys(fc).length) checked.push('刚架榀数');
   for (const [id0, n] of Object.entries(fc)) { if (!(n > 0)) continue; const id = nid(id0), e = fr.get(id) || { col: 0, beam: 0, dupBeam: 0, dupCol: 0 };
     if (e.col > 0 && e.beam > 0) continue;
+    if (!e.col && e.beam > 0 && R?.frameHung?.[id]) continue; // 从主体刚架柱上挑出来的雨篷梁，本来就没有自己的柱
     const miss = !e.col && !e.beam ? '柱和梁都没算到' : !e.beam ? '只算了柱、梁一根没计入' : '只算了梁、柱一根没计入';
-    const dupT = e.dupBeam + e.dupCol, est = (e.col ? 0 : perC * n) + (e.beam ? 0 : perB * n), gap = perC || perB ? est : dupT; // 只估缺的那部分
-    push(n >= 3 || gap >= 0.02 * tot ? 'bad' : 'mid', !e.beam ? 'beam' : 'col', gap, `刚架 ${id0}：平面上有 ${n} 榀，立面里${miss}${dupT > 0 ? `（${t1(dupT)} t 被判为“已在别的图算过”删掉了）` : ''}。${gap > 0 ? `按其他刚架每榀估约少 ${t1(gap)} t。` : ''}请核对刚架立面是否认出来、有没有“同 GJ-xx / 镜像”的说明。`, { key: 'frame:' + id }); }
+    const dupT = e.dupBeam + e.dupCol, est = estFr(id, e, n), gap = est || dupT; // 只估缺的那部分
+    push(n >= 3 || gap >= 0.02 * tot ? 'bad' : 'mid', !e.beam ? 'beam' : 'col', gap, `刚架 ${id0}：平面上有 ${n} 榀，立面里${miss}${dupT > 0 ? `（${t1(dupT)} t 被判为“已在别的图算过”删掉了）` : ''}。${gap > 0 ? `按同类刚架的柱梁比例估约少 ${t1(gap)} t。` : ''}请核对刚架立面是否认出来、有没有“同 GJ-xx / 镜像”的说明。`, { key: 'frame:' + id }); }
   // ⑤ 去重删光：一个编号所有的行都被判为重复、别处又没有同编号计入的
   const byId = new Map();
   for (const r of rows) { const id = r.id; if (!id || id === '未注明' || /（/.test(id) || r.anchor) continue; const e = byId.get(id) || byId.set(id, { inc: 0, dup: 0, dupKg: 0, sys: '', why: '' }).get(id);
@@ -160,7 +165,7 @@ export function guard({ rows, wOf, stdOf, estOf = () => false, fp, crane, R, fix
 //   ① 只补红色、少算方向；黄色只提醒。
 //   ② 还要有“这类构件本来就该有”的证据：图纸里有这一类的图名（含目录、图签），或这一类已经读到了一部分构件；
 //      两样都没有（如无檩体系、没有吊车）不补，只提醒。
-//   ③ 统计类缺口按同类厂房“常见下限”（参考最小值，偏保守）补，不按中位数；分刚架编号的缺口按其他刚架每榀估。
+//   ③ 统计类缺口按同类厂房“常见下限”（参考最小值，偏保守）补，不按中位数；分刚架编号的缺口按同类刚架的柱梁比例估。
 //   ④ 分类按手算稿：钢柱 / 钢梁 / 支撑 / 吊车梁；檩条缺口分不清屋面还是墙面，单列“檩条（屋墙待分）”，不全塞进屋面檩条。
 export const FILL_CAT = { col: '钢柱', beam: '钢梁', purlin: '檩条（屋墙待分）', brace: '支撑（类型待分）', crane: '吊车梁' };
 // “这类构件本来就该有”的图名证据：避开柱脚/柱间支撑/柱网、吊车梁/墙梁、吊车荷载这类容易误配的词
@@ -179,7 +184,7 @@ export function guardFills(g, titles = []) {
   for (const [sys, o] of by) { const kg = Math.round(Math.max(o.stat, o.parts)); if (kg < 1000) continue;
     const tHit = titles.map(ttxt).find(t => FILL_TITLE[sys].test(t)), have = (g.W?.[sys] || 0) > 0;
     if (!tHit && !have) continue;
-    out.push({ sys, cat: FILL_CAT[sys], kg, why: o.why.join('；') + `（实际补入 ${(kg / 1000).toFixed(1)} t：${o.parts > o.stat ? '按其他刚架每榀估' : '按同类厂房常见下限，偏保守，不按中位数'}；依据：${tHit ? `图纸里有「${tHit}」` : '这一类已读到一部分构件'}）` }); }
+    out.push({ sys, cat: FILL_CAT[sys], kg, why: o.why.join('；') + `（实际补入 ${(kg / 1000).toFixed(1)} t：${o.parts > o.stat ? '按同类刚架的柱梁比例估' : '按同类厂房常见下限，偏保守，不按中位数'}；依据：${tHit ? `图纸里有「${tHit}」` : '这一类已读到一部分构件'}）` }); }
   return out;
 }
 export function guardHeadline(g) {
