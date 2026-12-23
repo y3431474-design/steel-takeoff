@@ -18,13 +18,13 @@ export function flattenArch(db) {
       let ly = e.layer ?? '0'; if (ly === '0' && pl) ly = pl;
       if (e.isVisible === false || off.has(ly)) continue;
       const M = (e.extrusionDirection?.z ?? 1) < 0 && e.type !== 'LINE' ? mul(m, [-1, 0, 0, 1, 0, 0]) : m;
-      const add = (P, closed) => { const Q = P.map(p => at(M, p[0], p[1])); if (Q.length > 1) L.push({ ly, P: Q, closed: !!closed, box: boxOf(Q) }); };
+      const add = (P, closed, w = 0) => { const Q = P.map(p => at(M, p[0], p[1])); if (Q.length > 1) L.push({ ly, P: Q, closed: !!closed, box: boxOf(Q), w: w * Math.hypot(M[0], M[1]), c: e.colorIndex }); };
       switch (e.type) {
         case 'LINE': add([[e.startPoint.x, e.startPoint.y], [e.endPoint.x, e.endPoint.y]]); break;
         case 'LWPOLYLINE': case 'POLYLINE2D': case 'POLYLINE': {
           const v = (e.vertices || []).map(q => [q.x, q.y]); if (v.length < 2) break;
           const cl = !!((e.flag || 0) & 513) || (v.length > 3 && Math.hypot(v[0][0] - v[v.length - 1][0], v[0][1] - v[v.length - 1][1]) < 1);
-          add(v, cl); break; }
+          add(v, cl, e.constantWidth || 0); break; }
         case 'CIRCLE': { const c = at(M, e.center.x, e.center.y); C.push({ ly, x: c[0], y: c[1], r: e.radius * Math.hypot(M[0], M[1]) }); break; }
         case 'TEXT': case 'ATTRIB': { const q = e.type === 'TEXT' ? e : (typeof e.text === 'object' ? e.text : e); const s = plain(q.text).trim(); if (!s || !q.startPoint) break;
           const p = at(M, q.startPoint.x, q.startPoint.y); T.push({ ly, x: p[0], y: p[1], h: (q.textHeight || 0) * Math.hypot(M[2], M[3]), rot: (q.rotation || 0) + Math.atan2(M[1], M[0]), s }); break; }
@@ -56,7 +56,7 @@ export function flattenArch(db) {
 }
 
 // 同一行上挨着写的字拼成一句（门窗编号“FM 丙 1522”、标高“8.650 ( 檐口 )”常被拆成几段）
-const FULL = /(?:FM[甲乙丙]?|GM|JLM|JM|TLM|BYC|C|M)\d{4}/;
+const FULL = /(?:F[MC][甲乙丙]?|F?GM[甲乙丙]?|F?JLM|JM|TLM|BYC|XC[A-Z]?|C|M)\d{4}/;
 function phrases(T, gap = 1.2) {
   const G = [[], [], [], []], out = [];
   for (const t of T) { const r = Math.round(t.rot / (Math.PI / 2)) & 3, u = [Math.cos(t.rot), Math.sin(t.rot)]; G[r].push({ ...t, a: t.x * u[0] + t.y * u[1], b: -t.x * u[1] + t.y * u[0], r }); }
@@ -79,34 +79,40 @@ export function readSheets(F) {
   const big = C.filter(c => c.r > 200 && c.r < 3000), cell = new Map(), key = (x, y) => Math.floor(x / 3000) + ',' + Math.floor(y / 3000);
   for (const c of big) { const k = key(c.x, c.y); (cell.get(k) || cell.set(k, []).get(k)).push(c); }
   const lab = new Map();
-  for (const t of T) { if (!/^(\d{1,2}|[A-Z]{1,2}|\d?-?[A-Z])$/.test(t.s)) continue; let best = null;
+  for (const t of T) { if (!/^(\d{1,2}|[A-Z]{1,2}|\d?-?[A-Z]|\d{1,2}\/(?:\d{1,2}|[A-Z]{1,2}))$/.test(t.s)) continue; let best = null;
     for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const c of cell.get(key(t.x + i * 3000, t.y + j * 3000)) || []) { const d = Math.hypot(c.x - t.x, c.y - t.y); if (d < c.r * 1.3 && (!best || d < best.d)) best = { c, d }; }
     if (best) lab.set(Math.round(best.c.x / 20) + ',' + Math.round(best.c.y / 20), { s: t.s, x: best.c.x, y: best.c.y, r: best.c.r }); }
   const line = (ax, o) => { const G = [...lab.values()].sort((a, b) => a[o] - b[o] || a[ax] - b[ax]), rows = [];
     // 同一排轴号的坐标常差零点几毫米，先后次序会乱；一个轴号能把两截接上时要并成一排，不能各算各的
-    for (const p of G) { const hit = rows.filter(r => Math.abs(r.at - p[o]) < 50 && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < 20000), r = { at: hit[0]?.at ?? p[o], pts: [...hit.flatMap(r => r.pts), p] };
+    for (const p of G) { const hit = rows.filter(r => Math.abs(r.at - p[o]) < Math.max(50, .2 * p.r) && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < 20000), r = { at: hit[0]?.at ?? p[o], pts: [...hit.flatMap(r => r.pts), p] };
       for (const h of hit) rows.splice(rows.indexOf(h), 1); rows.push(r); }
     return rows.filter(r => r.pts.length >= 3).map(r => { r.pts.sort((a, b) => a[ax] - b[ax]); r.lo = r.pts[0][ax]; r.hi = r.pts[r.pts.length - 1][ax]; return r; }); };
   const rows = line('x', 'y'), cols = line('y', 'x');
   const P = phrases(T); F.phr = P;
   const titles = []; for (const t of P) { const k = KIND(t.s); if (k && t.r === 0 && t.s.length < 30 && !titles.some(u => u.kind === k && Math.hypot(u.x - t.x, u.y - t.y) < 10 * t.h)) titles.push({ kind: k, s: t.s, x: t.x, y: t.y, h: t.h }); }
-  const views = [];
+  const views = [], bare = [];
   for (const t of titles) { // 图名上方最近、左右盖得住它的那排轴号
     const r = rows.filter(r => t.x > r.lo - 2000 && t.x < r.hi + 2000 && r.at > t.y && r.at - t.y < .4 * (r.hi - r.lo)).sort((a, b) => a.at - b.at)[0]; if (!r || views.some(v => v.row === r)) continue;
     if (r.hi - r.lo < 10000) continue; const v = { kind: t.kind, title: t.s, x: t.x, y: t.y, h: t.h, row: r, x0: r.lo, x1: r.hi };
     if (t.kind === 'elev' || t.kind === 'sect') { v.y0 = r.at; v.y1 = Infinity; }
     else { const top = rows.filter(q => q.at > r.at + 1000 && Math.abs(q.lo - r.lo) < 100 && q.pts.length >= r.pts.length - 1).sort((a, b) => a.at - b.at)[0]; if (!top) continue;
-      const c = cols.filter(q => q.lo > r.at && q.hi < top.at && q.at > r.lo - (r.hi - r.lo) && q.at < r.hi + (r.hi - r.lo)).sort((a, b) => b.pts.length - a.pts.length)[0]; if (!c) continue;
-      v.col = c; v.y0 = r.at; v.y1 = top.at; }
+      const c = cols.filter(q => q.lo > r.at && q.hi < top.at && q.at > r.lo - (r.hi - r.lo) && q.at < r.hi + (r.hi - r.lo)).sort((a, b) => b.pts.length - a.pts.length)[0]; v.y0 = r.at; v.y1 = top.at; if (!c) { bare.push(v); continue; }
+      v.col = c; }
     views.push(v); }
+  // 有的平面图没画字母轴号：同一份图里有一张数字轴线、上下尺寸都一样的平面图，就借它的字母轴号
+  for (const v of bare) { const u = views.find(u => u.col && u.kind === v.kind && u.row.pts.length === v.row.pts.length && Math.abs((u.y1 - u.y0) - (v.y1 - v.y0)) < 5 && u.row.pts.every((p, i) => Math.abs((p.x - u.x0) - (v.row.pts[i].x - v.x0)) < 5)); if (!u) continue;
+    const dx = v.x0 - u.x0, dy = v.y0 - u.y0; v.col = { ...u.col, at: u.col.at + dx, lo: u.col.lo + dy, hi: u.col.hi + dy, pts: u.col.pts.map(p => ({ ...p, x: p.x + dx, y: p.y + dy })) }; v.lent = true; views.push(v); }
   for (const v of views) if (v.y1 === Infinity) { const up = views.filter(u => u !== v && u.y > v.row.at && u.x0 < v.x1 && u.x1 > v.x0).map(u => u.y); v.y1 = Math.min(v.row.at + .9 * (v.x1 - v.x0), ...up); }
   // 一套图：离得近的几张图归一套
   const sets = [];
   for (const v of views) { const W = v.x1 - v.x0; const hit = sets.filter(s => s.views.some(u => Math.abs(u.x0 - v.x0) < 3 * W && Math.abs(u.y0 - v.y0) < 4 * W)); const s = { views: [v] };
     for (const h of hit) { s.views.push(...h.views); sets.splice(sets.indexOf(h), 1); } sets.push(s); }
+  // 两套图（提资图、方案图）左右挨着放时会并成一套：里面有几张一样的一层平面，就按离哪张近拆开
+  for (const s of [...sets]) { const g = s.views.filter(v => v.kind === 'ground' && s.views.some(u => u !== v && u.kind === 'ground' && u.row.pts.length === v.row.pts.length && Math.abs((u.x1 - u.x0) - (v.x1 - v.x0)) < 100)); if (g.length < 2) continue;
+    const part = g.map(() => ({ views: [] })), far = (v, q) => Math.hypot((v.x0 + v.x1 - q.x0 - q.x1) / 2, (v.y0 - q.y0) / 4); for (const v of s.views) { let b = 0; g.forEach((q, i) => { if (far(v, q) < far(v, g[b])) b = i; }); part[b].views.push(v); } sets.splice(sets.indexOf(s), 1, ...part); }
   const full = sets.filter(s => s.views.some(v => v.kind === 'ground') && s.views.some(v => v.kind === 'elev'));
   for (const s of full) { const X0 = Math.min(...s.views.map(v => v.x0)), X1 = Math.max(...s.views.map(v => v.x1)), Y1 = Math.max(...s.views.map(v => v.y1)), W = X1 - X0, h = Math.max(...s.views.map(v => v.h));
-    const near = P.filter(t => t.r === 0 && t.h > 5 * h && /厂房|仓库|号|#|方案|车间/.test(t.s) && t.x > X0 - 2.5 * W && t.x < X1 + W && t.y > Y1 - W && t.y < Y1 + 5 * W).sort((a, b) => (/方案图/.test(b.s) - /方案图/.test(a.s)) || a.y - b.y);
+    const near = P.filter(t => t.r === 0 && t.h > 5 * h && /厂房|仓库|号|#|方案|车间|提资/.test(t.s) && t.x > X0 - 2.5 * W && t.x < X1 + W && t.y > Y1 - W && t.y < Y1 + 5 * W).sort((a, b) => (/方案图/.test(b.s) - /方案图/.test(a.s)) || a.y - b.y);
     s.name = near[0]?.s || '未命名'; s.box = [X0 - W, Math.min(...s.views.map(v => v.y)) - 1.2 * W, X1 + 1.2 * W, Y1 + .4 * W]; s.score = (/方案图/.test(s.name) ? 100 : 0) + s.views.length; }
   full.sort((a, b) => b.score - a.score || b.box[0] - a.box[0]);
   return full;
