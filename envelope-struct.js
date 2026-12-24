@@ -57,7 +57,7 @@ export function structOf(F) {
     const Q = secs.filter(q => q.x > a - 3000 && q.x < b + 3000 && q.y > r.c && q.y - r.c < 45000), H = Q.flatMap(q => q.s.match(/^H(\d+)(?:~(\d+))?/).slice(1).filter(Boolean).map(Number)); if (H.length) beams.push({ id: id(t.s), nm: t.s, run: r, lo: Math.min(...H), hi: Math.max(...H), seg: segsOf(F, Q, a, b, flat) }); }
   for (const r of runs.filter(r => r.dir === 'x' && /\d/.test(r.p[0].s))) for (const l of runs) { if (l.dir !== 'y' || !/[A-Z]/.test(l.p[0].s) || Math.abs(l.c - r.p[0].v) > 60000) continue; const y0 = l.p[0].v, y1 = l.p[l.p.length - 1].v; if (Math.min(Math.abs(r.c - y0), Math.abs(r.c - y1)) > 40000) continue;
     const at = new Map(); for (const t of marks) if (t.y > y0 && t.y < y1) { const p = r.p.find(p => near(p.v, t.x, 1200)); if (p) at.set(p.s, id(t.s)); } if (at.size > 2) plans.push({ run: r, col: l, at }); }
-  return { is: heads.length > 1, runs, purlins: purlinsOf(F, runs), size, canopy, levels, beams, plans };
+  return { is: heads.length > 1, runs, purlins: purlinsOf(F, runs), size, canopy, levels, beams, plans, joint: { roof: F.phr.some(t => /屋面檩条伸缩缝/.test(t.s)), wall: F.phr.some(t => /墙檩条伸缩缝|墙面檩条伸缩缝/.test(t.s)) }, deckNote: F.phr.map(t => t.s.match(/[^，,。；;]*楼承板[^，,。；;]*/)?.[0]).find(Boolean) || null };
 }
 
 // 轴号认得出、间距却对不上，就是放错了楼栋的结构图

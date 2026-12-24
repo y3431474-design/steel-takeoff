@@ -1,6 +1,7 @@
 // 围护算量页面。自己的上传、参数、清单和导出，只和结构算量共用解析引擎，不读也不改结构算量的数据。
 import { Dwg_File_Type, LibreDwg } from './lib/dist/libredwg-web.js';
 import { sheetsOf, slabsOf, calcEnvelope, ITEMS } from './envelope-calc.js';
+import { whyNot } from './envelope-read.js';
 import { envelopeBook } from './envelope-xlsx.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,7 +124,7 @@ async function add(list) {
         if (!dwg) throw new Error('文件打不开，可能加密、损坏或版本不支持');
         const db = lib.convert(dwg); try { lib.dwg_free(dwg); } catch (e) { /* 忽略 */ }
         const slabs = slabsOf(db), { F, sets, struct } = sheetsOf(db), arch = sets.length > 0 && !slabs.length, st = !arch && (struct.is || slabs.length) ? struct : null;
-        E.files = E.files.filter(o => o.name !== f.name); fresh ||= arch; E.files.push({ name: f.name, file: f, slabs, struct: st, F: arch ? F : null, sets: arch ? sets : [] });
+        E.files = E.files.filter(o => o.name !== f.name); fresh ||= arch; E.files.push({ name: f.name, file: f, slabs, struct: st, F: arch ? F : null, sets: arch ? sets : [], why: !arch && !st ? whyNot(F) : '' });
       } catch (e) { console.error(e); failed.push(`${f.name}：${e.message}`); }
     }
     if (fresh) { E.pick = 0; E.opt = E.opt.purlin ? { purlin: E.opt.purlin } : {}; } calc();
@@ -145,7 +146,7 @@ function calc() {
   if (c && !wait) try { E.R = calcEnvelope(c.f.F, c.set, { ...E.opt, loss: E.loss, slabs, struct }); } catch (e) { console.error(e); say('计算出错：' + e.message, true); }
   if (E.R) say(`算好了：${E.R.rows.length} 行明细。` + (E.R.missing.length ? `还有 ${E.R.missing.length} 样图上没写，请在右边黄框里填或确认。` : ''));
   else if (wait) say('还缺结构图。围护量要拿结构图核对，请再放入结构图。', true);
-  else if (E.files.length && !c) say('没找到建筑图（要有一层平面图和立面图），请再放入建筑图。', true);
+  else if (E.files.length && !c) say('没找到建筑图（要有一层平面图和立面图），请再放入建筑图。' + E.files.filter(f => f.why).map(f => `${f.name}：${f.why}。`).join(''), true);
   onlyStruct(!!E.files.length && !c); if (wait) needStruct(); else if (E.R?.struct && !E.R.struct.none && !E.R.struct.same) warnStruct(E.R.struct);
   out.disabled = !E.R; E.only = null; form(all); files(); show();
 }

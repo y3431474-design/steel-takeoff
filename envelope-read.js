@@ -73,7 +73,9 @@ function phrases(T, gap = 1.2) {
 
 const KIND = s => /立面图/.test(s) ? 'elev' : /剖面图/.test(s) ? 'sect' : /屋(顶|面)[层]?.{0,3}平面图/.test(s) ? 'roof' : /(一|首|底|1)层.{0,4}平面图/.test(s) ? 'ground' : /平面图/.test(s) ? 'floor' : null;
 
-export function readSheets(F) {
+// 先按常见画法认；一套都认不出，再放宽一次（柱距大、图名写在图的右下角外面）
+export function readSheets(F) { const s = readOnce(F, false); return s.length ? s : readOnce(F, true); }
+function readOnce(F, loose) {
   const { T, C } = F;
   // 轴号：圆圈里的数字或字母，成排的是一组
   const big = C.filter(c => c.r > 200 && c.r < 3000), cell = new Map(), key = (x, y) => Math.floor(x / 3000) + ',' + Math.floor(y / 3000);
@@ -84,7 +86,7 @@ export function readSheets(F) {
     if (best) lab.set(Math.round(best.c.x / 20) + ',' + Math.round(best.c.y / 20), { s: t.s, x: best.c.x, y: best.c.y, r: best.c.r }); }
   const line = (ax, o) => { const G = [...lab.values()].sort((a, b) => a[o] - b[o] || a[ax] - b[ax]), rows = [];
     // 同一排轴号的坐标常差零点几毫米，先后次序会乱；一个轴号能把两截接上时要并成一排，不能各算各的
-    for (const p of G) { const hit = rows.filter(r => Math.abs(r.at - p[o]) < Math.max(50, .2 * p.r) && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < 20000), r = { at: hit[0]?.at ?? p[o], pts: [...hit.flatMap(r => r.pts), p] };
+    for (const p of G) { const hit = rows.filter(r => Math.abs(r.at - p[o]) < Math.max(50, .2 * p.r) && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < (loose ? 36000 : 20000)), r = { at: hit[0]?.at ?? p[o], pts: [...hit.flatMap(r => r.pts), p] };
       for (const h of hit) rows.splice(rows.indexOf(h), 1); rows.push(r); }
     return rows.filter(r => r.pts.length >= 3).map(r => { r.pts.sort((a, b) => a[ax] - b[ax]); r.lo = r.pts[0][ax]; r.hi = r.pts[r.pts.length - 1][ax]; return r; }); };
   const rows = line('x', 'y'), cols = line('y', 'x');
@@ -92,7 +94,9 @@ export function readSheets(F) {
   const titles = []; for (const t of P) { const k = KIND(t.s); if (k && t.r === 0 && t.s.length < 30 && !titles.some(u => u.kind === k && Math.hypot(u.x - t.x, u.y - t.y) < 10 * t.h)) titles.push({ kind: k, s: t.s, x: t.x, y: t.y, h: t.h }); }
   const views = [], bare = [];
   for (const t of titles) { // 图名上方最近、左右盖得住它的那排轴号
-    const r = rows.filter(r => t.x > r.lo - 2000 && t.x < r.hi + 2000 && r.at > t.y && r.at - t.y < .4 * (r.hi - r.lo)).sort((a, b) => a.at - b.at)[0]; if (!r || views.some(v => v.row === r)) continue;
+    const r = rows.filter(r => t.x > r.lo - 2000 && t.x < r.hi + 2000 && r.at > t.y && r.at - t.y < .4 * (r.hi - r.lo)).sort((a, b) => a.at - b.at)[0]
+      // 图名写在平面图右下角外面，比下面那排轴号还高：找挨着它的那排轴号
+      || (loose && t.kind !== 'elev' && t.kind !== 'sect' ? rows.filter(r => t.x > r.hi && t.x < r.hi + .06 * (r.hi - r.lo) && t.y >= r.at && t.y - r.at < .06 * (r.hi - r.lo)).sort((a, b) => b.at - a.at)[0] : null); if (!r || views.some(v => v.row === r)) continue;
     if (r.hi - r.lo < 10000) continue; const v = { kind: t.kind, title: t.s, x: t.x, y: t.y, h: t.h, row: r, x0: r.lo, x1: r.hi };
     if (t.kind === 'elev' || t.kind === 'sect') { v.y0 = r.at; v.y1 = Infinity; }
     else { const top = rows.filter(q => q.at > r.at + 1000 && Math.abs(q.lo - r.lo) < 100 && q.pts.length >= r.pts.length - 1).sort((a, b) => a.at - b.at)[0]; if (!top) continue;
@@ -108,6 +112,10 @@ export function readSheets(F) {
   for (const v of views) { const W = v.x1 - v.x0; const hit = sets.filter(s => s.views.some(u => Math.abs(u.x0 - v.x0) < 3 * W && Math.abs(u.y0 - v.y0) < 4 * W)); const s = { views: [v] };
     for (const h of hit) { s.views.push(...h.views); sets.splice(sets.indexOf(h), 1); } sets.push(s); }
   // 两套图（提资图、方案图）左右挨着放时会并成一套：里面有几张一样的一层平面，就按离哪张近拆开
+  // 两套图上下叠着放：每张图归它上面最近的那张一层平面（一套图都是平面在上、立面剖面往下排；反过来排的归下面最近的）
+  for (const s of [...sets]) { const g = s.views.filter(v => v.kind === 'ground' && s.views.some(u => u !== v && u.kind === 'ground' && u.row.pts.length === v.row.pts.length && Math.abs((u.x1 - u.x0) - (v.x1 - v.x0)) < 100)).sort((a, b) => a.y0 - b.y0); if (g.length < 2) continue;
+    if (!g.every((v, i) => !i || (Math.abs(v.x0 - g[0].x0) < .2 * (v.x1 - v.x0) && v.y0 > g[i - 1].y1))) continue; const down = s.views.some(v => v.y1 < g[0].y0), part = g.map(() => ({ views: [] }));
+    for (const v of s.views) { let b = g.indexOf(v); if (b < 0) b = down ? g.findIndex(q => q.y0 > v.y0) : g.findLastIndex(q => q.y0 < v.y0); part[b < 0 ? (down ? g.length - 1 : 0) : b].views.push(v); } sets.splice(sets.indexOf(s), 1, ...part); }
   for (const s of [...sets]) { const g = s.views.filter(v => v.kind === 'ground' && s.views.some(u => u !== v && u.kind === 'ground' && u.row.pts.length === v.row.pts.length && Math.abs((u.x1 - u.x0) - (v.x1 - v.x0)) < 100)); if (g.length < 2) continue;
     const part = g.map(() => ({ views: [] })), far = (v, q) => Math.hypot((v.x0 + v.x1 - q.x0 - q.x1) / 2, (v.y0 - q.y0) / 4); for (const v of s.views) { let b = 0; g.forEach((q, i) => { if (far(v, q) < far(v, g[b])) b = i; }); part[b].views.push(v); } sets.splice(sets.indexOf(s), 1, ...part); }
   const full = sets.filter(s => s.views.some(v => v.kind === 'ground') && s.views.some(v => v.kind === 'elev'));
@@ -118,3 +126,12 @@ export function readSheets(F) {
   return full;
 }
 export { phrases, median };
+
+// 认不出建筑图时，说清楚缺哪样
+export function whyNot(F) {
+  const has = re => F.phr.some(t => re.test(t.s) && t.s.length < 40), bub = F.C.filter(c => c.r > 300 && c.r < 3000).length;
+  if (!has(/平面图/)) return '没找到“一层平面图”这样的图名';
+  if (!has(/立面图/)) return '找到了平面图名，没找到立面图名';
+  if (bub < 4) return '找到了图名，没找到轴号圆圈（可能轴号是图块或外部参照，没带进来）';
+  return '找到了图名和轴号，但轴号排不成完整的一行和一列，没法对上图名';
+}
