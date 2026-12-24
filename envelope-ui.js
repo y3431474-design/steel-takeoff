@@ -159,7 +159,7 @@ function askBox(R) {
   const box = $('evAsk'), L = R?.asks || []; box.hidden = !L.length; if (!L.length) return;
   box.innerHTML = `<b>${R.missing.length ? `图上没写，请填或确认（还差 ${R.missing.length} 样）` : L.some(a => E.opt[a.k] == null) ? '请填或确认' : '图上没写，已按您填的算'}</b><div class="ev-form">` + L.map(a => { const v = E.opt[a.k] ?? '';
     return `<label>${esc(a.label)}<input ${a.text ? 'type="text" placeholder="例如 6×0.5×100"' : 'type="number" step="any" min="0"'} data-k="${a.k}" value="${esc(v)}"><small>${esc(a.why)}</small>${a.hint != null && String(v) !== String(a.hint) ? `<button type="button" class="btn" data-use="${a.k}">图上量到 ${esc(a.hint)}，用它</button>` : ''}</label>`; }).join('')
-    + (R.canLay ? `<label>窗扣外板（图上没画排板线）<select data-k="lay"><option value="">从墙左端起排，盖住八成才扣</option><option value="whole"${E.opt.lay === 'whole' ? ' selected' : ''}>每樘按能放下的整块板扣</option></select><small>两种算法差多少，看“推算和冲突”</small></label>` : '') + '</div>';
+    + '</div>';
 }
 function form(all) {
   const R = E.R; askBox(R); $('evLossBox').hidden = !R; if (!R) { $('evForm').innerHTML = '<p class="note">放入图纸后，这里列出从图上读到的参数，可以改。</p>'; return; }
@@ -195,7 +195,7 @@ function chkView(R) {
   const line = a => `<tr${a.c ? ` class="${a.c}"` : ''}>${a.t.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`, H = a => a.map(x => [x]), none = '<p class="note">没有。</p>';
   const ST = R.struct, st = !ST ? '' : '<h3>建筑图和结构图核对</h3>' + (ST.none ? '<p class="note">没放结构图，都没核。下面的数量只按建筑图算，可能有偏差。</p>' : table(H(['项目', '建筑图', '结构图', '结果', '说明']), ST.rows.map(r => line({ c: r.res === '不一致' ? 'neg' : '', t: [r.what, r.a, r.b, r.res, r.why] }))));
   const op = R.options.filter(o => o.rows.length).map(o => `<h3>${esc(o.name)}（${o.on ? '已勾选，计入' : '没勾选，不计入'}）</h3><p class="note">${esc(o.why)}。合计 ${fmt(o.v)}${o.unit}。</p>` + table(H(['部位', '长 m', '高 m', '依据']), o.rows.map(r => line({ t: [r[0], fmt(r[1], 3), fmt(r[2], 3), r[4]] })))).join('');
-  return st + op + '<h3>推算项（图上没有直接依据，请确认）</h3>' + (R.infer.length ? table(H(['项目', '数量', '说明']), R.infer.map(c => line({ t: [c.what, c.v, c.why] }))) : none)
+  return st + op + (R.skipped?.length ? '<h3>没算的东西（规则要求，网站还不会自动算）</h3>' + table(H(['项目', '图上情况', '说明']), R.skipped.map(c => line({ t: c }))) : '') + '<h3>推算项（图上没有直接依据，请确认）</h3>' + (R.infer.length ? table(H(['项目', '数量', '说明']), R.infer.map(c => line({ t: [c.what, c.v, c.why] }))) : none)
     + '<h3>图纸互相对不上的地方</h3>' + (R.conf.length ? table(H(['项目', '一处', '另一处', '清单用的', '为什么', '差多少']), R.conf.map(c => line({ t: [c.what, c.x, c.y, c.used, c.why, c.diff] }))) : none)
     + '<h3>用到的参数</h3>' + table(H(['参数', '数值', '单位', '出处']), R.notes.map(n => line({ t: [n.name, n.v, n.unit, n.src] })))
     + '<h3>文字和图形两路核对</h3>' + table(H(['项目', '第一路', '第二路', '结果']), [...R.check].sort((a, b) => a.ok - b.ok).map(c => line({ c: c.ok ? '' : 'neg', t: [c.what, c.a, c.b, c.ok ? '一致' : '不一致'] })))

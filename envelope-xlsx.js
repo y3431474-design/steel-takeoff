@@ -41,7 +41,7 @@ export function envelopeBook(X, R) {
     for (const o of R.options) if (o.rows.length) q.push([`${o.name}：怎么算的`], ['部位', '长(m)', '高(m)', '工程量(㎡)', '依据'], ...o.rows.map(r => [r[0], value(r[1], '0.000'), value(r[2], '0.000'), value(r[1] * r[2] * r[3]), r[4]])); }
   part('一、推算项（图上没有直接依据，请确认）', ['项目', '数量', '说明'], R.infer.map(c => [c.what, c.v, c.why]));
   part('二、图纸互相对不上的地方', ['项目', '一处', '另一处', '本清单用的', '为什么', '差多少'], R.conf.map(c => [c.what, c.x, c.y, c.used, c.why, c.diff]));
-  if (R.skipped?.length) part('没算的东西（图上有，不在本清单里）', ['项目', '图上情况', '说明'], R.skipped);
+  if (R.skipped?.length) part('没算的东西（规则要求或图上有，不在本清单里）', ['项目', '图上情况', '说明'], R.skipped);
   part('三、图上没读到、需要填写的参数', ['参数'], R.missing.map(m => [m]));
   part('四、用到的参数', ['参数', '数值', '单位', '出处'], R.notes.map(n => [n.name, n.v, n.unit, n.src]));
   part('五、文字和图形两路核对', ['项目', '第一路', '第二路', '结果'], R.check.map(c => [c.what, c.a, c.b, c.ok ? '一致' : c.one ? '只有一处依据' : '不一致']));
