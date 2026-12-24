@@ -48,6 +48,8 @@ export function structOf(F) {
   const heads = F.phr.filter(t => /(柱脚|锚栓|柱网|刚架|檩条|钢梁|柱间支撑|结构及?支?撑?|楼(承)?板).{0,6}(布置图|立面图)/.test(t.s) && t.s.length < 30), runs = gridRuns(F), size = { wall: new Map(), roof: new Map() };
   // 构件表：一行里写着“墙面檩条 / 屋面檩条”和截面 C250x75x20x2.0
   const names = F.phr.filter(t => /^(墙面|屋面)檩条$/.test(t.s)); for (const t of F.phr) { const m = t.s.match(/^[CZ](\d{3})[xX×*]\d+[xX×*]/); if (!m) continue; const q = names.filter(n => near(n.y, t.y, 1.5 * t.h) && n.x < t.x && t.x - n.x < 40 * t.h).sort((a, b) => b.x - a.x)[0]; if (q) { const M = size[q.s[0] === '墙' ? 'wall' : 'roof'], h = +m[1] / 1000; M.set(h, (M.get(h) || 0) + 1); } }
+  // 构件表里“雨篷梁”那一行的 H 型钢高度
+  const canopy = new Map(), cn = F.phr.filter(t => /^雨[篷棚蓬]梁$/.test(t.s)); for (const t of F.phr) { const m = t.s.match(/^H(\d{3})[xX×*]\d+[xX×*]/); if (m && cn.some(n => near(n.y, t.y, 1.5 * t.h) && n.x < t.x && t.x - n.x < 40 * t.h)) canopy.set(+m[1] / 1000, (canopy.get(+m[1] / 1000) || 0) + 1); }
   const levels = new Map(); for (const t of F.phr) if (/^[+]?\d+\.\d{3}$/.test(t.s)) levels.set(+t.s, (levels.get(+t.s) || 0) + 1);
   const id = s => { const m = s.match(/^GJ-?0?(\d+)$/); return m ? +m[1] : null; }, flat = t => near(Math.sin(t.rot || 0), 0, .1);
   const marks = F.T.filter(t => id(t.s) != null), secs = F.T.filter(t => flat(t) && /^H\d+(~\d+)?[xX×]\d+[xX×]/.test(t.s)), beams = [], plans = [];
@@ -55,7 +57,7 @@ export function structOf(F) {
     const Q = secs.filter(q => q.x > a - 3000 && q.x < b + 3000 && q.y > r.c && q.y - r.c < 45000), H = Q.flatMap(q => q.s.match(/^H(\d+)(?:~(\d+))?/).slice(1).filter(Boolean).map(Number)); if (H.length) beams.push({ id: id(t.s), nm: t.s, run: r, lo: Math.min(...H), hi: Math.max(...H), seg: segsOf(F, Q, a, b, flat) }); }
   for (const r of runs.filter(r => r.dir === 'x' && /\d/.test(r.p[0].s))) for (const l of runs) { if (l.dir !== 'y' || !/[A-Z]/.test(l.p[0].s) || Math.abs(l.c - r.p[0].v) > 60000) continue; const y0 = l.p[0].v, y1 = l.p[l.p.length - 1].v; if (Math.min(Math.abs(r.c - y0), Math.abs(r.c - y1)) > 40000) continue;
     const at = new Map(); for (const t of marks) if (t.y > y0 && t.y < y1) { const p = r.p.find(p => near(p.v, t.x, 1200)); if (p) at.set(p.s, id(t.s)); } if (at.size > 2) plans.push({ run: r, col: l, at }); }
-  return { is: heads.length > 1, runs, purlins: purlinsOf(F, runs), size, levels, beams, plans };
+  return { is: heads.length > 1, runs, purlins: purlinsOf(F, runs), size, canopy, levels, beams, plans };
 }
 
 // 轴号认得出、间距却对不上，就是放错了楼栋的结构图
