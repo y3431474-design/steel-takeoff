@@ -279,7 +279,7 @@ export function calcEnvelope(F, set, opt = {}) {
   const size = c => { const t = tab.get(c); if (t) return [t.w, t.h]; const d = c.match(/(\d\d)(\d\d)/); return [+d[1] * 100, +d[2] * 100]; };
   const isWin = c => /^(X?C|BYC|FC)/.test(c), wallOpen = { b: [], r: [], t: [], l: [] };
   for (const q of codes) { const D = { b: Math.abs(q.y - G.b), t: Math.abs(q.y - G.t), l: Math.abs(q.x - G.l), r: Math.abs(q.x - G.r) }; const k = Object.keys(D).filter(k => (k === 'b' || k === 't' ? q.r % 2 === 0 : q.r % 2 === 1)).sort((a, b) => D[a] - D[b])[0]; if (k && D[k] < 2000) wallOpen[k].push(q); }
-  const tot = new Map(); let jamb = 0; // 门两侧砖墙那一段的长度
+  const tot = new Map();
   // 外板扣门窗。竖铺看洞口宽，横铺看洞口高；窗按规则分档，门按放得下的整块数
   const outCut = (nm, wm, h, n, win, src) => { const k = win ? panelN(hor ? h : wm, P.outMod) : Math.floor((hor ? h : wm) / P.outMod + 1e-6), t = +(k * P.outMod).toFixed(3); if (k) row('outer', `扣 ${nm}，每樘 ${k} 块板${hor ? '高' : '宽'}`, hor ? wm : t, hor ? t : h, -n, src); };
   const inN = (wm, win) => win ? panelN(wm, P.inMod) : Math.floor(wm / P.inMod + 1e-6);
@@ -341,7 +341,6 @@ if (q.box[1] < v.zero + 300) { // 泄爆墙从地面起，砖墙高度以下这�
       else if (el.length !== sameSize && nCode === n) check.push({ what: `${c} ${w.name}`, a: `平面 ${n}`, b: `立面编号 ${nCode}`, ok: true }); else check.push({ what: `${c} ${w.name}`, a: `平面 ${n}${sameSize !== n ? `，同尺寸共 ${sameSize}` : ''}`, b: `立面 ${el.length}`, ok: el.length === sameSize }); if (el.length !== sameSize && nCode !== n && tip.size !== sameSize) conflict(`${c} 数量 ${w.name}`, `平面 ${n}`, `立面同尺寸 ${el.length}`, n, '按平面图');
       const sill = el.length ? (median(el.map(o => o.lo)) - v.zero) / 1000 : isWin(c) ? P.brick : 0, z0 = Math.round(sill * 100) / 100, h9 = Math.max(0, +(z0 + hm - Math.max(z0, P.brick)).toFixed(3)), ar = wm * h9, src = `一层平面图编号，${S}核对${!isWin(c) && z0 > .01 ? `；门底图上在 ${z0.toFixed(2)}m` : ''}`;
       const t = tot.get(c) || { n: 0, wm, hm }; t.n += n; tot.set(c, t); row(isWin(c) ? 'win' : 'door', `${c} ${w.name}`, wm, hm, n, src); if (h9 <= .01) { notes.push({ name: `${c} ${w.name} 不扣板、不算收边`, v: n, unit: '樘', src: `洞口顶 ${(z0 + hm).toFixed(2)}m，全在砖墙（${P.brick}m）里` }); continue; } const per = isWin(c) ? 2 * (wm + hm) : wm + 2 * hm; row('oTrim', `${c} ${w.name}`, per, null, n, src); row('nTrim', `${c} ${w.name}`, per, null, n, src);
-      if (!isWin(c)) jamb += 2 * n * Math.max(0, Math.min(P.brick, z0 + hm) - z0);
       const big = isWin(c) ? wm * hm : ar; // 窗按整樘面积；跨砖墙的门只算落在墙板上的部分
       if (big <= SMALL) { notes.push({ name: `${c} ${w.name} 不扣板`, v: +big.toFixed(2), unit: '㎡', src: (isWin(c) ? '' : '砖墙顶以上') + '不超过 2.5㎡，外板、棉、内板都不扣，收边照算' }); continue; }
       row('wool', `扣 ${c} ${w.name}`, wm, h9, -n, src); const im = inN(wm, isWin(c)); if (im) row('inner', `扣 ${c} ${w.name}，${im} 块板宽`, +(im * P.inMod).toFixed(3), h9, -n, src); outCut(`${c} ${w.name}`, wm, h9, n, isWin(c), src); } }
@@ -393,8 +392,6 @@ if (q.box[1] < v.zero + 300) { // 泄爆墙从地面起，砖墙高度以下这�
   const skipped = [], roofT = roofV ? PH.filter(t => inB(reg(roofV), t.x, t.y)).map(t => t.s) : [], planT = [g, roofV, ...upper].filter(Boolean).flatMap(v => PH.filter(t => inB(reg(v), t.x, t.y)).map(t => t.s)), hitS = (A, re) => A.find(s => s.length < 80 && re.test(s)), wo = rows.filter(q => q.key === 'roofWool').reduce((t, q) => t + q.v, 0).toFixed(2);
   for (const [nm, A, re, why] of [['柔性屋面', [...roofT, ...txt.filter(s => /屋面/.test(s) && !/\d\s*[、)）].*规范/.test(s))], /B-?DECK|(?:TPO|PVC|SBS|EPDM).{0,6}卷材屋面|柔性屋面/i, 'B-DECK 板、PE 膜、岩棉、卷材和它们的收边都没算'], ['虹吸排水', roofT, /虹吸/, '没统计每条天沟的汇水面积'], ['内天沟', roofT, /内天沟/, '天沟和落水管按外天沟算的，请核对'], ['变形缝', planT, /变形缝|伸缩缝|沉降缝|抗震缝/, '屋面、外墙板、内板在变形缝处各加一条收边，楼承板加两条边模，都没算'], ['屋面风机', roofT, /风机/, '洞口不扣屋面板；风机洞口收边没算'], ['防水透气膜', txt.filter(s => /屋面/.test(s)), /透气膜/, `面积等于屋面保温棉，${wo}㎡，没计入`], ['屋面钢丝网', txt.filter(s => /屋面|采光板/.test(s)), /钢丝网/, `在保温棉下面的等于棉面积 ${wo}㎡，在采光板下面的等于采光板面积，没计入`], ['挡檐板', txt, /挡檐板/, '高度按雨篷梁高加檩条高，没计入']]) { const h = hitS(A, re); if (h) skipped.push([nm, `图上写着“${h.slice(0, 40)}”`, why]); }
   if (skipped.some(q => q[0] === '柔性屋面')) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key === 'startPlate') rows.splice(i, 1); // 起始板、结束板只有彩钢板屋面才有
-  if (jamb > .01 && P.brick != null) skipped.push(['门两侧砖墙段的包边', `外墙门两侧砖墙高度内共 ${jamb.toFixed(2)}m`, '标准做法里砖墙这一段另有一条外侧包边，手算没有列，没计入']);
-  if (rows.some(q => q.key === 'skylight') && !rows.some(q => q.key === 'roofIn')) { skipped.push(['采光板收边的算法', '屋面没有内衬板', `现在按每块四边算；标准做法只有两条长边有收边，按两条长边是 ${rows.filter(q => q.key === 'skylight').reduce((t, q) => t + 2 * Math.max(q.a, q.b) * q.n, 0).toFixed(2)}m`]); }
   skipped.push(['混凝土柱两侧的内板收边', '没有自动认混凝土柱', '外墙内板碰到混凝土柱时，每根柱加两条收边，长度是柱子处内板的高度']);
   const loss = {}, sum = {}; for (const [k, , , , l] of ITEMS) { loss[k] = opt.loss?.[k] ?? l; sum[k] = 0; } for (const r of rows) sum[r.key] += r.v;
   const byLoss = new Map(); for (const [k, , name] of ITEMS) if (loss[k] !== 1) byLoss.set(loss[k], [...(byLoss.get(loss[k]) || []), name]);
