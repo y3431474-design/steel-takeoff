@@ -151,7 +151,7 @@ function calc() {
   out.disabled = !E.R; E.only = null; form(all); files(); show();
 }
 function files() {
-  $('evFiles').innerHTML = E.files.map((f, i) => `<li><span>${esc(f.name)}</span><em>${f.sets.length ? `建筑图，${f.sets.length} 套` : f.struct ? `结构图${[f.slabs.length && `，${f.slabs.length} 块楼板`, f.struct.purlins.length && '，屋面檩条', f.struct.plans.length && '，刚架布置'].filter(Boolean).join('')}` : '没读到能用的内容'}</em><button type="button" data-i="${i}" aria-label="移除 ${esc(f.name)}">移除</button></li>`).join('');
+  $('evFiles').innerHTML = E.files.map((f, i) => `<li><span>${esc(f.name)}</span><em>${f.sets.length ? `建筑图，${f.sets.length} 套` : f.struct ? `结构图${[f.slabs.length && `，${f.slabs.filter(s => !s.hole).length} 块楼板`, f.struct.purlins.length && '，屋面檩条', f.struct.plans.length && '，刚架布置'].filter(Boolean).join('')}` : '没读到能用的内容'}</em><button type="button" data-i="${i}" aria-label="移除 ${esc(f.name)}">移除</button></li>`).join('');
 }
 $('evFiles').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.files.splice(+b.dataset.i, 1); E.pick = 0; if (!E.files.length) { E.archOnly = false; say('自动分辨哪张是建筑图、哪张是结构图。'); } calc(); };
 

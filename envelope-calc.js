@@ -22,6 +22,7 @@ const minus = (S, D) => { let o = S.map(s => [...s]); for (const [a, b] of D) o 
 
 // 报价部《围护计算规则》第 12 条第 7~10 款：窗宽超过一块板才扣一块，刚好等于整块数时少扣一块。780、795 用文件里的分档，别的板宽和 3m 以上照同样办法推
 const BRICK = /\+\s*([\d.]+)\s*m?\s*(?:标高)?(?:以)?下.{0,6}(?:砌块墙|砌体墙|砖墙)/; // “+3.1m以下为砌体墙”“+3.100m标高下混凝土砌块墙”
+export const HOLE = 2; // ㎡，楼板上单个洞口不超过这么大（含正好 2㎡）不扣，超过的扣整个洞（用户 2026-12-25 定）
 export const SMALL = 2.5; // ㎡，不超过这么大的门窗，板和棉都不扣，收边照算（第 12 款）
 export function panelN(w, mod) { if (!mod) return 0; if (near(mod, .78, .001) && w <= 3 + 1e-6) return [.8, 1.5, 2.4].filter(t => w > t + 1e-6).length; const step = near(mod, .78, .001) || near(mod, .795, .001) ? .8 : mod; return Math.max(0, Math.ceil(w / step - 1e-6) - 1); }
 
@@ -34,6 +35,10 @@ export function slabsOf(db) {
     const t = heads.filter(t => t.y < s.box[1] && s.box[1] - t.y < w + 8000 && Math.abs(t.x - cx) < w / 2 + 6000).sort((a, b) => Math.hypot(a.x - cx, a.y - s.box[1]) - Math.hypot(b.x - cx, b.y - s.box[1]))[0]; if (!t) continue;
     const lv = F.phr.filter(q => /板顶面?标高/.test(q.s) && num(q.s) != null && q.y < t.y && t.y - q.y < 3000 && Math.abs(q.x - t.x) < 6000).sort((a, b) => b.y - a.y)[0];
     if (!out.some(o => o.name === t.s && Math.abs(areaOf(o.Q) - areaOf(Q)) < 1e4 && Math.abs(o.x - s.box[0]) < 10)) out.push({ Q, box: s.box, x: s.box[0], name: t.s.replace(/楼(承)?板布置图.*/, '').trim() || '楼板', lv: lv ? num(lv.s) : null, title: t.s }); }
+  // 板边线里面的小圈，还有洞口图层上画的圈，都是板上的洞
+  const big = out.slice(); for (const s of F.L) { if (!/板边|洞|HOLE|OPENING/i.test(s.ly) || !s.closed || s.P.length < 4) continue; const Q = s.P.slice(), z = Q[Q.length - 1]; if (Math.hypot(z[0] - Q[0][0], z[1] - Q[0][1]) < 1) Q.pop(); const a = areaOf(Q); if (a < 1e4) continue;
+    const p = big.filter(o => areaOf(o.Q) > a + 1e6 && Q.every(q => inside(o.Q, q[0], q[1]))).sort((x, y) => areaOf(x.Q) - areaOf(y.Q))[0]; if (!p || out.some(o => o.title === p.title && Math.abs(o.box[0] - s.box[0]) < 60 && Math.abs(o.box[1] - s.box[1]) < 60 && Math.abs(o.box[2] - s.box[2]) < 60 && Math.abs(o.box[3] - s.box[3]) < 60)) continue;
+    out.push({ Q, box: s.box, x: s.box[0], name: p.name, lv: p.lv, title: p.title, hole: true }); }
   out.sort((a, b) => a.name.localeCompare(b.name, 'zh')); return out;
 }
 
@@ -260,27 +265,37 @@ export function calcEnvelope(F, set, opt = {}) {
       const below = PH.find(t => /组合楼板|楼承板/.test(t.s) && !/无组合楼板/.test(t.s) && inB([G.l, G.b, G.r, G.t], t.x, t.y) && inside(h.loops[0], t.x - G.A[0] + w.A[0] + t.h, t.y - G.A[1] + w.A[1] + t.h / 2));
       const full = s.some(x => /全钢楼板|花纹钢板|钢格栅|钢格板/.test(x)); if (s.some(x => /组合楼板|楼承板|压型钢板/.test(x)) || below || full) { slabs.push({ h, lv, full: full && !s.some(x => /组合楼板|楼承板|压型钢板/.test(x)) }); if (below && s.some(x => /混凝土楼板/.test(x))) conflict('楼板是现浇还是有钢的', `${g.title}写“${below.s}”`, `${us}写“混凝土楼板”`, '按有钢的楼板算', '组合楼板的说法更具体'); }
       else if (s.some(x => /混凝土楼板/.test(x))) plain.push({ h, lv }); }
-    for (const { h, lv } of plain.sort((a, b) => (a.lv ?? 0) - (b.lv ?? 0) || a.h.box[0] - b.h.box[0])) { const x = h.box, a = m3(x[2] - x[0]), c = m3(x[3] - x[1]), A = h.area / 1e6, nm = `现浇，标高 ${lv != null ? lv.toFixed(3) : '没标'}`, src = `${us}填充，写“混凝土楼板”`; near(a * c, A, .05) ? row('castSlab', nm, a, c, 1, src) : row('castSlab', nm + '（按填充面积）', A, null, 1, src); }
     const deckT = ST0.map(s => s.deckNote).find(Boolean); if (deckT && !opt.slabs?.length && !F.phr.some(t => /无组合楼板|支模现浇/.test(t.s)) && !(slabs.length && !/办公|夹层/.test(deckT)) && !slabs.some(q => T.some(t => /办公/.test(t.s) && inside(q.h.loops[0], t.x, t.y)))) deckHint = deckT;
     slabs.sort((a, b) => (a.lv ?? 0) - (b.lv ?? 0) || a.h.box[0] - b.h.box[0]);
     // 一块板：外接矩形，再扣没有板的角
-    const plate = (Q, nm, src, full) => { const bx = boxOf(Q), a = m3(bx[2] - bx[0]), c = m3(bx[3] - bx[1]); row('deck', nm, a, c, 1, src); if (!full) row('deckEdge', nm + '，周长', 2 * (a + c), null, 1, src); // 全钢楼板不浇混凝土，没有边模
-      const cut = a * c - areaOf(Q) / 1e6; if (cut <= .05) return; const xs = [...new Set(Q.map(p => Math.round(p[0])))].filter(x => x > bx[0] + 20 && x < bx[2] - 20), ys = [...new Set(Q.map(p => Math.round(p[1])))].filter(y => y > bx[1] + 20 && y < bx[3] - 20);
-      if (xs.length === 1 && ys.length === 1) for (const p of [xs[0] - bx[0], bx[2] - xs[0]]) for (const q of [ys[0] - bx[1], bx[3] - ys[0]]) if (near(p * q / 1e6, cut, .02)) { row('deck', nm + '，扣没有楼板的一角', m3(p), m3(q), -1, src); return; }
-      row('deck', nm + '，扣没有楼板的部分（按板边线围的面积）', cut, null, -1, src); };
+    const small = [], perim = Q => Q.reduce((t, q, i) => { const z = Q[(i + 1) % Q.length]; return t + Math.hypot(z[0] - q[0], z[1] - q[1]); }, 0) / 1000;
+    // 外接矩形里没有板的几处，一处一处分开量；不是横平竖直的板返回 null
+    const notches = Q => { if (Q.some((p, i) => { const q = Q[(i + 1) % Q.length]; return Math.abs(p[0] - q[0]) > 2 && Math.abs(p[1] - q[1]) > 2; })) return null; const ax1 = i => { const o = []; for (const v of Q.map(p => p[i]).sort((p, q) => p - q)) if (!o.length || v - o[o.length - 1] > 2) o.push(v); return o; }, X = ax1(0), Y = ax1(1), seen = new Set(), out = []; const free = (i, j) => i >= 0 && j >= 0 && i < X.length - 1 && j < Y.length - 1 && !inside(Q, (X[i] + X[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2);
+      for (let i = 0; i < X.length - 1; i++) for (let j = 0; j < Y.length - 1; j++) { if (seen.has(i + ',' + j) || !free(i, j)) continue; let a = 0; const st = [[i, j]]; seen.add(i + ',' + j); while (st.length) { const [x, y] = st.pop(); a += (X[x + 1] - X[x]) * (Y[y + 1] - Y[y]) / 1e6; for (const [u, v] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (!seen.has(u + ',' + v) && free(u, v)) { seen.add(u + ',' + v); st.push([u, v]); } } out.push(a); } return out; };
+    // 建筑图填充里留的洞、洞口图层画的圈。避开文字留的框不算
+    const holesIn = h => { const o = [], add = (Q, how) => { const a = areaOf(Q) / 1e6, b = boxOf(Q); if (a > .01 && a < .8 * h.area / 1e6 && Q.every(q => inside(h.loops[0], q[0], q[1])) && !o.some(z => z.b.every((v, i) => near(v, b[i], 100)))) o.push({ Q, a, b, how }); };
+      for (const l of h.loops.slice(1)) if (!h.txtBox?.has?.(l) && !T.some(t => inside(l, t.x + t.h / 2, t.y + t.h / 2))) add(l, '填充里留的洞'); for (const s of F.L) if (s.closed && s.P.length >= 4 && /洞|HOLE|OPENING/i.test(s.ly) && s.box[0] > h.box[0] - 1 && s.box[2] < h.box[2] + 1 && s.box[1] > h.box[1] - 1 && s.box[3] < h.box[3] + 1) add(s.P, '洞口图层'); return o; };
+    const cutHoles = (key, h, nm, src, edge) => { for (const z of holesIn(h)) if (z.a > HOLE + 1e-6) { row(key, nm + '，扣洞口', z.a, null, -1, `${src}，${z.how}`); if (edge) row('deckEdge', nm + '，洞口周边', perim(z.Q), null, 1, `${src}，${z.how}`); } else small.push(z.a); };
+    const plate = (Q, nm, src, full, key = 'deck') => { const bx = boxOf(Q), a = m3(bx[2] - bx[0]), c = m3(bx[3] - bx[1]); row(key, nm, a, c, 1, src); if (!full && key === 'deck') row('deckEdge', nm + '，周长', 2 * (a + c), null, 1, src); // 全钢楼板不浇混凝土，没有边模
+      let cut = a * c - areaOf(Q) / 1e6; if (cut <= .05) return; const N = notches(Q); if (N) { small.push(...N.filter(v => v > .05 && v <= HOLE + 1e-6)); cut = N.filter(v => v > HOLE + 1e-6).reduce((t, v) => t + v, 0); if (cut <= .05) return; } const xs = [...new Set(Q.map(p => Math.round(p[0])))].filter(x => x > bx[0] + 20 && x < bx[2] - 20), ys = [...new Set(Q.map(p => Math.round(p[1])))].filter(y => y > bx[1] + 20 && y < bx[3] - 20);
+      if (xs.length === 1 && ys.length === 1) for (const p of [xs[0] - bx[0], bx[2] - xs[0]]) for (const q of [ys[0] - bx[1], bx[3] - ys[0]]) if (near(p * q / 1e6, cut, .02)) { row(key, nm + '，扣没有楼板的一角', m3(p), m3(q), -1, src); return; }
+      row(key, nm + '，扣没有楼板的部分（按板边线围的面积）', cut, null, -1, src); };
+    for (const { h, lv } of plain.sort((a, b) => (a.lv ?? 0) - (b.lv ?? 0) || a.h.box[0] - b.h.box[0])) { const nm = `现浇，标高 ${lv != null ? lv.toFixed(3) : '没标'}`, src = `${us}填充，写“混凝土楼板”`; plate(h.loops[0], nm, src, false, 'castSlab'); cutHoles('castSlab', h, nm, src, false); }
     const ST = wrong ? [] : opt.slabs || []; // 别的楼栋的板边线不能拿来用
      Object.assign(deckN, { arcSlabs: slabs.length, strSlabs: ST.length }); const fillA = slabs.reduce((t, o) => t + o.h.area / 1e6, 0);
     const hole = o => ST.some(p => p !== o && p.title === o.title && areaOf(p.Q) > areaOf(o.Q) + 1 && o.Q.every(q => inside(p.Q, q[0], q[1]))), HO = ST.filter(hole);
-    if (ST.length) { for (const o of HO) { const a = areaOf(o.Q) / 1e6, l = o.Q.reduce((t, q, i) => { const z = o.Q[(i + 1) % o.Q.length]; return t + Math.hypot(z[0] - q[0], z[1] - q[1]); }, 0) / 1000; row('deck', `${o.name}，扣板中间的洞口`, a, null, -1, `结构图 ${o.title}，板边线里面的一圈`); row('deckEdge', `${o.name}，洞口周边`, l, null, 1, `结构图 ${o.title}`); conflict('楼承板中间的洞口', '板边线里面还有一圈板边线', '', `按洞口扣 ${a.toFixed(2)}㎡，洞边算边模`, '如果这一圈是降板，不该扣，只算降板边模'); }
-      for (const o of ST.filter(o => !HO.includes(o))) plate(o.Q, `${o.name}${o.lv != null ? '，板顶标高 ' + o.lv.toFixed(3) : ''}`, `结构图 ${o.title}，板边线`); const A = ST.reduce((t, o) => t + (HO.includes(o) ? -1 : 1) * areaOf(o.Q) / 1e6, 0);
+    if (ST.length) { for (const o of HO) { const a = areaOf(o.Q) / 1e6, l = perim(o.Q); if (a <= HOLE + 1e-6) { small.push(a); continue; } row('deck', `${o.name}，扣板中间的洞口`, a, null, -1, `结构图 ${o.title}，板边线里面的一圈`); row('deckEdge', `${o.name}，洞口周边`, l, null, 1, `结构图 ${o.title}`); conflict('楼承板中间的洞口', '板边线里面还有一圈板边线', '', `按洞口扣 ${a.toFixed(2)}㎡，洞边算边模`, '如果这一圈是降板，不该扣，只算降板边模'); }
+      for (const o of ST.filter(o => !HO.includes(o))) plate(o.Q, `${o.name}${o.lv != null ? '，板顶标高 ' + o.lv.toFixed(3) : ''}`, `结构图 ${o.title}，板边线`); const A = ST.reduce((t, o) => t + (HO.includes(o) ? (areaOf(o.Q) / 1e6 > HOLE + 1e-6 ? -1 : 0) : 1) * areaOf(o.Q) / 1e6, 0);
+      for (const { h } of slabs) for (const z of holesIn(h)) if (z.a > HOLE + 1e-6 && !HO.some(o => near(areaOf(o.Q) / 1e6, z.a, .3 * z.a))) conflict('楼板洞口', `建筑图有个 ${z.a.toFixed(2)}㎡ 的洞`, '结构图板边线里没画', '没扣', '超过 2㎡ 的洞应该扣，两张图对不上，请核对', `${z.a.toFixed(2)}㎡`);
       check.push({ what: '楼承板块数', a: `建筑图填充 ${slabs.length}`, b: `结构图板边线 ${ST.length - HO.length}`, ok: slabs.length === ST.length - HO.length });
       if (Math.abs(A - fillA) > .5) conflict('楼承板范围', `建筑图填充 ${fillA.toFixed(2)}㎡`, `结构图板边线 ${A.toFixed(2)}㎡`, A.toFixed(2) + '㎡', '有结构图时按楼板布置图的板边线：板铺过钢梁，建筑图填充只画到墙边', (A - fillA).toFixed(2) + '㎡'); }
     else if (slabs.length) notes.push({ name: '楼承板范围', v: '按建筑图填充', unit: '', src: ST0.length ? '结构图没读到板边线。报价部规则是算到柱外皮，填充一般只画到墙边，可能偏小，请核对' : '没有放结构图。填充一般只画到墙边，板实际要铺过钢梁，放进结构图后会按楼板布置图的板边线算' });
     for (const { h, lv, full } of slabs) { i++; const same = [...ST].sort((p, q) => Math.abs(areaOf(p.Q) - h.area) - Math.abs(areaOf(q.Q) - h.area))[0]; // 板名跟着结构图走，免得两边编号对不上
-      const nm = same ? same.name : `夹层${i}${lv != null ? '，标高 ' + lv.toFixed(3) : ''}`; if (!ST.length) plate(h.loops[0], nm + (full ? '，全钢楼板' : ''), us, full);
+      const nm = same ? same.name : `夹层${i}${lv != null ? '，标高 ' + lv.toFixed(3) : ''}`; if (!ST.length) { plate(h.loops[0], nm + (full ? '，全钢楼板' : ''), us, full); cutHoles('deck', h, nm, us, !full); }
       for (const k of ['b', 'r', 't', 'l']) { const E = []; const Q = h.loops[0]; for (let j = 0; j < Q.length; j++) { const p = Q[j], q = Q[(j + 1) % Q.length], hz = Math.abs(p[1] - q[1]) < 2, vt = Math.abs(p[0] - q[0]) < 2; if ((k === 'b' || k === 't') && hz && near(p[1], w[k], 700)) E.push([Math.min(p[0], q[0]), Math.max(p[0], q[0])]); if ((k === 'l' || k === 'r') && vt && near(p[0], w[k], 700)) E.push([Math.min(p[1], q[1]), Math.max(p[1], q[1])]); }
         const l = m3(union(E, -Infinity, Infinity).reduce((s, [p, q]) => s + q - p, 0)); if (l > .1) (walls[k].slab ||= []).push([nm, l]); } }
     for (const { h, lv } of plain) for (const k of ['b', 'r', 't', 'l']) { const E = [], Q = h.loops[0]; Q.forEach((p, j) => { const q = Q[(j + 1) % Q.length], z = k === 'b' || k === 't' ? 1 : 0; if (Math.abs(p[z] - q[z]) < 2 && near(p[z], w[k], 700)) E.push([Math.min(p[1 - z], q[1 - z]), Math.max(p[1 - z], q[1 - z])]); }); const l = m3(union(E, -Infinity, Infinity).reduce((s, [p, q]) => s + q - p, 0)); if (l > .1) (walls[k].slab ||= []).push([`混凝土楼板${lv != null ? '，标高 ' + lv.toFixed(3) : ''}`, l]); } // 普通楼板也会把内板断开
+    if (small.length) notes.push({ name: '楼板小洞，没扣', v: +small.reduce((t, a) => t + a, 0).toFixed(2), unit: '㎡', src: `${small.length} 处，每处都不超过 2㎡：${small.map(a => a.toFixed(2)).join('、')}` });
     if (!slabs.length) notes.push({ name: '楼承板', v: '没有', unit: '', src: line(/无组合楼板|支模现浇/) || us + ' 没找到写“组合楼板”的区域' });
     // ---- 防火隔墙：上层平面里仍然画着的内墙 ----
     // 图例粗线：左边一段带颜色的粗线，右边写“+3.100以上为防火隔墙”，平面图上同样颜色的粗线就是这种墙
@@ -433,7 +448,7 @@ if (q.box[1] < v.zero + 300) { // 泄爆墙从地面起，砖墙高度以下这�
   const rules = ['屋面板、屋面棉按水平投影算；屋面板扣气楼洞口和采光板，不扣排烟天窗（屋面做完再开洞）；屋面棉只扣气楼洞口。', '气楼、天窗只列洞口面积和洞口收边，本体没有列。', '外墙板、墙面棉算到女儿墙顶，内板只算到屋面线，女儿墙内侧另算背板。',
     '门窗按报价部《围护计算规则》扣，只扣砖墙顶以上的部分。不超过 2.5㎡ 的，板和棉都不扣，收边照算：窗看整樘面积，跨砖墙的门只看落在墙板上的面积。棉按实际洞口扣。',
     '窗扣板：宽度超过一块板才扣一块，刚好等于整块数时少扣一块。例如内板 900：901~1800 扣 1 块，1801~2700 扣 2 块。外板 VR1026 和 3m 以上的窗，规则没列表，照同样办法推。门按放得下的整块板扣。横铺板看洞口高度。', '墙长按实际长度，不凑整块板。竖铺墙面的色带都按外贴，外墙板不扣。',
-    '墙面收边按通长算，遇门窗洞不断开；门窗收边：窗算四边，门算两侧加顶边，门侧边从门底算起。', '雨棚收边按四边周长算。防火内隔墙按单面面积算。', '楼板分两类，分开列：有钢的楼板（组合楼板、压型钢板或钢筋桁架楼承板、全钢楼板）和现浇混凝土楼板。现浇的只列面积，不进楼承板和边模。'];
+    '墙面收边按通长算，遇门窗洞不断开；门窗收边：窗算四边，门算两侧加顶边，门侧边从门底算起。', '雨棚收边按四边周长算。防火内隔墙按单面面积算。', '楼板分两类，分开列：有钢的楼板（组合楼板、压型钢板或钢筋桁架楼承板、全钢楼板）和现浇混凝土楼板。现浇的只列面积，不进楼承板和边模。', '楼板洞口按单个洞的面积看：不超过 2㎡（含 2㎡）不扣，超过 2㎡ 扣整个洞。两类楼板都一样。'];
   if (notes.some(n => /不扣板、不算收边/.test(n.name))) rules.push('门窗整个在砖墙高度以内的，只列面积，不扣板，也不算门窗收边。');
   { // ---- 屋面防火吊顶：防火墙顶到屋面的地方，沿墙做一条吊顶，两侧往上翻到屋面 ----
     const W = [...ceil], note = PH.some(t => /防火(?:挑檐|吊顶)/.test(t.s)) || F.phr.some(t => /防火吊顶/.test(t.s)); if (note && W.length) { const up = given('ceilUp') ? +opt.ceilUp : .5, pur = ST0.flatMap(s => s.purlins).find(p => near(p.span, spanY ? axH : axW, .02) && G.ay.filter((y, i) => /^[A-Z]$/.test(yl[i])).every(y => p.axes.some(d => near(d, (y - G.A[1]) / 1000, .05))) && p.off[0] < 2 && p.off[p.off.length - 1] > p.span - 2 && p.off[p.off.length - 1] < p.span + 2) /* 一份结构图常放几栋：字母轴线位置要一根根对得上，檩条要从第一根轴铺到最后一根轴 */, strips = [];

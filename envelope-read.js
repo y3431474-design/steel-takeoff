@@ -32,15 +32,16 @@ export function flattenArch(db) {
           T.push({ ly, x: p[0], y: p[1] - h, h, rot: (e.rotation || 0) + Math.atan2(M[1], M[0]), s }); break; }
         case 'DIMENSION': { const b = B.get(e.name); if (b && dep < 12) go(b.entities, M, ly, dep + 1); break; }
         case 'HATCH': {
-          const loops = [];
+          const loops = [], txtBox = new Set(); // txtBox：填充避开文字留的框，不是洞
           for (const bp of e.boundaryPaths || []) {
-            if (bp.vertices?.length) loops.push(bp.vertices.map(q => at(M, q.x, q.y)));
-            else { const P = []; for (const g of bp.edges || []) if (g.start && g.end) { P.push(at(M, g.start.x, g.start.y)); } if (P.length > 2) loops.push(P); } }
+            const n0 = loops.length; if (bp.vertices?.length) loops.push(bp.vertices.map(q => at(M, q.x, q.y)));
+            else { const P = []; for (const g of bp.edges || []) if (g.start && g.end) { P.push(at(M, g.start.x, g.start.y)); } if (P.length > 2) loops.push(P); }
+            if (loops.length > n0 && (bp.boundaryPathTypeFlag & 8)) txtBox.add(loops[n0]); }
           if (!loops.length) break;
           const d = e.definitionLines?.length === 1 ? e.definitionLines[0] : null; let step = 0, org = null;
           const mod = d && !(d.numberOfDashLengths > 0) ? Math.hypot(d.offset.x, d.offset.y) * Math.hypot(M[0], M[1]) : 0; // 排板线间距，横着竖着都算
           if (d && Math.abs(Math.cos(d.angle)) < 1e-3 && !(d.numberOfDashLengths > 0)) { step = Math.abs(d.offset.x) * Math.hypot(M[0], M[1]); org = at(M, d.base.x, d.base.y)[0]; }
-          const box = boxOf(loops.flat()); H.push({ ly, mod, pat: String(e.patternName || '').replace(/,.*$/, ''), step, org, loops, box, area: areaOf(loops[0]) }); break; }
+          const box = boxOf(loops.flat()); H.push({ ly, mod, pat: String(e.patternName || '').replace(/,.*$/, ''), step, org, loops, txtBox, box, area: areaOf(loops[0]) }); break; }
         case 'INSERT': {
           const b = B.get(e.name); if (!b) { skipped++; break; }
           const c = Math.cos(e.rotation || 0), s = Math.sin(e.rotation || 0), sx = e.xScale ?? 1, sy = e.yScale ?? 1;
