@@ -155,7 +155,7 @@ function calc() {
 function files() {
   $('evFiles').innerHTML = E.files.map((f, i) => `<li><span>${esc(f.name)}</span><em>${f.sets.length ? `建筑图，${f.sets.length} 套` : f.struct ? `结构图${[f.slabs.length && `，${f.slabs.filter(s => !s.hole).length} 块楼板`, f.struct.purlins.length && '，屋面檩条', f.struct.plans.length && '，刚架布置'].filter(Boolean).join('')}` : '没读到能用的内容'}</em><button type="button" data-i="${i}" aria-label="移除 ${esc(f.name)}">移除</button></li>`).join('');
 }
-$('evFiles').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.files.splice(+b.dataset.i, 1); E.pick = 0; delete E.opt.scope; delete E.opt.kindScope; delete E.opt.itemScope; if (!E.files.length) { E.archOnly = false; say('自动分辨哪张是建筑图、哪张是结构图。'); } calc(); };
+$('evFiles').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.files.splice(+b.dataset.i, 1); E.pick = 0; delete E.opt.scope; delete E.opt.kindScope; delete E.opt.itemScope; delete E.opt.otherScope; if (!E.files.length) { E.archOnly = false; say('自动分辨哪张是建筑图、哪张是结构图。'); } calc(); };
 
 const PARAM = { brick: '砖墙高度 m', eave: '檐口标高 m', ridge: '屋脊标高 m', ground: '室外地坪标高 m', slope: '屋面坡度（5% 填 0.05）', outMod: '外板板宽 m', inMod: '内板板宽 m' };
 function askBox(R) {
@@ -179,9 +179,9 @@ $('evLoss').onchange = e => { const k = e.target.dataset.l, v = +e.target.value;
 // ---------- 显示 ----------
 const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th scope="col"${h[1] ? ` class="${h[1]}"` : ''}>${h[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 // 范围：我们范围 / 待确认 / 不在范围。待确认和不在范围的照样列出来，不计入我们范围的量
-const SC = { in: '我们范围', ask: '待确认', proj: '看项目定', cut: '只算开洞和收边', out: '不在我们范围' }, itemCls = (R, k) => { const op = R.options.find(o => o.key === k); return op ? op.on ? 'in' : 'ask' : R.itemScope[k].cls; };
+const SC = { in: '我们范围', ask: '请您分辨', proj: '看项目定', cut: '只算开洞和收边', out: '不在我们范围' }, itemCls = (R, k) => { const op = R.options.find(o => o.key === k); return op ? op.on ? 'in' : 'ask' : R.itemScope[k].cls; };
 const pick = (attr, id, cls, auto) => `<select class="ev-pick2" ${attr}="${esc(id)}" aria-label="归哪一类">${(auto === 'ask' || auto === 'proj' ? [auto, 'in', 'out'] : cls === 'ask' ? ['ask', 'in', 'out'] : ['in', 'out']).map(c => `<option value="${c}"${c === cls ? ' selected' : ''}>${SC[c]}</option>`).join('')}</select>`;
-const kinds = (R, cls) => { const M = new Map(); for (const q of R.scope) if (q.cls === cls) { const m = M.get(q.kind) || M.set(q.kind, { kind: q.kind, unit: q.unit, n: 0, v: 0, why: new Map() }).get(q.kind); m.n += q.n; m.v += q.v; m.why.set(q.why.replace(/顶到 [\d.]+m，|高 [\d.]+m，|；图上.*$/g, ''), 1); } return [...M.values()]; };
+const kinds = (R, cls) => { const M = new Map(); for (const q of R.scope) if (q.cls === cls) { const m = M.get(q.kind) || M.set(q.kind, { kind: q.kind, unit: q.unit, n: 0, v: 0, mat: new Set(), matU: new Set(), why: new Map() }).get(q.kind); m.n += q.n; m.v += q.v; m.mat.add(q.matD); m.matU.add(q.matU); m.why.set(q.why.replace(/顶到 [\d.]+m，|高 [\d.]+m，|；图上.*$/g, ''), 1); } return [...M.values()]; };
 const num1 = k => /门|窗|百叶/.test(k) ? '樘' : '处';
 // 每一种窗洞口：多大、扣没扣、扣多少、收边多少。先列扣了的，再列按规则不扣的，要核对的排最前
 function holeTable(L) {
@@ -196,19 +196,21 @@ function scopeView(R) {
   for (const cls of ['ask', 'in', 'proj', 'cut', 'out']) { const L = R.scope.filter(q => q.cls === cls);
     if (cls === 'cut') { if (L.length) h += holeTable(L); continue; }
     h += `<h3>${SC[cls]}${cls === 'in' ? '（已计入）' : '（没计入）'}</h3>`; if (!L.length) { h += '<p class="note">没有。</p>'; continue; }
-    const rows = []; for (const m of kinds(R, cls)) { rows.push(`<tr class="sec"><td colspan="2">${m.kind}，小计${L.some(q => q.kind === m.kind && q.auto === 'proj') ? '（右边可以整类改）' : ''}</td><td class="n">${m.n} ${num1(m.kind)}</td><td class="n">${fmt(m.v)} ${m.unit}</td><td>${L.some(q => q.kind === m.kind && q.auto === 'proj') ? pick('data-kind', m.kind, cls, 'proj') : ''}</td><td class="opt"></td></tr>`); for (const q of L.filter(q => q.kind === m.kind)) rows.push(`<tr><td>${esc(q.name)}${q.size ? `<br><small>${esc(q.size)}</small>` : ''}</td><td>${esc(q.where)}</td><td class="n">${q.n}</td><td class="n">${fmt(q.v)}</td><td>${q.fixed ? SC[q.cls] : pick('data-scope', q.id, q.cls, q.auto)}</td><td class="opt">${esc(q.why)}${q.pick ? '（您改过）' : ''}</td></tr>`); }
-    h += table([['名称'], ['在哪'], ['个数', 'n'], ['面积 ㎡', 'n'], ['归哪一类'], ['为什么', 'opt']], rows); }
+    const rows = []; for (const m of kinds(R, cls)) { rows.push(`<tr class="sec"><td colspan="4">${m.kind}，小计${L.some(q => q.kind === m.kind && q.auto === 'proj') ? '（右边可以整类改）' : ''}</td><td class="n">${m.n} ${num1(m.kind)}</td><td class="n">${fmt(m.v)} ${m.unit}</td><td>${L.some(q => q.kind === m.kind && q.auto === 'proj') ? pick('data-kind', m.kind, cls, 'proj') : ''}</td><td class="opt"></td></tr>`); for (const q of L.filter(q => q.kind === m.kind)) rows.push(`<tr><td>${esc(q.name)}${q.size ? `<br><small>${esc(q.size)}</small>` : ''}</td><td>${esc(q.where)}</td>${mm({ d: q.matD, u: q.matU })}<td class="n">${q.n}</td><td class="n">${fmt(q.v)}</td><td>${q.fixed ? SC[q.cls] : pick('data-scope', q.id, q.cls, q.auto)}</td><td class="opt">${esc(q.why)}${q.pick ? '（您改过）' : ''}</td></tr>`); }
+    h += table([['名称'], ['在哪'], ['图上做法', 'opt'], ['我们的做法', 'opt'], ['个数', 'n'], ['面积 ㎡', 'n'], ['归哪一类'], ['为什么', 'opt']], rows); }
   return h;
 }
+const mm = m => `<td class="opt">${esc(m?.d || '')}</td><td class="opt">${esc(m?.u || '')}</td>`;
 function sumView(R) {
-  const seen = k => { const kd = { door: '门' }[k], L = kd ? R.scope.filter(q => q.kind === kd) : []; return L.length ? `图上有 ${L.reduce((t, q) => t + q.n, 0)} 樘，都在下面的待确认或不在范围里` : ''; }, rows = []; for (const cls of ['in', 'ask', 'proj', 'cut', 'out']) { let sec = ''; const I = R.items.filter(i => itemCls(R, i[0]) === cls), K = cls === 'in' ? [] : kinds(R, cls); if (!I.length && !K.length) continue; if (cls !== 'in') rows.push(`<tr class="grp"><td colspan="6">${cls === 'ask' ? '待确认：图上有，是不是我们范围请您定，下面的数没有计入我们范围' : cls === 'proj' ? '看项目定：窗体、百叶本体单独列项，默认没有计入我们范围' : cls === 'cut' ? '窗洞口、百叶洞口、洞口：只用来算彩板的开洞扣减和收边，已经算在上面的板和收边里，这里的面积不计入' : '不在我们范围：图上有，单独列出，不计入'}</td></tr>`);
+  const seen = k => { const kd = { door: '门' }[k], L = kd ? R.scope.filter(q => q.kind === kd) : []; return L.length ? `图上有 ${L.reduce((t, q) => t + q.n, 0)} 樘，都在下面的“请您分辨”或“不计入”里` : ''; }, rows = []; for (const cls of ['in', 'ask', 'proj', 'cut', 'out']) { let sec = ''; const I = R.items.filter(i => itemCls(R, i[0]) === cls), K = cls === 'in' ? [] : kinds(R, cls), OT = R.others.filter(q => q.cls === cls); if (!I.length && !K.length && !OT.length) continue; if (cls !== 'in') rows.push(`<tr class="grp"><td colspan="7">${cls === 'ask' ? '请您分辨：图上有，是不是我们范围请您定，下面的数没有计入我们范围' : cls === 'proj' ? '看项目定：窗体、百叶本体单独列项，默认没有计入我们范围' : cls === 'cut' ? '窗洞口、百叶洞口、洞口：只用来算彩板的开洞扣减和收边，已经算在上面的板和收边里，这里的面积不计入' : '不计入：不在我们范围，或方案图没提归谁做的，单独列出'}</td></tr>`);
   for (const [k, s, name, unit] of I) {
-    if (s !== sec) rows.push(`<tr class="sec"><td colspan="6">${esc(sec = s)}</td></tr>`);
+    if (s !== sec) rows.push(`<tr class="sec"><td colspan="7">${esc(sec = s)}</td></tr>`);
     const has = R.rows.some(r => r.key === k && r.n), lack = R.lack[k], op = R.options.find(o => o.key === k), box = op && !lack ? `<label class="ev-opt"><input type="checkbox" data-opt="${k}"${op.on ? ' checked' : ''}>${op.on ? '已计入' : `要做就勾选（图上量 ${fmt(op.v)}㎡）`}</label>` : '';
-    rows.push(`<tr class="${lack ? 'miss' : has ? 'go' : 'zero'}" data-k="${has ? k : ''}"><td>${has ? `<button type="button" title="看明细">${esc(name)}</button>` : esc(name)}${box}${R.itemScope[k].auto === 'ask' || R.itemScope[k].pick ? pick('data-item', k, R.itemScope[k].cls, R.itemScope[k].auto) : ''}</td><td>${unit}</td><td class="n">${lack ? '待填' : fmt(R.sum[k])}</td><td class="n">${lack ? '' : fmt(R.sum[k] * R.loss[k])}</td><td class="opt">${esc(R.mat[k])}</td><td class="opt">${lack ? '要填或确认：' + esc(lack.join('、')) : has || op ? esc([R.remark[k], cls === 'in' ? '' : R.itemScope[k].why].filter(Boolean).join('；')) : seen(k) || '图上没找到'}</td></tr>`);
+    rows.push(`<tr class="${lack ? 'miss' : has ? 'go' : 'zero'}" data-k="${has ? k : ''}"><td>${has ? `<button type="button" title="看明细">${esc(name)}</button>` : esc(name)}${box}${R.itemScope[k].auto === 'ask' || R.itemScope[k].pick ? pick('data-item', k, R.itemScope[k].cls, R.itemScope[k].auto) : ''}</td><td>${unit}</td><td class="n">${lack ? '待填' : fmt(R.sum[k])}</td><td class="n">${lack ? '' : fmt(R.sum[k] * R.loss[k])}</td>${mm(R.mats[k])}<td class="opt">${lack ? '要填或确认：' + esc(lack.join('、')) : has || op ? esc([R.remark[k], cls === 'in' ? '' : R.itemScope[k].why].filter(Boolean).join('；')) : seen(k) || '图上没找到'}</td></tr>`);
   }
-    for (const m of K) rows.push(`<tr class="go" data-k="@scope"><td><button type="button" title="看每一樘归哪类">${m.kind}（${SC[cls]}）</button></td><td>${m.unit}</td><td class="n">${fmt(m.v)}</td><td class="n"></td><td class="opt">${m.n} ${num1(m.kind)}</td><td class="opt">${esc([...m.why.keys()].slice(0, 3).join('；'))}</td></tr>`); }
-  return table([['分项'], ['单位'], ['净量', 'n'], ['含损耗量', 'n'], ['材质做法（图上说明）', 'opt'], ['备注', 'opt']], rows);
+    for (const m of K) rows.push(`<tr class="go" data-k="@scope"><td><button type="button" title="看每一樘归哪类">${m.kind}（${SC[cls]}）</button></td><td>${m.unit}</td><td class="n">${fmt(m.v)}</td><td class="n"></td>${mm({ d: [...m.mat].join('；'), u: [...m.matU].join('；') })}<td class="opt">${m.n} ${num1(m.kind)}。${esc([...m.why.keys()].slice(0, 3).join('；'))}</td></tr>`);
+    for (const q of OT) rows.push(`<tr class="go"><td>${esc(q.name)}${pick('data-other', q.name, q.cls, q.auto)}</td><td>${q.unit}</td><td class="n">${q.v == null ? '没量出来' : fmt(q.v)}</td><td class="n"></td>${mm({ d: q.matD, u: q.matU })}<td class="opt">${esc((cls === 'in' ? '您选了我们范围；要另外报，没并进上面的合计。' : '') + q.why)}</td></tr>`); }
+  return table([['分项'], ['单位'], ['净量', 'n'], ['含损耗量', 'n'], ['图上做法', 'opt'], ['我们的做法', 'opt'], ['备注', 'opt']], rows);
 }
 function detView(R) {
   const rows = [];
@@ -221,7 +223,7 @@ function chkView(R) {
   const line = a => `<tr${a.c ? ` class="${a.c}"` : ''}>${a.t.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`, H = a => a.map(x => [x]), none = '<p class="note">没有。</p>';
   const ST = R.struct, st = !ST ? '' : '<h3>建筑图和结构图核对</h3>' + (ST.none ? '<p class="note">没放结构图，都没核。下面的数量只按建筑图算，可能有偏差。</p>' : table(H(['项目', '建筑图', '结构图', '结果', '说明']), ST.rows.map(r => line({ c: r.res === '不一致' ? 'neg' : '', t: [r.what, r.a, r.b, r.res, r.why] }))));
   const op = R.options.filter(o => o.rows.length).map(o => `<h3>${esc(o.name)}（${o.on ? '已勾选，计入' : '没勾选，不计入'}）</h3><p class="note">${esc(o.why)}。合计 ${fmt(o.v)}${o.unit}。</p>` + table(H(['部位', '长 m', '高 m', '依据']), o.rows.map(r => line({ t: [r[0], fmt(r[1], 3), fmt(r[2], 3), r[4]] })))).join('');
-  return st + op + (R.skipped?.length ? '<h3>没算的东西（规则要求，网站还不会自动算）</h3>' + table(H(['项目', '图上情况', '说明']), R.skipped.map(c => line({ t: c }))) : '') + '<h3>推算项（图上没有直接依据，请确认）</h3>' + (R.infer.length ? table(H(['项目', '数量', '说明']), R.infer.map(c => line({ t: [c.what, c.v, c.why] }))) : none)
+  return st + op + (R.skipped?.length ? '<h3>没算的东西（规则要求，网站还不会自动算；汇总表下面也列了）</h3>' + table(H(['项目', '图上情况', '说明']), R.skipped.map(c => line({ t: c }))) : '') + '<h3>推算项（图上没有直接依据，请确认）</h3>' + (R.infer.length ? table(H(['项目', '数量', '说明']), R.infer.map(c => line({ t: [c.what, c.v, c.why] }))) : none)
     + '<h3>图纸互相对不上的地方</h3>' + (R.conf.length ? table(H(['项目', '一处', '另一处', '清单用的', '为什么', '差多少']), R.conf.map(c => line({ t: [c.what, c.x, c.y, c.used, c.why, c.diff] }))) : none)
     + '<h3>用到的参数</h3>' + table(H(['参数', '数值', '单位', '出处']), R.notes.map(n => line({ t: [n.name, n.v, n.unit, n.src] })))
     + '<h3>文字和图形两路核对</h3>' + table(H(['项目', '第一路', '第二路', '结果']), [...R.check].sort((a, b) => a.ok - b.ok).map(c => line({ c: c.ok ? '' : 'neg', t: [c.what, c.a, c.b, c.ok ? '一致' : '不一致'] })))
@@ -234,8 +236,8 @@ function show() {
   $('evBody').scrollTop = 0;
 }
 $('evTabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; E.tab = b.dataset.t; E.only = null; show(); };
-$('evBody').onchange = e => { const d = e.target.dataset, top = $('evBody').scrollTop, set = (g, k) => { E.opt[g] = { ...E.opt[g], [k]: e.target.value }; calc(); $('evBody').scrollTop = top; }; if (d.kind) { for (const q of E.R.scope) if (q.kind === d.kind && E.opt.scope) delete E.opt.scope[q.id]; return set('kindScope', d.kind); } if (d.scope) return set('scope', d.scope); if (d.item) return set('itemScope', d.item); const k = d.opt; if (!k) return; if (e.target.checked) E.opt[k] = true; else delete E.opt[k]; calc(); };
-$('evBody').onclick = e => { if (e.target.closest('.ev-opt, .ev-pick2')) return; if (e.target.closest('[data-all]')) { E.only = null; show(); return; } const r = e.target.closest('tr.go'); if (r?.dataset.k === '@scope') { E.tab = 'scp'; show(); } else if (r) { E.only = r.dataset.k; E.tab = 'det'; show(); } };
+$('evBody').onchange = e => { const d = e.target.dataset, top = $('evBody').scrollTop, set = (g, k) => { E.opt[g] = { ...E.opt[g], [k]: e.target.value }; calc(); $('evBody').scrollTop = top; }; if (d.kind) { for (const q of E.R.scope) if (q.kind === d.kind && E.opt.scope) delete E.opt.scope[q.id]; return set('kindScope', d.kind); } if (d.scope) return set('scope', d.scope); if (d.item) return set('itemScope', d.item); if (d.other) return set('otherScope', d.other); const k = d.opt; if (!k) return; if (e.target.checked) E.opt[k] = true; else delete E.opt[k]; calc(); };
+$('evBody').onclick = e => { if (e.target.closest('.ev-opt, .ev-pick2')) return; if (e.target.closest('[data-all]')) { E.only = null; show(); return; } const r = e.target.closest('tr.go'); if (r?.dataset.k === '@scope') { E.tab = 'scp'; show(); } else if (r?.dataset.k) { E.only = r.dataset.k; E.tab = 'det'; show(); } };
 
 // ---------- 导出 ----------
 out.onclick = async () => {
