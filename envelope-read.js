@@ -84,13 +84,16 @@ function readOnce(F, loose) {
   const lab = new Map();
   for (const t of T) { if (!/^(\d{1,2}|[A-Z]{1,2}|\d?-?[A-Z]|\d{1,2}\/(?:\d{1,2}|[A-Z]{1,2}))$/.test(t.s)) continue; let best = null;
     for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const c of cell.get(key(t.x + i * 3000, t.y + j * 3000)) || []) { const d = Math.hypot(c.x - t.x, c.y - t.y); if (d < c.r * 1.3 && (!best || d < best.d)) best = { c, d }; }
-    if (best) lab.set(Math.round(best.c.x / 20) + ',' + Math.round(best.c.y / 20), { s: t.s, x: best.c.x, y: best.c.y, r: best.c.r }); }
+    if (best) { const k = Math.round(best.c.x / 20) + ',' + Math.round(best.c.y / 20), was = lab.get(k), two = new Set([...(was?.two || []), t.s]); lab.set(k, { s: t.s, x: best.c.x, y: best.c.y, r: best.c.r, two }); } }
+  // 圆圈里分开写着一个数字、一个字母的是分轴号（2/A）。同一排里字母重了才这样改名，免得把“1区A轴”也改掉
+  const subName = p => { const T2 = [...(p.two || [])], n = T2.filter(s => /^\d{1,2}$/.test(s)), a = T2.filter(s => /^[A-Z]{1,2}$/.test(s)); return n.length === 1 && a.length === 1 ? n[0] + '/' + a[0] : null; };
+  const fixSub = r => { const N = r.pts.map(p => (subName(p) || p.s).split('/').pop()), cnt = s => N.filter(x => x === s).length; r.pts = r.pts.map((p, i) => { const s = subName(p); return s && cnt(N[i]) > 1 && r.pts.some((q, j) => N[j] === N[i] && !subName(q)) ? { ...p, s } : p; }); return r; };
   const line = (ax, o) => { const G = [...lab.values()].sort((a, b) => a[o] - b[o] || a[ax] - b[ax]), rows = [];
     // 同一排轴号的坐标常差零点几毫米，先后次序会乱；一个轴号能把两截接上时要并成一排，不能各算各的
     for (const p of G) { const hit = rows.filter(r => Math.abs(r.at - p[o]) < Math.max(50, .2 * p.r) && Math.min(...r.pts.map(q => Math.abs(q[ax] - p[ax]))) < (loose ? 36000 : 20000)), r = { at: hit[0]?.at ?? p[o], pts: [...hit.flatMap(r => r.pts), p] };
       for (const h of hit) rows.splice(rows.indexOf(h), 1); rows.push(r); }
-    return rows.filter(r => r.pts.length >= 3).map(r => { r.pts.sort((a, b) => a[ax] - b[ax]); r.lo = r.pts[0][ax]; r.hi = r.pts[r.pts.length - 1][ax]; return r; }); };
-  const rows = line('x', 'y'), cols = line('y', 'x');
+    return rows.filter(r => r.pts.length >= 2).map(fixSub).map(r => { r.pts.sort((a, b) => a[ax] - b[ax]); r.lo = r.pts[0][ax]; r.hi = r.pts[r.pts.length - 1][ax]; return r; }); };
+  const rowsAll = line('x', 'y'), colsAll = line('y', 'x'), rows = rowsAll.filter(r => r.pts.length >= 3), cols = colsAll.filter(r => r.pts.length >= 3);
   const P = phrases(T); F.phr = P;
   const titles = []; for (const t of P) { const k = KIND(t.s); if (k && t.r === 0 && t.s.length < 30 && !titles.some(u => u.kind === k && Math.hypot(u.x - t.x, u.y - t.y) < 10 * t.h)) titles.push({ kind: k, s: t.s, x: t.x, y: t.y, h: t.h }); }
   const views = [], bare = [];
@@ -123,6 +126,13 @@ function readOnce(F, loose) {
   for (const s of full) { const X0 = Math.min(...s.views.map(v => v.x0)), X1 = Math.max(...s.views.map(v => v.x1)), Y1 = Math.max(...s.views.map(v => v.y1)), W = X1 - X0, h = Math.max(...s.views.map(v => v.h));
     const near = P.filter(t => t.r === 0 && t.h > 5 * h && /厂房|仓库|号|#|方案|车间|提资/.test(t.s) && t.x > X0 - 2.5 * W && t.x < X1 + W && t.y > Y1 - W && t.y < Y1 + 5 * W).sort((a, b) => (/方案图/.test(b.s) - /方案图/.test(a.s)) || a.y - b.y);
     s.name = near[0]?.s || '未命名'; s.box = [X0 - W, Math.min(...s.views.map(v => v.y)) - 1.2 * W, X1 + 1.2 * W, Y1 + .4 * W]; s.score = (/方案图/.test(s.name) ? 100 : 0) + s.views.length; }
+  // 局部平面图（例如只画 1-2 轴的夹层）：图名写着“平面图”，上面最近的一排轴号只有几根，按轴号对得上一层平面的才收，不当成整层平面
+  for (const s of full) { const g = s.views.find(v => v.kind === 'ground' && v.col); s.parts = []; if (!g) continue; const gx = new Map(g.row.pts.map(p => [p.s, p.x - g.x0])), gy = new Map(g.col.pts.map(p => [p.s, p.y - g.y0]));
+    for (const t of titles) { if (t.kind !== 'floor' || views.some(v => v.x === t.x && v.y === t.y) || t.x < s.box[0] || t.x > s.box[2] || t.y < s.box[1] || t.y > s.box[3]) continue; const te = t.x + t.s.length * t.h, W = g.x1 - g.x0;
+      const r = rowsAll.filter(r => /^\d/.test(r.pts[0].s) && r.hi - r.lo > 3000 && r.hi - r.lo < .7 * W && t.x < r.hi && te > r.lo && r.at > t.y && r.at - t.y < 15000).sort((a, b) => a.at - b.at)[0]; if (!r) continue;
+      const c = colsAll.filter(q => q.lo > r.at && q.lo - r.at < 20000 && (Math.abs(q.at - r.lo) < 20000 || Math.abs(q.at - r.hi) < 20000)).sort((a, b) => b.pts.length - a.pts.length)[0]; if (!c) continue;
+      const ok = (P, M, ax) => { const d = P.filter(p => M.has(p.s)).map(p => p[ax] - M.get(p.s)); return d.length >= 2 && d.length === P.length && Math.max(...d) - Math.min(...d) < 20 ? d[0] : null; }, ox = ok(r.pts, gx, 'x'), oy = ok(c.pts, gy, 'y'); if (ox == null || oy == null || s.parts.some(q => q.row === r)) continue;
+      const lv = t.s.match(/标高\s*\+?([\d.]+)/); s.parts.push({ kind: 'part', title: t.s.replace(/\s*1\s*[:：]\s*\d+$/, ''), x: t.x, y: t.y, h: t.h, row: r, col: c, x0: r.lo, x1: r.hi, y0: r.at, ox, oy, lv: lv ? +lv[1] : null }); } } // ox、oy：一层平面的 1 轴、A 轴搬到这张图上的位置
   full.sort((a, b) => b.score - a.score || b.box[0] - a.box[0]);
   return full;
 }

@@ -1,4 +1,4 @@
-// 围护清单导出：第 1 页汇总，第 2 页明细（保留公式和依据），第 3 页推算和冲突。
+// 围护清单导出：第 1 页汇总，第 2 页明细（保留公式和依据），第 3 页范围划分，第 4 页推算和冲突。
 // 公式格子同时写上算好的数，WPS、手机预览不用重算也能看到。
 const DETAIL = '围护明细';
 const formula = (f, v, z = '0.00') => ({ t: 'n', f, v, z });
@@ -21,16 +21,23 @@ export function envelopeBook(X, R) {
   w2['!cols'] = widths([6, 16, 28, 46, 12, 11, 8, 12, 6, 62]);
   w2['!autofilter'] = { ref: `A1:J${last}` };
 
-  // 第 1 页：汇总
-  const sum = [[`${R.name} 围护工程量汇总`], ['序号', '版块', '分项', '单位', '净量', '含损耗量', '材质做法（图上说明）', '备注']];
-  R.items.forEach(([key, sec, name, unit], i) => {
-    const n = i + 3, net = R.sum[key], k = R.loss[key], has = R.rows.some(r => r.key === key && r.n);
-    const note = R.lack[key] ? '要填或确认后才算：' + R.lack[key].join('、') : R.remark[key] || (has ? '' : '图上没找到，数量为 0');
-    sum.push([i + 1, sec, name, unit, formula(`SUMIF('${DETAIL}'!$C$2:$C$${last},C${n},'${DETAIL}'!$H$2:$H$${last})`, net), formula(k === 1 ? `E${n}` : `E${n}*${k}`, net * k), R.mat[key] || '', note]);
-  });
+  // 第 1 页：汇总。先列我们范围，再列待确认、不在范围；后两类图上有，单独放，不混进我们范围
+  const SC = { in: '我们范围', ask: '待确认', proj: '看项目定', cut: '只算开洞和收边', out: '不在我们范围' }, clsOf = k => { const op = R.options?.find(o => o.key === k); return op ? op.on ? 'in' : 'ask' : R.itemScope[k].cls; };
+  const SCOPE = '范围划分', scp = [...R.scope].sort((x, y) => 'in ask proj cut out'.indexOf(x.cls) - 'in ask proj cut out'.indexOf(y.cls) || x.kind.localeCompare(y.kind)), lastS = scp.length + 1;
+  const sum = [[`${R.name} 围护工程量汇总`], ['序号', '版块', '分项', '单位', '净量', '含损耗量', '范围', '材质做法（图上说明）', '备注']]; let no = 0;
+  for (const cls of ['in', 'ask', 'proj', 'cut', 'out']) {
+    const I = R.items.filter(i => clsOf(i[0]) === cls), K = cls === 'in' ? [] : [...new Set(scp.filter(q => q.cls === cls).map(q => q.kind))]; if (cls !== 'in' && !I.length && !K.length) continue;
+    if (cls !== 'in') sum.push([cls === 'ask' ? '待确认：图上有，是不是我们范围请定，没有计入我们范围' : cls === 'proj' ? '看项目定：窗体、百叶本体单独列项，默认没有计入我们范围' : cls === 'cut' ? '窗洞口、百叶洞口、洞口：只用来算彩板的开洞扣减和收边，已经算在上面的板和收边里，面积不计入' : '不在我们范围：图上有，单独列出，不计入']);
+    for (const [key, sec, name, unit] of I) {
+      const n = sum.length + 1, op = R.options?.find(o => o.key === key), net = R.sum[key], k = R.loss[key], has = R.rows.some(r => r.key === key && r.n);
+      const note = R.lack[key] ? '要填或确认后才算：' + R.lack[key].join('、') : [R.remark[key], cls === 'in' ? '' : R.itemScope[key].why].filter(Boolean).join('；') || (has ? '' : key === 'door' && R.scope.some(q => q.kind === '门') ? '图上有，都在下面的待确认或不在范围里' : '图上没找到，数量为 0'), off = op && !op.on && op.v != null;
+      sum.push([++no, sec, name, unit, off ? value(op.v) : formula(`SUMIF('${DETAIL}'!$C$2:$C$${last},C${n},'${DETAIL}'!$H$2:$H$${last})`, net), off ? value(op.v * k) : formula(k === 1 ? `E${n}` : `E${n}*${k}`, net * k), SC[cls], R.mat[key] || '', note]);
+    }
+    for (const kind of K) { const n = sum.length + 1, L = scp.filter(q => q.cls === cls && q.kind === kind), c = L.reduce((t, q) => t + q.n, 0); sum.push([++no, '图上另有', `${kind}（${SC[cls]}）`, L[0].unit, formula(`SUMIFS('${SCOPE}'!$H$2:$H$${lastS},'${SCOPE}'!$A$2:$A$${lastS},G${n},'${SCOPE}'!$B$2:$B$${lastS},"${kind}")`, L.reduce((t, q) => t + q.v, 0)), null, SC[cls], '', `${c} ${/门|窗|百叶/.test(kind) ? '樘' : '处'}，每一处见“${SCOPE}”页`]); }
+  }
   const w1 = X.utils.aoa_to_sheet(sum);
-  w1['!cols'] = widths([6, 18, 30, 6, 12, 12, 80, 30]);
-  w1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }];
+  w1['!cols'] = widths([6, 18, 30, 6, 12, 12, 13, 70, 44]);
+  w1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }];
 
   // 第 3 页：推算和冲突
   const none = [['没有']], q = [];
@@ -49,8 +56,19 @@ export function envelopeBook(X, R) {
   const w3 = X.utils.aoa_to_sheet(q);
   w3['!cols'] = widths([38, 30, 30, 24, 40, 14]);
 
+  // 范围划分：每一樘门窗、每一处雨篷和洞口归哪类，为什么
+  const w4 = X.utils.aoa_to_sheet([['范围', '类别', '名称', '在哪', '宽(m)', '高(m)', '个数', '面积(㎡)', '为什么这样分', '依据'], ...scp.map((q, i) => [SC[q.cls], q.kind, q.name, q.where, q.wm != null ? value(q.wm, '0.000') : null, q.hm != null ? value(q.hm, '0.000') : null, q.n, q.wm != null && q.hm != null ? formula(`E${i + 2}*F${i + 2}*G${i + 2}`, q.v) : value(q.v), q.why + (q.pick ? '（人工改过）' : ''), q.src || ''])]);
+  w4['!cols'] = widths([13, 8, 18, 40, 9, 9, 8, 11, 60, 60]); w4['!autofilter'] = { ref: `A1:J${lastS}` };
+
+  // 窗洞口：每一种多大、扣没扣、扣多少、收边多少、为什么
+  const HO = ['要核对', '待填', '扣了', '按规则不扣', '不用扣'], ho = R.scope.filter(q => q.cut).sort((x, y) => HO.indexOf(x.res) - HO.indexOf(y.res)), hl = ho.length + 1, KS = [['outer', 'H'], ['wool', 'I'], ['inner', 'J'], ['oTrim', 'K'], ['nTrim', 'L']];
+  const w5 = X.utils.aoa_to_sheet([['名称', '在哪', '宽(m)', '高(m)', '单樘面积(㎡)', '个数', '扣不扣', '扣外板(㎡)', '扣保温棉(㎡)', '扣内板(㎡)', '外板收边(m)', '内板收边(m)', '为什么'], ...ho.map((q, i) => [q.name, q.where, value(q.wm, '0.000'), value(q.hm, '0.000'), formula(`C${i + 2}*D${i + 2}`, q.wm * q.hm), q.n, q.res, ...KS.map(([k]) => value(q.cut[k])), q.why]), ...(ho.length ? [['合计（已经在围护明细里，不另外计入）', '', null, null, null, { t: 'n', f: `SUM(F2:F${hl})`, v: ho.reduce((t, q) => t + q.n, 0) }, '', ...KS.map(([k, c]) => formula(`SUM(${c}2:${c}${hl})`, ho.reduce((t, q) => t + q.cut[k], 0))), '']] : [])]);
+  w5['!cols'] = widths([20, 34, 9, 9, 12, 8, 12, 12, 13, 12, 12, 12, 90]); w5['!autofilter'] = { ref: `A1:M${hl}` };
+
   X.utils.book_append_sheet(wb, w1, '围护汇总');
   X.utils.book_append_sheet(wb, w2, DETAIL);
+  X.utils.book_append_sheet(wb, w4, SCOPE);
+  if (ho.length) X.utils.book_append_sheet(wb, w5, '窗洞口');
   X.utils.book_append_sheet(wb, w3, '推算和冲突');
   return wb;
 }

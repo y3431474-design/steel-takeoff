@@ -3,12 +3,12 @@ const near = (a, b, t) => Math.abs(a - b) <= t;
 const main = s => /^(?:\d{1,2}|[A-Z])$/.test(s);
 
 // 排成一行或一列的轴号：[{ dir:'x'|'y', c: 另一方向坐标, p: [{ s, v }] }]
-function gridRuns(F) {
+function gridRuns(F, min = 3) {
   const C = F.C.filter(c => c.r > 300 && c.r < 3000), A = F.T.filter(t => main(t.s)).flatMap(t => { const c = C.find(c => Math.hypot(c.x - t.x, c.y - t.y) < 1.3 * c.r); return c ? [{ s: t.s, x: c.x, y: c.y }] : []; }), out = [];
   for (const [dir, o] of [['x', 'y'], ['y', 'x']]) for (const re of [/\d/, /[A-Z]/]) {
     const L = A.filter(a => re.test(a.s)).sort((p, q) => p[o] - q[o] || p[dir] - q[dir]), rows = [];
     for (const a of L) { const r = rows[rows.length - 1]; if (r && near(r[0][o], a[o], 150)) r.push(a); else rows.push([a]); }
-    for (const r of rows) { r.sort((p, q) => p[dir] - q[dir]); let run = []; const push = () => { if (run.length > 2) out.push({ dir, c: run[0][o], p: run.map(a => ({ s: a.s, v: a[dir] })) }); run = []; };
+    for (const r of rows) { r.sort((p, q) => p[dir] - q[dir]); let run = []; const push = () => { if (run.length >= min) out.push({ dir, c: run[0][o], p: run.map(a => ({ s: a.s, v: a[dir] })) }); run = []; };
       for (const a of r) { const z = run[run.length - 1]; if (z && a.s === z.s && a[dir] - z[dir] < 100) continue; if (z && (a[dir] - z[dir] > 60000 || run.some(b => b.s === a.s))) push(); run.push(a); } push(); } }
   return out;
 }
@@ -62,12 +62,12 @@ function wrapOf(b, names, pos, from, to) {
 // 梁格里没有次梁的大空格是可能的楼梯洞，是不是洞由建筑图的楼梯线来定
 function mezzOf(F, runs) {
   const out = [], one = (V, t) => { const o = []; for (const v of [...V].sort((a, b) => a - b)) if (!o.length || v - o[o.length - 1] > t) o.push(v); return o; };
-  for (const t of F.phr) { if (t.r || t.s.length > 30 || !/平面(布置)?图/.test(t.s) || !/(二|三|四)层|夹层|平台|楼面/.test(t.s) || /荷载|柱脚|柱平面|屋面|檩条|支撑|基础|楼梯|吊顶|LT/.test(t.s)) continue;
+  for (const t of F.phr) { if (t.r || t.s.length > 30 || !/平面.{0,4}?(布置)?图/.test(t.s) || !/(二|三|四)层|夹层|平台|楼面/.test(t.s) || /荷载|柱脚|柱平面|屋面|檩条|支撑|基础|楼梯|吊顶|LT/.test(t.s)) continue;
     const run = runs.filter(r => r.dir === 'x' && /\d/.test(r.p[0].s) && r.c > t.y && r.c - t.y < 15000 && t.x > r.p[0].v - 5000 && t.x < r.p[r.p.length - 1].v + 5000).sort((a, b) => a.c - b.c)[0]; if (!run) continue;
     const N = F.phr.filter(q => q.y < t.y && t.y - q.y < 7000 && q.x > t.x - 15000 && q.x < t.x + 25000 && /(板顶|梁顶|板面)标高|楼板厚度?为/.test(q.s)), val = q => { const m = q?.s.match(/([\d.]+)\s*m?\s*$/); return m ? +m[1] : null; }, thk = +(N.map(q => q.s.match(/厚度?为?\s*(\d{2,3})\s*mm/)?.[1]).find(Boolean) || 0) / 1000;
-    const top = val(N.find(q => /板(顶|面)标高/.test(q.s))), bt = val(N.find(q => /梁顶标高/.test(q.s))), lv = top ?? (bt != null && thk ? +(bt + thk).toFixed(3) : null); if (lv == null) continue;
+    const top = val(N.find(q => /板(顶|面)标高/.test(q.s))), bt = val(N.find(q => /梁顶标高/.test(q.s))), lv = top ?? (bt != null && thk ? +(bt + thk).toFixed(3) : null); 
     const x0 = run.p[0].v, x1 = run.p[run.p.length - 1].v; let S = [], skew = 0, tot = 0;
-    for (const l of F.L) { if (!/梁/.test(l.ly) || /吊车|雨|楼梯|屋/.test(l.ly) || l.box[0] < x0 - 3000 || l.box[2] > x1 + 3000 || l.box[1] < run.c || l.box[3] > run.c + 60000) continue; for (let i = 1; i < l.P.length; i++) { const [a, b] = [l.P[i - 1], l.P[i]], L = Math.hypot(a[0] - b[0], a[1] - b[1]); if (L < 800) continue; tot += L; const hz = near(a[1], b[1], 5), vt = near(a[0], b[0], 5); if (!hz && !vt) { skew += L; continue; } S.push({ hz, at: hz ? a[1] : a[0], a: Math.min(a[hz ? 0 : 1], b[hz ? 0 : 1]), b: Math.max(a[hz ? 0 : 1], b[hz ? 0 : 1]) }); } }
+    for (const l of F.L) { if (!/梁/.test(l.ly) || /吊车|雨|楼梯|屋/.test(l.ly) || l.box[0] < x0 - 3000 || l.box[2] > x1 + 3000 || l.box[1] < run.c || l.box[3] > run.c + 75000) continue; for (let i = 1; i < l.P.length; i++) { const [a, b] = [l.P[i - 1], l.P[i]], L = Math.hypot(a[0] - b[0], a[1] - b[1]); if (L < 800) continue; tot += L; const hz = near(a[1], b[1], 5), vt = near(a[0], b[0], 5); if (!hz && !vt) { skew += L; continue; } S.push({ hz, at: hz ? a[1] : a[0], a: Math.min(a[hz ? 0 : 1], b[hz ? 0 : 1]), b: Math.max(a[hz ? 0 : 1], b[hz ? 0 : 1]) }); } }
     if (S.length < 6 || skew > .05 * tot) continue;
     const Y = S.map(s => s.hz ? [s.at, s.at] : [s.a, s.b]).sort((a, b) => a[0] - b[0]); let hi = Y[0][1]; for (const [a, b] of Y) { if (a - hi > 5000) break; hi = Math.max(hi, b); } S = S.filter(s => (s.hz ? s.at : s.b) <= hi + 1); // 上面另一张图的梁不要
     const xs = one(S.filter(s => !s.hz).map(s => s.at), 150), ys = one(S.filter(s => s.hz).map(s => s.at), 150); if (xs.length < 2 || ys.length < 2) continue;
@@ -97,7 +97,7 @@ export function structOf(F) {
     const Q = secs.filter(q => q.x > a - 3000 && q.x < b + 3000 && q.y > r.c && q.y - r.c < 45000), H = Q.flatMap(q => q.s.match(/^H(\d+)(?:~(\d+))?/).slice(1).filter(Boolean).map(Number)); if (H.length) beams.push({ id: id(t.s), nm: t.s, run: r, lo: Math.min(...H), hi: Math.max(...H), seg: segsOf(F, Q, a, b, flat) }); }
   for (const r of runs.filter(r => r.dir === 'x' && /\d/.test(r.p[0].s))) for (const l of runs) { if (l.dir !== 'y' || !/[A-Z]/.test(l.p[0].s) || Math.abs(l.c - r.p[0].v) > 60000) continue; const y0 = l.p[0].v, y1 = l.p[l.p.length - 1].v; if (Math.min(Math.abs(r.c - y0), Math.abs(r.c - y1)) > 40000) continue;
     const at = new Map(); for (const t of marks) if (t.y > y0 && t.y < y1) { const p = r.p.find(p => near(p.v, t.x, 1200)); if (p) at.set(p.s, id(t.s)); } if (at.size > 2) plans.push({ run: r, col: l, at }); }
-  return { is: heads.length > 1, runs, mezz: mezzOf(F, runs), purlins: purlinsOf(F, runs), purlinRows: purlinRowsOf(F), size, canopy, levels, beams, plans, joint: { roof: F.phr.some(t => /屋面檩条伸缩缝/.test(t.s)), wall: F.phr.some(t => /墙檩条伸缩缝|墙面檩条伸缩缝/.test(t.s)) }, deckNote: F.phr.map(t => t.s.match(/[^，,。；;]*楼承板[^，,。；;]*/)?.[0]).find(Boolean) || null };
+  return { is: heads.length > 1, runs, mezz: mezzOf(F, gridRuns(F, 2)), purlins: purlinsOf(F, runs), purlinRows: purlinRowsOf(F), size, canopy, levels, beams, plans, joint: { roof: F.phr.some(t => /屋面檩条伸缩缝/.test(t.s)), wall: F.phr.some(t => /墙檩条伸缩缝|墙面檩条伸缩缝/.test(t.s)) }, deckNote: F.phr.map(t => t.s.match(/[^，,。；;]*楼承板[^，,。；;]*/)?.[0]).find(Boolean) || null };
 }
 
 // 轴号认得出、间距却对不上，就是放错了楼栋的结构图
