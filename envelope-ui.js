@@ -2,7 +2,7 @@
 import { Dwg_File_Type, LibreDwg } from './lib/dist/libredwg-web.js';
 import { sheetsOf, slabsOf, calcEnvelope, ITEMS } from './envelope-calc.js';
 import { whyNot } from './envelope-read.js';
-import { envelopeBook } from './envelope-xlsx.js';
+import { envelopeBytes } from './envelope-xlsx.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (v, d = 2) => v == null || !isFinite(v) ? '' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -242,7 +242,7 @@ $('evBody').onclick = e => { if (e.target.closest('.ev-opt, .ev-pick2')) return;
 // ---------- 导出 ----------
 out.onclick = async () => {
   if (!E.R) return; if (!window.XLSX) { say('Excel 组件未加载，请刷新页面重试。', true); return; }
-  const data = window.XLSX.write(envelopeBook(window.XLSX, E.R), { type: 'array', bookType: 'xlsx' }), name = `${E.R.name.replace(/[\\/:*?"<>|]/g, '-')}-围护清单.xlsx`;
+  const data = envelopeBytes(window.XLSX, E.R), name = `${E.R.name.replace(/[\\/:*?"<>|]/g, '-')}-围护清单.xlsx`;
   const blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   try { // 在 Claude 里打开时用它的下载功能，和结构算量一样
     const dl = window.claude?.use ? await Promise.race([window.claude.use('downloads'), new Promise(r => setTimeout(() => r(null), 4000))]) : null;

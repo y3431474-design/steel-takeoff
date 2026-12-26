@@ -84,6 +84,27 @@ function mezzOf(F, runs) {
   return out;
 }
 
+// 双柱（两根轴线离得比平常柱距近得多）中间，檩条一根根都断开的，就是伸缩缝，图上不一定写字。
+// 断开的檩条分布超过 30m 的是屋面檩条，30m 以内的是墙檩
+function brokeOf(F, runs) {
+  const out = { roof: new Set(), wall: new Set() }, B = F.L.filter(s => /檩条/.test(s.ly) && s.box[3] - s.box[1] < 5 && s.box[2] - s.box[0] > 1000).map(s => s.box);
+  for (const r of runs) { if (r.dir !== 'x' || !/\d/.test(r.p[0].s) || r.p.length < 6) continue; const D = r.p.slice(1).map((p, i) => p.v - r.p[i].v), md = [...D].sort((a, b) => a - b)[D.length >> 1];
+    D.forEach((d, i) => { if (d > .4 * md || d < 300) return; const a = r.p[i].v, b = r.p[i + 1].v, mid = (a + b) / 2, L = B.filter(q => q[2] > a - 1500 && q[2] < mid + 50 && q[0] < a - 1000 && Math.abs(q[1] - r.c) < 200000), R = B.filter(q => q[0] > mid - 50 && q[0] < b + 1500 && q[2] > b + 1000), Y = [];
+      for (const q of L) if (!Y.some(y => near(y, q[1], 20)) && R.some(z => near(z[1], q[1], 5) && z[0] - q[2] > 20) && !B.some(z => near(z[1], q[1], 5) && z[0] < a - 500 && z[2] > b + 500)) Y.push(q[1]);
+      Y.sort((p, q) => p - q); const key = [r.p[i].s, r.p[i + 1].s].sort((p, q) => p - q).join('-'); let g = []; const done = () => { if (g.length > 3) out[g[g.length - 1] - g[0] > 30000 ? 'roof' : 'wall'].add(key); g = []; }; for (const y of Y) { if (g.length && y - g[g.length - 1] > 6000) done(); g.push(y); } done(); }); }
+  return { roof: [...out.roof], wall: [...out.wall] };
+}
+// 图名带标高的夹层、机房结构平面（“5.370m 夹层平面布置图”）：没画板边线的，量钢柱外皮围的长和宽
+function outlOf(F, runs) {
+  const out = [], C = F.L.filter(l => { const w = l.box[2] - l.box[0], h = l.box[3] - l.box[1]; return l.P.length >= 12 && l.P.length <= 13 && l.closed && w > 100 && w < 1200 && h > 100 && h < 1200 && !/梁|标注|轴/.test(l.ly); }).map(l => l.box);
+  for (const t of F.phr) { const m = !t.r && t.s.length < 36 && t.s.match(/^\+?(\d{1,2}\.\d{3})\s*m\s*.{0,14}平面布置图/); if (!m) continue; const near1 = r => r.dir === 'x' && /\d/.test(r.p[0].s) && r.c > t.y && r.c - t.y < 25000 && t.x > r.p[0].v - 5000 && t.x < r.p[r.p.length - 1].v + 5000, run = runs.flatMap(r => { const o = [[]]; r.p.forEach((p, i) => { if (i && Math.abs(+p.s - +r.p[i - 1].s) !== 1) o.push([]); o[o.length - 1].push(p); }); return o.filter(p => p.length > 1).map(p => ({ ...r, p })); }).filter(near1).sort((a, b) => a.c - b.c)[0];
+    const thk = +(F.phr.filter(q => q.y < t.y && t.y - q.y < 3000 && Math.abs(q.x - t.x) < 15000).map(q => q.s.match(/板厚度?为?\s*(\d{2,3})\s*mm/)?.[1]).find(Boolean) || 0) / 1000, x0 = run ? run.p[0].v : t.x - 3000, x1 = run ? run.p[run.p.length - 1].v : t.x + 11000, I = C.filter(b => b[0] > x0 - 1200 && b[2] < x1 + 1200 && b[1] > t.y && b[3] < t.y + 60000).sort((a, b) => a[1] - b[1]); if (I.length < 4) continue;
+    const G = [I[0]]; let hi = I[0][3]; for (const b of I.slice(1)) { if (b[1] - hi > 14000) break; G.push(b); hi = Math.max(hi, b[3]); } if (G.length < 4) continue; const B = [Math.min(...G.map(b => b[0])), Math.min(...G.map(b => b[1])), Math.max(...G.map(b => b[2])), Math.max(...G.map(b => b[3]))];
+    if (![[0, 1], [2, 1], [0, 3], [2, 3]].every(([i, j]) => G.some(b => Math.abs(b[i] - B[i]) < 400 && Math.abs(b[j] - B[j]) < 400))) continue; // 四个角都要有柱子
+    if (F.L.some(l => /板边/.test(l.ly) && l.box[0] < B[2] && l.box[2] > B[0] && l.box[1] < B[3] && l.box[3] > B[1] && l.box[2] - l.box[0] + l.box[3] - l.box[1] > .5 * (B[2] - B[0] + B[3] - B[1]))) continue; // 画了板边线的不用柱外皮
+    out.push({ title: t.s.replace(/\s*1\s*[:：]\s*\d+$/, ''), lv: +(+m[1] + thk).toFixed(3), a: Math.round(B[2] - B[0]) / 1000, c: Math.round(B[3] - B[1]) / 1000 }); }
+  return out;
+}
 export function structOf(F) {
   const heads = F.phr.filter(t => /(柱脚|锚栓|柱网|刚架|檩条|钢梁|柱间支撑|结构及?支?撑?|楼(承)?板).{0,6}(布置图|立面图)/.test(t.s) && t.s.length < 30), runs = gridRuns(F), size = { wall: new Map(), roof: new Map() };
   // 构件表：一行里写着“墙面檩条 / 屋面檩条”和截面 C250x75x20x2.0
@@ -97,7 +118,7 @@ export function structOf(F) {
     const Q = secs.filter(q => q.x > a - 3000 && q.x < b + 3000 && q.y > r.c && q.y - r.c < 45000), H = Q.flatMap(q => q.s.match(/^H(\d+)(?:~(\d+))?/).slice(1).filter(Boolean).map(Number)); if (H.length) beams.push({ id: id(t.s), nm: t.s, run: r, lo: Math.min(...H), hi: Math.max(...H), seg: segsOf(F, Q, a, b, flat) }); }
   for (const r of runs.filter(r => r.dir === 'x' && /\d/.test(r.p[0].s))) for (const l of runs) { if (l.dir !== 'y' || !/[A-Z]/.test(l.p[0].s) || Math.abs(l.c - r.p[0].v) > 60000) continue; const y0 = l.p[0].v, y1 = l.p[l.p.length - 1].v; if (Math.min(Math.abs(r.c - y0), Math.abs(r.c - y1)) > 40000) continue;
     const at = new Map(); for (const t of marks) if (t.y > y0 && t.y < y1) { const p = r.p.find(p => near(p.v, t.x, 1200)); if (p) at.set(p.s, id(t.s)); } if (at.size > 2) plans.push({ run: r, col: l, at }); }
-  return { is: heads.length > 1, runs, mezz: mezzOf(F, gridRuns(F, 2)), purlins: purlinsOf(F, runs), purlinRows: purlinRowsOf(F), size, canopy, levels, beams, plans, col: { st: F.phr.filter(t => /^(?:夹层)?钢柱$|^GKZ?\d|框架柱[BH]\d/.test(t.s.trim())).length, rc: F.phr.filter(t => /^KZ\d|(?:钢筋)?混凝土(?:框架)?柱(?![顶脚])|[砼]柱(?![顶脚])/.test(t.s.trim())).length }, joint: { roof: F.phr.some(t => /屋面檩条伸缩缝/.test(t.s)), wall: F.phr.some(t => /墙檩条伸缩缝|墙面檩条伸缩缝/.test(t.s)) }, deckNote: F.phr.map(t => t.s.match(/[^，,。；;]*楼承板[^，,。；;]*/)?.[0]).find(Boolean) || null };
+  return { is: heads.length > 1, runs, mezz: mezzOf(F, gridRuns(F, 2)), outl: outlOf(F, gridRuns(F, 2)), purlins: purlinsOf(F, runs), purlinRows: purlinRowsOf(F), size, canopy, levels, beams, plans, col: { st: F.phr.filter(t => /^(?:夹层)?钢柱$|^GKZ?\d|框架柱[BH]\d/.test(t.s.trim())).length, rc: F.phr.filter(t => /^KZ\d|(?:钢筋)?混凝土(?:框架)?柱(?![顶脚])|[砼]柱(?![顶脚])/.test(t.s.trim())).length }, joint: { roof: F.phr.some(t => /屋面檩条伸缩缝/.test(t.s)), wall: F.phr.some(t => /墙檩条伸缩缝|墙面檩条伸缩缝/.test(t.s)), broke: brokeOf(F, runs) }, girtRooms: [...new Set(F.phr.map(t => t.s.replace(/\s/g, '').match(/^([\u4e00-\u9fa5]{2,8}?)(?:外?墙面?)檩条布置图/)?.[1]).filter(q => q && !/轴|屋面/.test(q)))], deckNote: F.phr.map(t => t.s.match(/[^，,。；;]*楼承板[^，,。；;]*/)?.[0]).find(Boolean) || null };
 }
 
 // 轴号认得出、间距却对不上，就是放错了楼栋的结构图
